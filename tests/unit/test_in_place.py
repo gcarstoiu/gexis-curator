@@ -6,6 +6,7 @@ import hashlib
 import os
 import random
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -174,6 +175,8 @@ class Records:
         self.stop_after = 99
 
     def call(self, name: str, given: Any) -> Any:
+        if name.endswith("_all"):
+            return [self.call(name.removesuffix("_all"), one) for one in given]
         if name == "undo.keep":
             self.images.update(given["images"])
             self.all.append({**given, "id": len(self.all), "state": "kept"})
@@ -230,3 +233,68 @@ def test_a_stop_while_an_album_is_written_is_put_back_first(tmp_path: Path) -> N
 
 def test_every_silence_is_covered() -> None:
     assert {p.name for p in AUDIO.glob("silence*")} == set(FILES)
+
+
+def test_a_track_that_cant_be_written_puts_the_others_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Written side by side (decision 0110): one that fails takes the album back with it."""
+    folder, params = album(tmp_path)
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    real = in_place.written
+
+    def written(path: Path, change: in_place.Change) -> None:
+        if path.name == "1.flac":
+            raise in_place.NotTheSame("1.flac changed while it was being written.")
+        real(path, change)
+
+    monkeypatch.setattr(in_place, "written", written)
+    records = Records()
+    done = applying.apply_album("A", params, records)  # type: ignore[arg-type]
+    assert done["state"] == "failed" and "What was written was put back." in done["reason"]
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
+    assert {r["outcome"] for r in done["results"]} == {"undone"}
+    # All three were kept before the first was written.
+    assert [r["action"] for r in records.all] == ["tags"] * 3
+
+
+def test_a_file_is_opened_few_times_for_its_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a disk that turns each opening is a wait: 14 a file before decision 0110."""
+    folder, params = album(tmp_path)
+    opened: list[str] = []
+
+    def seen(event: str, args: tuple[Any, ...]) -> None:
+        if watching and event == "open" and str(folder) in str(args[0]):
+            opened.append(Path(str(args[0])).name)
+
+    watching = True
+    sys.addaudithook(seen)
+    done = applying.apply_album("A", params, Records())  # type: ignore[arg-type]
+    watching = False
+    assert done["state"] == "applied"
+    assert max(opened.count(f"{n}.flac") for n in range(3)) <= 7, opened
+
+
+def test_an_albums_files_put_back_side_by_side(tmp_path: Path) -> None:
+    """Those only written into; one that got another name since goes on its own."""
+    folder, params = album(tmp_path)
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    records = Records()
+    applying.apply_album("A", params, records)  # type: ignore[arg-type]
+    given = list(reversed(records.all))
+    assert len(applying._only_tags(given)) == 3
+    moved = {
+        "id": 9,
+        "action": "move",
+        "path_before": str(folder / "2.flac"),
+        "path_after": str(folder / "two.flac"),
+        "detail": {},
+        "state": "written",
+    }
+    (folder / "2.flac").rename(folder / "two.flac")
+    assert len(applying._only_tags([moved, *given])) == 2
+    results = applying.undo_records([moved, *given], records.images)
+    assert {r["outcome"] for r in results} == {"undone"} and len(results) == 4
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == before

@@ -264,7 +264,7 @@ def _in_a_library(service: LibraryService, folder: Path) -> bool:
 async def show(request: web.Request) -> web.Response:
     """The files that can't be read, each read again now, and where quarantine would be."""
     service = request.app[SERVICE_KEY]
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     number = int(library["id"])
@@ -299,7 +299,7 @@ async def quarantine(request: web.Request) -> web.Response:
     """Have files that can't be read put in quarantine: all of them, or those named."""
     service = request.app[SERVICE_KEY]
     body = await read_json(request, {"files": list, "to": str}, optional=("to",))
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     settings = request.app[SOURCES_KEY]

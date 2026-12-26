@@ -130,19 +130,35 @@ _CARRIED = {
     "bytes": "took.bytes",
     "read": "took.read",
     "disk": "took.disk",
+    "small": "took.small",
+    "whole": "took.whole",
+    "whole_time": "took.whole_time",
 }
 
 
 def _took(carried: Mapping[str, float]) -> str:
     """What copying took, for the end of a job's entry: how much, and how long it read and
     waited for the disk, of which the longer is what a faster disk would shorten."""
-    if not carried.get("bytes"):
+    if carried.get("bytes"):
+        return (
+            f"; {carried['bytes'] / 1e9:,.1f} GB in {carried['tracks']:,.0f} tracks:"
+            f" {carried['read'] / 60:,.0f} min reading, {carried['disk'] / 60:,.0f} min until the"
+            " disk had it, both at once"
+        )
+    small, whole = carried.get("small") or 0, carried.get("whole") or 0
+    if not small and not whole:
         return ""
-    return (
-        f"; {carried['bytes'] / 1e9:,.1f} GB in {carried['tracks']:,.0f} tracks:"
-        f" {carried['read'] / 60:,.0f} min reading, {carried['disk'] / 60:,.0f} min until the"
-        " disk had it, both at once"
-    )
+    # What an action wrote, and what it waited for (decision 0110): the next log says where
+    # its time went, on the disks it runs on.
+    parts = []
+    if small:
+        parts.append(
+            f"{small:,.0f} files changed where they are ({carried['read']:,.0f} s reading,"
+            f" {carried['disk']:,.0f} s until the disk had them)"
+        )
+    if whole:
+        parts.append(f"{whole:,.0f} written whole ({carried['whole_time']:,.0f} s)")
+    return "; " + ", ".join(parts)
 
 
 def plain(error: str) -> str:
@@ -752,6 +768,9 @@ class Hooks:
     # Whether a unit whose worker is stopped under it is left at that: a delete, which says
     # what is gone and what isn't.
     once: bool = False
+    # What a unit comes to where the service knows it already, without asking a worker: the
+    # old tags in an album's files, which its last check kept (decision 0110). None: ask.
+    known: Callable[[dict[str, Any], str], Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -774,6 +793,11 @@ FINDS: Mapping[str, str] = {
     "lyrics": "lyrics",
     "sound": "sound",
 }
+# How many albums an action writes at once (decision 0110), but for those with a pace of their
+# own: old tags are cleared where they are, so albums on different disks don't wait for one
+# another, and a disk with several to do goes round once for them. Not many: what plays from
+# the same disks is to be read in time.
+LANES: Mapping[str, int] = {"clean": 3}
 # The kinds whose units are albums of a library: two never work on one at once.
 ALBUMS = frozenset({"apply", "undo", "edit", "sound", "lyrics", "delete-copies", "album-artist"})
 # The kinds that write into a library's files: one unit at a time, whatever the job.
@@ -910,9 +934,15 @@ class Scheduler:
 
     def at(self, job: Mapping[str, Any]) -> int | None:
         """How many of its units a paced job runs at once, by the user's setting."""
-        if first_of(job) not in self.paces:
-            return None
-        return 1 if job["params"].get("now") else self.paces[first_of(job)]().at
+        pace = self._pace(job)
+        return None if pace is None else 1 if job["params"].get("now") else pace.at
+
+    def _pace(self, job: Mapping[str, Any]) -> Pace | None:
+        """How many of a job's units go on at once, and when, where that isn't one by one."""
+        if first_of(job) in self.paces:
+            return self.paces[first_of(job)]()
+        lanes = LANES.get(str(job["params"].get("find")))
+        return None if lanes is None else Pace(at=lanes, nice=0, now=True)
 
     def _finished(self, number: int, job: dict[str, Any]) -> None:
         shown = self.jobs.get(number) or job
@@ -1016,7 +1046,7 @@ class Scheduler:
             self.poke()
 
     async def _units(self, library: str, number: int, job: dict[str, Any]) -> None:
-        if first_of(job) in self.paces:
+        if self._pace(job) is not None:
             await self._paced(library, number, job)
             return
         self.jobs.set_state(number, "running")
@@ -1106,10 +1136,14 @@ class Scheduler:
     def _turn(self, job: dict[str, Any]) -> contextlib.AbstractAsyncContextManager[Any]:
         """A turn to write into a library's files: one album at a time, whichever job it is
         of, as they share the disk. Not for what the user waits for, nor for albums on their
-        way into another folder, which go beside the rest."""
+        way into another folder, which go beside the rest; nor for an action, which holds up
+        the others only while it writes a file whole (applying._alone): a cover embedded in
+        an album is 14 files read and written, and Clean up's few bytes waited for them all
+        (decision 0110)."""
         params = job["params"]
         away = params.get("copies") or params.get("moves") or params.get("quarantine")
-        if job["kind"] not in WRITING or away or str(job["library"]).endswith(":you"):
+        beside = away or params.get("find") or str(job["library"]).endswith(":you")
+        if job["kind"] not in WRITING or beside:
             return contextlib.nullcontext()
         return self.turns.setdefault(_head(job), asyncio.Lock())
 
@@ -1177,7 +1211,11 @@ class Scheduler:
         hooks = self.hooks.get(job["kind"], Hooks())
         self._said(logging.DEBUG, job, subject, "started")
         began = time.monotonic()
-        outcome, detail = await self._asked(key, number, job, subject, made)
+        known = hooks.known(job, subject) if hooks.known else None
+        if known is not None:
+            outcome, detail = "done", known
+        else:
+            outcome, detail = await self._asked(key, number, job, subject, made)
         if self.gone(str(job["library"])):
             return outcome, detail
         if outcome == "failed":
@@ -1361,7 +1399,8 @@ class Scheduler:
         async def lane(i: int) -> None:
             key = keys[i] = f"{library}#{i}"
             while self.jobs.state(number) == "running":
-                pace = self.paces[first_of(job)]()
+                pace = self._pace(job)
+                assert pace is not None
                 if job["params"].get("now"):
                     # One album asked for from its page (0079): now, one at a time, at the
                     # user's priority, whatever the schedule says.
@@ -1420,7 +1459,7 @@ class Scheduler:
                     # Waiting lanes look again: they end once nothing is left.
                     self.repaced.set()
 
-        lanes = max(1, os.cpu_count() or 1)
+        lanes = max(self.at(job) or 1, os.cpu_count() or 1)
         try:
             # Units appended while the last lanes ended start them again (Jobs.append).
             while True:

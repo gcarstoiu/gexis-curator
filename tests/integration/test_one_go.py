@@ -129,3 +129,40 @@ async def test_what_a_version_before_left_waiting_is_done_at_its_start(
     one_go.adopt(matches, jobs, write_waiting(app[APPLY_KEY]))  # once only
     assert len(jobs.all()) == before
     assert Path(curator.root / OWN).is_dir()
+
+
+async def test_clean_up_goes_by_what_the_check_read_several_at_once(
+    curator: Curator,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Decision 0110: which files have the old tags is known, so they aren't read for it; and
+    several albums are written at once, each by a worker of its own."""
+    app = curator.client.app
+    scheduler, jobs = app[SCHEDULER_KEY], app[JOBS_KEY]
+    asked, abreast = [], []
+    real = scheduler._asked
+
+    async def watched(key: str, number: int, job: Any, subject: str, made: Any) -> Any:
+        asked.append((job["kind"], key))
+        abreast.append(len(scheduler.current.get(number) or []))
+        return await real(key, number, job, subject, made)
+
+    monkeypatch.setattr(scheduler, "_asked", watched)
+    old = [OWN, "Cyd/2004 - Alone", "Aldo/2002 - Second", "Aldo/2003 - Third"]
+    rows = (await curator.ask("/api/libraries/1/albums"))["albums"]
+    old = [a["folder"] for a in rows if a["folder"] in old and a["old"]]
+    assert len(old) >= 3
+    started = await curator.start("clean", old)
+    await curator.idle()
+    ours = [(kind, key) for kind, key in asked if key.startswith("1:clean")]
+    assert {kind for kind, _ in ours} == {"apply"}  # none was read for what it has
+    assert max(abreast) == 3 and {key for _, key in ours} == {f"1:clean#{n}" for n in range(3)}
+    assert all(u["result"]["state"] == "applied" for u in jobs.results(started))
+    # Asked again, there is nothing left to clear, and no worker is asked at all.
+    asked.clear()
+    tags = (jobs.get(started) or {})["params"]["clean"]
+    body = {"folders": old[:1], "album": {}, "clean": tags, "keep": []}
+    again = (await curator.ask("/api/libraries/1/edit", body))["job"]["id"]
+    await curator.idle()
+    assert jobs.results(again)[0]["result"]["state"] == "no old tags"
+    assert not [key for _, key in asked if key.startswith("1:clean")]

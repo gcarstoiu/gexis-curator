@@ -27,6 +27,8 @@ class Slots:
         self.records: dict[int, dict[str, Any]] = {}
 
     def call(self, name: str, payload: Any) -> Any:
+        if name.endswith("_all"):
+            return [self.call(name.removesuffix("_all"), one) for one in payload]
         if name == "undo.keep":
             number = len(self.records) + 1
             self.records[number] = payload | {"state": "kept"}

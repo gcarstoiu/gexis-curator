@@ -456,7 +456,7 @@ def _cover_search(service: MatchService, library: dict[str, Any], folder: str) -
 
 def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
-        library = service.libraries.get(job["params"]["library"])
+        library = service.libraries.found(job["params"]["library"])
         if job["params"].get("find") and library is not None:
             one.taken(job, folder)
         found = service.proposals.find(job["params"]["library"], folder)
@@ -477,6 +477,35 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
             **(_cover_search(service, library, folder) if job["params"].get("find_cover") else {}),
             **(_left_by_use(found, before) if job["params"].get("rename") else {}),
         }
+
+    def known(job: dict[str, Any], folder: str) -> dict[str, Any] | None:
+        """The old tags to clear in an album, as its last check read them: its files needn't
+        be read for that before they are written, which looks at each again (0110). None
+        where the check kept less, or something else waits for the album."""
+        params = job["params"]
+        if params.get("find") != "clean":
+            return None
+        library = service.libraries.found(params["library"])
+        if library is None:
+            return None
+        one.taken(job, folder)
+        found = service.proposals.find(library["id"], folder)
+        before = ((found or {}).get("detail") or {}).get("pre_edit") or {}
+        album = service.libraries.album(library["id"], folder)
+        if before.get("state") in IN_PREVIEW or not album:
+            return None
+        skip = service.left(library["id"], folder)
+        files = [f for f in album["files"] if not f.get("error") and f["name"] not in skip]
+        if not files or any("old" not in (f.get("extra") or {}) for f in files):
+            return None
+        changes = []
+        for f in files:
+            there = set(f["extra"]["old"])
+            drop = [n for n in params["clean"] if n in there]
+            changes.append(
+                {"file": f["name"], "tags": [], "path": None} | ({"drop": drop} if drop else {})
+            )
+        return {"state": "edited", "changes": changes, "left": 0, "split": False}
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
         params = job["params"]
@@ -572,7 +601,7 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
             "left": detail.get("left", 0),
         }
 
-    return Hooks(prepare=prepare, record=record, then=one.then)
+    return Hooks(prepare=prepare, record=record, then=one.then, known=known)
 
 
 def restore(proposals: Proposals, found: dict[str, Any], why: str | None) -> None:
@@ -686,7 +715,7 @@ async def edit_albums(request: web.Request) -> web.Response:
         },
         optional=("tracks", "cover", "rename", "clean", "keep", "write", "find_cover", "now"),
     )
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     folders = body["folders"]
@@ -864,7 +893,7 @@ async def leave_file(request: web.Request) -> web.Response:
     """Leave a file that can't be read as it is, and stop flagging it; or flag it again."""
     service = request.app[MATCH_KEY]
     body = await read_json(request, {"folder": str, "name": str, "ignore": bool})
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     album = service.libraries.album(library["id"], body["folder"])
@@ -880,7 +909,7 @@ async def put_together(request: web.Request) -> web.Response:
     Each other folder's files wait in the preview to move there; Put back returns them."""
     service = request.app[MATCH_KEY]
     body = await read_json(request, {"folders": list, "into": str})
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     if library["mode"] == "copy":

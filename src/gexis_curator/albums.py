@@ -41,7 +41,7 @@ _NO_YEAR: dict[str, Any] = {"year": None, "genre": ""}
 
 def _service(request: web.Request) -> tuple[MatchService, dict[str, Any] | None]:
     service = request.app[MATCH_KEY]
-    return service, service.libraries.get(int(request.match_info["id"]))
+    return service, service.libraries.found(int(request.match_info["id"]))
 
 
 def listed(
@@ -676,7 +676,7 @@ def covers_ahead(covers: Covers, libraries: Libraries) -> Callable[[int, str], N
     its files at hand (Covers.ahead)."""
 
     def told(library: int, folder: str) -> None:
-        found = libraries.get(library)
+        found = libraries.found(library)
         known, cover = libraries.cover_of(library, folder)
         named = libraries.named_one(library, folder) if known else None
         if found is None or not known or not (cover or (named or {}).get("embedded")):

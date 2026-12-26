@@ -314,7 +314,7 @@ async def _ask(
 async def _of(request: web.Request, folder: str) -> tuple[dict[str, Any], Any] | web.Response:
     """The library and what the folder's names say; or why it can't be looked for."""
     service = request.app[MATCH_KEY]
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     names = await asyncio.to_thread(_names, service, library["id"], folder)

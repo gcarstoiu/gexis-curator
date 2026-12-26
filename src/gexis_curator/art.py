@@ -415,7 +415,7 @@ def _here(root: Path, album: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _album(request: web.Request, folder: str) -> dict[str, Any] | web.Response:
     libraries = request.app[SERVICE_KEY].libraries
-    library = libraries.get(int(request.match_info["id"]))
+    library = libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     album = libraries.album(library["id"], folder) if folder else None
@@ -607,7 +607,7 @@ def _largest(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _artist(request: web.Request, mbid: str) -> dict[str, Any] | web.Response:
     service = request.app[ARTISTS_KEY]
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     if not _UUID.match(mbid):

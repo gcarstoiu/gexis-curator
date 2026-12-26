@@ -1004,7 +1004,7 @@ class ArtistService:
 
     def root(self, library: int) -> Path:
         """The library's folder."""
-        found = self.libraries.get(library)
+        found = self.libraries.found(library)
         return Path(found["folder"] if found else "")
 
     def params(self, library: int) -> dict[str, Any]:
@@ -1165,7 +1165,7 @@ def file_hooks(service: ArtistService) -> Hooks:
 
     def prepare(job: dict[str, Any], subject: str) -> dict[str, Any]:
         found = service.artists.get(int(subject))
-        library = service.libraries.get(int(job["params"]["library"]))
+        library = service.libraries.found(int(job["params"]["library"]))
         if found is None or library is None:
             return {"root": "/nonexistent", "folder": "", "action": "none"}
         entry = album_artists(service.credited(library["id"])).get(found["mbid"], {})
@@ -1288,7 +1288,7 @@ def album_hooks(service: ArtistService) -> Hooks:
 
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library_id, release, credited = place(job, folder)
-        library = service.libraries.get(library_id)
+        library = service.libraries.found(library_id)
         if library is None or not release or len(credited) < 2:
             return {"root": "/nonexistent", "action": "none"}
         row = service.artists.albums(library_id).get(release) or {}
@@ -1416,7 +1416,7 @@ async def put_back_artists(request: web.Request) -> web.Response:
 
 def _library(request: web.Request) -> tuple[ArtistService, dict[str, Any] | None]:
     service = request.app[ARTISTS_KEY]
-    return service, service.libraries.get(int(request.match_info["id"]))
+    return service, service.libraries.found(int(request.match_info["id"]))
 
 
 async def list_artists(request: web.Request) -> web.Response:

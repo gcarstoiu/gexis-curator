@@ -19,8 +19,10 @@ import os
 import re
 import struct
 import threading
+import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Container, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -218,8 +220,24 @@ class Album:
         packed: writing.Packed | None,
         pieces: dict[str, bytes],
     ) -> dict[str, Any]:
+        record = self._record(action, before, after, detail, packed, pieces)
+        record["id"] = self.slots.call("undo.keep", record)
+        self.sent.update(pieces)
+        record.update(state="kept", images=None)
+        self.done.append(record)
+        return record
+
+    def _record(
+        self,
+        action: str,
+        before: Path | None,
+        after: Path | None,
+        detail: dict[str, Any],
+        packed: writing.Packed | None,
+        pieces: dict[str, bytes],
+    ) -> dict[str, Any]:
         self.images.update(pieces)
-        record = {
+        return {
             **self.base,
             "action": action,
             "path_before": str(before) if before else None,
@@ -231,11 +249,33 @@ class Album:
             "uses": sorted(pieces),
             "images": {k: v for k, v in pieces.items() if k not in self.sent},
         }
-        record["id"] = self.slots.call("undo.keep", record)
-        self.sent.update(pieces)
-        record.update(state="kept", images=None)
-        self.done.append(record)
-        return record
+
+    def spent(self, on: str, since: float) -> None:
+        """Seconds of an album's writing, for the job's end in the log."""
+        with self._keeping:
+            self.took[on] += time.monotonic() - since
+
+    def keep_all(self, changes: Sequence[tuple[dict[str, Any], in_place.Change]]) -> None:
+        """The old tags of several of its files, kept together before any is written into."""
+        records = []
+        for p, change in changes:
+            packed, pieces = writing.pack(
+                change.head, change.tail, list(change.images), change.head[:4] == b"OggS"
+            )
+            detail = {**change.detail(), "to": str(p["dest"])}
+            with self._keeping:
+                records.append(self._record("tags", p["source"], None, detail, packed, pieces))
+                self.sent.update(pieces)
+        for record, number in zip(records, self.slots.call("undo.keep_all", records), strict=True):
+            record.update(id=number, state="kept", images=None)
+            self.done.append(record)
+
+    def written_all(self, records: Sequence[dict[str, Any]]) -> None:
+        """Files written into where they are."""
+        told = [{"id": r["id"], "path_after": r["path_before"], "detail": {}} for r in records]
+        self.slots.call("undo.written_all", told)
+        for record in records:
+            record.update(state="written", path_after=record["path_before"])
 
     def copied(self, dest: Path, found: dict[str, Any]) -> None:
         """A copy checked, and about to get its name: its record says all an undo needs."""
@@ -361,44 +401,68 @@ def _plan(
 
 
 def _check(plan: list[dict[str, Any]], copy: bool, edited: bool = False) -> None:
-    """Every file is as it was when matched or edited, and can be written safely."""
-    for p in plan:
-        if p["tags"]:
-            media = MediaFile(str(p["source"]))
-            # The artist tags may hold several values, which mediafile reads one of.
-            now = several.read(p["source"]) if _several(p["tags"]) else {}
-            # The credits mediafile has no field for, read as they are written (0067): read
-            # through mediafile they were none, so a file holding any was refused (rc.15).
-            credited = (
-                credits.read(p["source"])
-                if any(t["field"] in credits.FIELDS for t in p["tags"])
-                else {}
-            )
-            for tag in p["tags"]:
-                # A mood in TXXX:MOOD (ID3v2.3) is one mediafile doesn't read.
-                if tag["field"] in several.ALL and (
-                    _several(p["tags"]) or tag["field"] in several.LISTED
-                ):
-                    if not now:
-                        now = several.read(p["source"])
-                    values = now.get(tag["field"]) or []
-                    current: Any = values[0] if len(values) == 1 else (values or None)
-                elif tag["field"] in credits.FIELDS:
-                    current = credited.get(tag["field"])
-                else:
-                    current = getattr(media, tag["field"], None)
-                if not _unchanged(p["source"], tag["field"], current, tag["from"]):
-                    raise Refused(
-                        f"{p['source'].name} changed since the album {_again(edited)}", "changed"
-                    )
+    """Every file is as it was when matched or edited, and can be written safely; where its
+    audio is stays with it."""
+    changed = [p for p in plan if p["tags"] or p.get("drop")]
+    wheres = _side_by_side(lambda p: _layout(p["source"]), changed)
+    for p, where in zip(changed, wheres, strict=True):
+        p["where"] = where
+    for p, same in zip(changed, _side_by_side(_as_it_was, changed), strict=True):
+        if not same:
+            raise Refused(f"{p['source'].name} changed since the album {_again(edited)}", "changed")
         # A copy none of whose tags change is made byte for byte, whatever its layout.
-        if p["tags"] or p.get("drop"):
-            try:
-                writing.layout(p["source"])
-            except writing.Unsupported as error:
-                raise Refused(
-                    f"{p['source'].name} can’t be written safely: {error}.", "file"
-                ) from error
+        if isinstance(p["where"], writing.Unsupported):
+            raise Refused(
+                f"{p['source'].name} can’t be written safely: {p['where']}.", "file"
+            ) from p["where"]
+
+
+def _as_it_was(p: Mapping[str, Any]) -> bool:
+    """Whether the tags of a file that are to change are what they were."""
+    if not p["tags"]:
+        return True
+    media = MediaFile(str(p["source"]))
+    # The artist tags may hold several values, which mediafile reads one of.
+    now = several.read(p["source"]) if _several(p["tags"]) else {}
+    # The credits mediafile has no field for, read as they are written (0067): read
+    # through mediafile they were none, so a file holding any was refused (rc.15).
+    credited = (
+        credits.read(p["source"]) if any(t["field"] in credits.FIELDS for t in p["tags"]) else {}
+    )
+    for tag in p["tags"]:
+        # A mood in TXXX:MOOD (ID3v2.3) is one mediafile doesn't read.
+        if tag["field"] in several.ALL and (_several(p["tags"]) or tag["field"] in several.LISTED):
+            if not now:
+                now = several.read(p["source"])
+            values = now.get(tag["field"]) or []
+            current: Any = values[0] if len(values) == 1 else (values or None)
+        elif tag["field"] in credits.FIELDS:
+            current = credited.get(tag["field"])
+        else:
+            current = getattr(media, tag["field"], None)
+        if not _unchanged(p["source"], tag["field"], current, tag["from"]):
+            return False
+    return True
+
+
+def _layout(path: Path) -> writing.Layout | writing.Unsupported:
+    try:
+        return writing.layout(path)
+    except writing.Unsupported as error:
+        return error
+
+
+# How many of an album's files are looked at or written at once, where that is a small part of
+# each: a disk that turns answers several such questions in one turn (decision 0110).
+ABREAST = 6
+
+
+def _side_by_side[A, B](what: Callable[[A], B], of: Sequence[A]) -> list[B]:
+    """What each comes to, in their order; the first error, once all have ended."""
+    if len(of) < 2:
+        return [what(one) for one in of]
+    with ThreadPoolExecutor(min(ABREAST, len(of)), "files") as pool:
+        return [one.result() for one in [pool.submit(what, o) for o in of]]
 
 
 def _unchanged(source: Path, field: str, now: Any, was: Any) -> bool:
@@ -485,8 +549,7 @@ def _edit(
 def _embedded(plan: list[dict[str, Any]]) -> bytes | None:
     """The cover every file carries, to save in the folder, if every file has one."""
     found = None
-    for p in plan:
-        images = MediaFile(str(p["source"])).images or []
+    for images in _side_by_side(lambda p: MediaFile(str(p["source"])).images or [], plan):
         if not images:
             return None
         if found is None:
@@ -496,13 +559,14 @@ def _embedded(plan: list[dict[str, Any]]) -> bytes | None:
 
 
 def _audio(folder: Path) -> list[dict[str, Any]]:
-    return [
-        read_file(folder / name)
+    files = [
+        folder / name
         for name in sorted(os.listdir(folder))
         if not name.startswith(".")
         and Path(name).suffix.lower() in matching.AUDIO
         and (folder / name).is_file()
     ]
+    return _side_by_side(read_file, files)
 
 
 # The list in the quarantine folder of what is wrong with each file, for looking at them
@@ -659,7 +723,7 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         # What went with the tracks, by kind; the cover saved came from the tracks' own.
         "with": {k: n for k, n in went.items() if n},
         **({"cover_of": "tracks"} if name and not cover else {}),
-        **({"took": {k: round(n, 1) for k, n in album.took.items()}} if album.took else {}),
+        **({"took": {k: round(n, 2) for k, n in album.took.items()}} if album.took else {}),
     }
     if not copy:
         out["files"] = _audio(new)
@@ -1072,15 +1136,64 @@ def _write(
     album: Album, plan: list[dict[str, Any]], cover: bytes | None, v23: bool
 ) -> dict[str, int]:
     written = renamed = 0
+    done = _into_the_files(album, plan, cover, v23)
     for p in plan:
         try:
-            _one(album, p, cover, v23)
+            _one(album, p, cover, v23, done.get(p["source"]))
         except Exception as error:
             _names(error, p["source"])
             raise
         written += bool(p["tags"] or p.get("drop") or cover is not None)
         renamed += bool(p["dest"] != p["source"])
     return {"written": written, "renamed": renamed}
+
+
+# Files of an album written into in one go: their old ends are in memory meanwhile.
+TOGETHER = 32
+
+
+def _into_the_files(
+    album: Album, plan: list[dict[str, Any]], cover: bytes | None, v23: bool
+) -> dict[Path, dict[str, Any]]:
+    """The tracks whose change fits in the space their old tags took, written into the files
+    themselves (0106), side by side: the old tags of all of them kept first, then each file
+    written, with the disk waited for once for them all. One after the other, the disk was
+    waited for by each (decision 0110). Their records, by file; the others are for _one."""
+    done: dict[Path, dict[str, Any]] = {}
+    todo = [p for p in plan if p["tags"] or p.get("drop") or cover is not None]
+
+    def look(p: dict[str, Any]) -> in_place.Change | None:
+        edit = _edit(p["tags"], cover, v23, p.get("drop"))
+        return in_place.worked_out(p["source"], edit, p.get("where"))
+
+    def write(one: tuple[dict[str, Any], in_place.Change]) -> Exception | None:
+        try:
+            in_place.written(one[0]["source"], one[1])
+        except Exception as error:
+            _names(error, one[0]["source"])
+            return error
+        return None
+
+    for at in range(0, len(todo), TOGETHER):
+        some = todo[at : at + TOGETHER]
+        began = time.monotonic()
+        changes = _side_by_side(look, some)
+        fits = [(p, change) for p, change in zip(some, changes, strict=True) if change is not None]
+        album.spent("read", began)
+        if not fits:
+            continue
+        before = len(album.done)
+        album.keep_all(fits)
+        records = album.done[before:]
+        began = time.monotonic()
+        errors = _side_by_side(write, fits)
+        album.spent("disk", began)
+        album.written_all([r for r, error in zip(records, errors, strict=True) if error is None])
+        if failed := next((error for error in errors if error is not None), None):
+            raise failed
+        done |= {p["source"]: record for (p, _), record in zip(fits, records, strict=True)}
+    album.took["small"] += len(done)
+    return done
 
 
 def _to_mend(source: Path) -> bool:
@@ -1168,10 +1281,20 @@ def _sidecars_of(source: Path) -> list[tuple[Path, str]]:
     return [(path, ext) for path, ext in found if path.is_file() and not path.is_symlink()]
 
 
-def _one(album: Album, p: dict[str, Any], cover: bytes | None, v23: bool) -> None:
-    """One track written, its lyrics files carried to its new name, and new ones made."""
-    _file(p, album, cover, v23)
+def _one(
+    album: Album,
+    p: dict[str, Any],
+    cover: bytes | None,
+    v23: bool,
+    record: dict[str, Any] | None = None,
+) -> None:
+    """One track written, its lyrics files carried to its new name, and new ones made.
+    record: of its tags, written already (_into_the_files)."""
     source, dest = p["source"], p["dest"]
+    if record is None:
+        _file(p, album, cover, v23)
+    elif dest != source:
+        _rename(album, record, source, dest)
     if dest != source:
         for path, ext in _sidecars_of(source):
             album.sidecars.add(path)
@@ -1194,18 +1317,20 @@ def _file(p: dict[str, Any], album: Album, cover: bytes | None, v23: bool) -> No
     source, dest, tags = p["source"], p["dest"], p["tags"]
     if tags or p.get("drop") or cover is not None:
         edit = _edit(tags, cover, v23, p.get("drop"))
-        change = in_place.worked_out(source, edit)
-        if change is not None:
-            _in_place(album, source, dest, change)
-            return
-        before = writing.examine(source)
-        head, tail = writing.envelope(source, before.layout)
-        images = [i.data for i in MediaFile(str(source)).images or []]
-        packed, pieces = writing.pack(head, tail, images, before.layout.ogg)
-        detail = {"digest": before.digest, "sha_before": before.sha256, "to": str(dest)}
-        record = album.keep("tags", source, None, detail, packed, pieces)
-        after = writing.write_copy(source, source, edit, before)
-        album.written(record, source, {"sha_after": after.sha256})
+        # A file written whole reads and writes all of it: one at a time in a library, whatever
+        # the actions under way, as they share the disk.
+        with _alone(album.slots, f"library-{album.base['library']}"):
+            began = time.monotonic()
+            before = writing.examine(source)
+            head, tail = writing.envelope(source, before.layout)
+            images = [i.data for i in MediaFile(str(source)).images or []]
+            packed, pieces = writing.pack(head, tail, images, before.layout.ogg)
+            detail = {"digest": before.digest, "sha_before": before.sha256, "to": str(dest)}
+            record = album.keep("tags", source, None, detail, packed, pieces)
+            after = writing.write_copy(source, source, edit, before)
+            album.written(record, source, {"sha_after": after.sha256})
+            album.spent("whole_time", began)
+            album.took["whole"] += 1
         if dest != source:
             _rename(album, record, source, dest)
     elif dest != source:
@@ -1213,16 +1338,9 @@ def _file(p: dict[str, Any], album: Album, cover: bytes | None, v23: bool) -> No
         _rename(album, record, source, dest)
 
 
-def _in_place(album: Album, source: Path, dest: Path, change: in_place.Change) -> None:
-    """A track's tags written into the file itself, the old ones kept first (0106)."""
-    images = [i.data for i in MediaFile(str(source)).images or []]
-    ogg = change.head[:4] == b"OggS"
-    packed, pieces = writing.pack(change.head, change.tail, images, ogg)
-    record = album.keep("tags", source, None, {**change.detail(), "to": str(dest)}, packed, pieces)
-    in_place.written(source, change)
-    album.written(record, source, {})
-    if dest != source:
-        _rename(album, record, source, dest)
+def _alone(slots: SlotClient, what: str) -> contextlib.AbstractContextManager[None]:
+    alone = getattr(slots, "alone", None)
+    return alone(what) if alone is not None else contextlib.nullcontext()
 
 
 def _new_file(album: Album, path: Path, data: bytes) -> None:
@@ -1506,19 +1624,44 @@ def undo_records(
 ) -> list[dict[str, Any]]:
     """Put back what records say was changed, newest first. Folders the change made go
     once they are empty. starting: told of a record before a file is written into (0106)."""
-    results: list[dict[str, Any]] = []
     made: list[Path] = []
-    # The artist's files come last: they stay while another album of the artist's is there.
-    for record in sorted(records, key=lambda r: bool(r["detail"].get("of_the_artist"))):
+
+    def back(record: dict[str, Any]) -> dict[str, Any]:
         try:
             outcome, note = _undo(record, images, made, starting)
         except Exception as error:
             outcome, note = "left", f"{type(error).__name__}: {error}"
-        results.append({"id": record["id"], "outcome": outcome, "note": note})
+        return {"id": record["id"], "outcome": outcome, "note": note}
+
+    # Files whose tags were written where they are, and nothing else done to them: side by
+    # side, as they were written (decision 0110).
+    apart = _only_tags(records)
+    results = _side_by_side(back, apart)
+    rest = [r for r in records if not any(r is one for one in apart)]
+    # The artist's files come last: they stay while another album of the artist's is there.
+    results += [back(r) for r in sorted(rest, key=lambda r: bool(r["detail"].get("of_the_artist")))]
     for folder in sorted(made, key=lambda f: len(f.parts), reverse=True):
         with contextlib.suppress(OSError):
             folder.rmdir()
     return results
+
+
+def _only_tags(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The records of files written into where they are, that no other record is about."""
+
+    def paths(record: Mapping[str, Any]) -> set[str]:
+        to = record["detail"].get("to") if record["action"] == "tags" else None
+        return {str(p) for p in (record["path_before"], record["path_after"], to) if p}
+
+    about = Counter(p for record in records for p in paths(record))
+    return [
+        r
+        for r in records
+        if r["action"] == "tags"
+        and r["detail"].get("in_place")
+        and len(mine := paths(r)) == 1
+        and all(about[p] == 1 for p in mine)
+    ]
 
 
 def _undo(

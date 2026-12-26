@@ -398,7 +398,9 @@ def create_app(
     hooks[duplicates.KIND] = duplicates.delete_hooks(copies)
     calls = {
         "undo.keep": undo.keep,
+        "undo.keep_all": undo.keep_all,
         "undo.written": undo.written,
+        "undo.written_all": undo.written_all,
         "undo.marked": undo.marked,
         "undo.starting": undo.starting,
         "undo.renewed": undo.renewed,

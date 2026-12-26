@@ -824,7 +824,7 @@ class MatchService:
         """A collection in Library looked at again, with nothing to change: its proposal, to
         stay as it was; None for any other."""
         found = self.proposals.find(library, folder)
-        home = self.libraries.get(library)
+        home = self.libraries.found(library)
         if home is None or found is None or not found["detail"].get("collection"):
             return None
         forms, v23 = self.forms(home)
@@ -1191,7 +1191,7 @@ class MatchService:
         """A match's changes for an album edited by hand: those fields kept (keep_hand)."""
         if not hand or not chosen:
             return chosen
-        found = self.libraries.get(library)
+        found = self.libraries.found(library)
         album = self.libraries.album(library, folder)
         if found is None or album is None:
             return chosen
@@ -1258,7 +1258,7 @@ def _hand(service: MatchService, library: int, folder: str) -> list[str]:
 
 def match_hooks(service: MatchService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
-        library = service.libraries.get(job["params"]["library"])
+        library = service.libraries.found(job["params"]["library"])
         if library is None:
             return {}
         params = service.params(library, folder)
@@ -1373,7 +1373,7 @@ def gather(service: MatchService) -> Callable[[Any, dict[str, Any]], None]:
     def finished(scheduler: Any, job: dict[str, Any]) -> None:
         if job["kind"] != "match" or job["params"].get("extras"):
             return
-        library = service.libraries.get(int(job["params"]["library"]))
+        library = service.libraries.found(int(job["params"]["library"]))
         if library is None:
             return
         found = service.gathering(library["id"])
@@ -1408,7 +1408,7 @@ def identify_after(service: MatchService) -> Callable[[Any, dict[str, Any]], Non
     def finished(scheduler: Any, job: dict[str, Any]) -> None:
         if job["kind"] != "scan" or not job["params"].get("identify"):
             return
-        library = service.libraries.get(int(job["params"]["library"]))
+        library = service.libraries.found(int(job["params"]["library"]))
         if library is None:
             return
         extra = {"library": library["id"], "job": job["id"]}
@@ -1442,7 +1442,7 @@ def identify_after(service: MatchService) -> Callable[[Any, dict[str, Any]], Non
 
 def pick_hooks(service: MatchService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
-        library = service.libraries.get(job["params"]["library"])
+        library = service.libraries.found(job["params"]["library"])
         if library is None:
             return {}
         params = service.params(library, folder)
@@ -1763,7 +1763,7 @@ async def start_match(request: web.Request) -> web.Response:
         {"folders": list, "names": bool, "artist": str},
         optional=("folders", "names", "artist"),
     )
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     if not service.on():
@@ -1835,7 +1835,7 @@ async def match_plan(request: web.Request) -> web.Response:
         if not all(isinstance(f, str) for f in body["folders"]):
             return refuse("folders", UNEXPECTED, 422)
         folders = body["folders"]
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     # In a thread: it reads the names and sizes of every file (rc.27 findings).
@@ -1899,7 +1899,7 @@ async def change_matching(request: web.Request) -> web.Response:
 
 async def list_proposals(request: web.Request) -> web.Response:
     service = request.app[MATCH_KEY]
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     counts, changed = service.proposals.counts(library["id"])
@@ -1943,7 +1943,7 @@ async def folder_matches(request: web.Request) -> web.Response:
     """Library → Folders (decision 0073): every album of the library, by its folder, with
     the release it uses or would use, where its files go, and the files that stay."""
     service = request.app[MATCH_KEY]
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     return await worked_out(
@@ -1977,7 +1977,9 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
     stay = service.libraries.hinted(library, "stay")
     rows = []
 
-    home = int((service.libraries.landing(service.libraries.get(library) or {}) or {}).get("id", 0))
+    home = int(
+        (service.libraries.landing(service.libraries.found(library) or {}) or {}).get("id", 0)
+    )
 
     def stuck(found: Mapping[str, Any] | None, folder: str, going: bool) -> dict[str, Any] | None:
         """Why an album asked to be written, or to go into the library, wasn't (0105); and
@@ -2104,7 +2106,7 @@ async def folder_hint(request: web.Request) -> web.Response:
     forgotten, and the albums they make now are matched by the next match."""
     service = request.app[MATCH_KEY]
     body = await read_json(request, {"folder": str, "hint": str, "on": bool})
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     folder, hint, on = body["folder"], body["hint"], body["on"]
@@ -2170,7 +2172,7 @@ def queue_pick(
 ) -> web.Response:
     """Look up a release for an album; use: written as soon as it is found (decision 0079);
     by_hand: the names it was found by, and the files paired with its tracks (0102)."""
-    library = service.libraries.get(found["library"])
+    library = service.libraries.found(found["library"])
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     # What it was before the first pick since its match, for Undo in Library → Folders

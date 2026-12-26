@@ -360,7 +360,7 @@ def _none_new(tracks: Mapping[str, Mapping[str, Any]]) -> str:
 
 def lyrics_hooks(service: LyricsService, one: OneGo) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
-        library = service.libraries.get(job["params"]["library"])
+        library = service.libraries.found(job["params"]["library"])
         if library is None:
             return dict(job["params"])
         found = service.matches.proposals.find(library["id"], folder)
@@ -455,7 +455,7 @@ async def change_lyrics(request: web.Request) -> web.Response:
 async def library_lyrics(request: web.Request) -> web.Response:
     """For Home's to-do: the albums and tracks a look-up would take, and the one running."""
     service = request.app[LYRICS_KEY]
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
 
@@ -476,7 +476,7 @@ async def library_lyrics(request: web.Request) -> web.Response:
 async def find_lyrics(request: web.Request) -> web.Response:
     service = request.app[LYRICS_KEY]
     body = await read_json(request, {"folders": list, "now": bool}, optional=("folders", "now"))
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     if not service.on(library["id"]):
@@ -526,7 +526,7 @@ async def find_lyrics(request: web.Request) -> web.Response:
 async def album_lyrics(request: web.Request) -> web.Response:
     """One album's look-up, for its Lyrics tab in the preview."""
     service = request.app[LYRICS_KEY]
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     folder = request.query.get("folder")
     if library is None or folder is None:
         return refuse("not found", NO_ALBUM, 404)

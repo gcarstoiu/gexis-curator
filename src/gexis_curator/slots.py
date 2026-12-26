@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import logging
 import secrets
 import shutil
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from multiprocessing.connection import Client, Connection, Listener
 from pathlib import Path
 from typing import Any
@@ -141,6 +142,14 @@ class SlotClient:
     ) -> None:
         """What the host answered (0: nothing), its Retry-After, and how long it took."""
         self._conn().send(("answered", host, status, wait, took))
+
+    @contextlib.contextmanager
+    def alone(self, what: str) -> Iterator[None]:
+        """What one worker does at a time, such as writing whole files into a library: the
+        others wait here. Let go of as the worker ends, however it does."""
+        with Path(self.address).with_name(f"alone-{what}").open("w") as turn:
+            fcntl.flock(turn, fcntl.LOCK_EX)
+            yield
 
     def take(self) -> dict[str, int]:
         """The requests counted per host since the last time, and start again."""
