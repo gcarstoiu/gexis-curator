@@ -146,3 +146,28 @@ def test_the_last_two_albums_of_an_artist(tmp_path: Path, monkeypatch: pytest.Mo
     assert {done["state"] for done in came.values()} == {"applied"}, came
     assert (tmp_path / "Band" / "artist.jpg").read_bytes() == b"the artist"
     assert not (tmp_path / "band").exists()
+
+
+def test_albums_that_make_a_new_artists_folder_together(tmp_path: Path) -> None:
+    """All but the first were put back, as if a file of theirs was there already."""
+    for n in range(40):
+        start, failed = threading.Barrier(6), list[Exception]()
+
+        def move(i: int, n: int = n, start: Any = start, failed: Any = failed) -> None:
+            source = tmp_path / f"{n}-{i}.mp3"
+            source.write_bytes(b"music")
+            start.wait()
+            try:
+                writing.move(source, tmp_path / f"Band {n}" / f"Album {i}" / "1.mp3")
+            except Exception as error:
+                failed.append(error)
+
+        threads = [threading.Thread(target=move, args=(i,)) for i in range(6)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert failed == [] and len(list((tmp_path / f"Band {n}").iterdir())) == 6
+    (tmp_path / "file").write_text("x")
+    with pytest.raises(FileExistsError):
+        writing.make_folder(tmp_path / "file")
