@@ -1,12 +1,14 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- A list that isn't here yet, or couldn't be read (rc.23 findings; Find23.dc.html): its
-     shape and what is being read, never that it is empty. -->
+     shape and what is being read, never that it is empty. In a sheet or a card, one line. -->
 <script>
-  /** @type {{ what: string, failed?: boolean, covers?: boolean, again?: () => void }} */
-  let { what, failed = false, covers = false, again } = $props();
+  /** @type {{ what: string, failed?: boolean, covers?: boolean, line?: boolean, again?: () => void }} */
+  let { what, failed = false, covers = false, line = false, again } = $props();
 </script>
 
-{#if failed}
+{#if failed && line}
+  <div class="cq-row" role="alert"><span class="cq-hint cq-warn">The {what} couldn’t be read.</span><button type="button" class="cq-btn cq-btn--quiet" onclick={again}>Try again</button></div>
+{:else if failed}
   <div class="cq-empty" style="margin: 12px auto;">
     <h2 class="cq-h2" style="margin: 0;">The {what} couldn’t be read</h2>
     <p class="cq-sub" style="margin: 0;">The curator didn’t answer. Nothing was changed.</p>
@@ -14,9 +16,11 @@
   </div>
 {:else}
   <p class="cq-hint" role="status" style="margin: 0;">Reading the {what}…</p>
-  <div class={covers ? 'lw-grid' : 'lw-rows'} aria-hidden="true">
-    {#each { length: covers ? 12 : 6 } as _, i (i)}<div class={covers ? 'lw-card' : 'lw-row'}></div>{/each}
-  </div>
+  {#if !line}
+    <div class={covers ? 'lw-grid' : 'lw-rows'} aria-hidden="true">
+      {#each { length: covers ? 12 : 6 } as _, i (i)}<div class={covers ? 'lw-card' : 'lw-row'}></div>{/each}
+    </div>
+  {/if}
 {/if}
 
 <style>

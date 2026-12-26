@@ -125,6 +125,40 @@ async def test_saved_filters(client: Client) -> None:
         assert (await client.post("/api/filters", json={"filters": bad})).status == 400
 
 
+async def test_a_saved_filter_leaves_the_others(client: Client) -> None:
+    """The service changes its own list: a page that read it before another device saved a
+    filter, or that couldn't read it, took the others away."""
+
+    async def ask(what: str, body: dict[str, Any]) -> tuple[int, list[str]]:
+        answer = await client.post(f"/api/filters/{what}", json=body)
+        found = await answer.json()
+        return answer.status, [f["name"] for f in found.get("filters", [])]
+
+    conds = [{"field": "lyrics", "values": ["none"]}]
+    assert await ask("save", {"name": "On the phone", "conds": conds}) == (200, ["On the phone"])
+    assert (await ask("save", {"name": " Here ", "conds": conds}))[1] == ["On the phone", "Here"]
+    # A name taken meanwhile: refused, with the list as it is.
+    assert await ask("save", {"name": "here", "conds": conds}) == (409, ["On the phone", "Here"])
+    assert await ask("rename", {"name": "Here", "to": "on the phone"}) == (
+        409,
+        ["On the phone", "Here"],
+    )
+    assert await ask("rename", {"name": "Here", "to": "HERE"}) == (200, ["On the phone", "HERE"])
+    assert await ask("rename", {"name": "Gone", "to": "Back"}) == (404, ["On the phone", "HERE"])
+    kept = (await (await client.get("/api/filters")).json())["filters"]
+    assert kept[1] == {"name": "HERE", "conds": conds}
+    assert (await ask("save", {"name": "", "conds": conds}))[0] == 400
+    assert (await ask("save", {"name": "Empty", "conds": []}))[0] == 400
+    assert await ask("delete", {"name": "On the phone"}) == (200, ["HERE"])
+    # Deleted elsewhere already: it is as asked.
+    assert await ask("delete", {"name": "On the phone"}) == (200, ["HERE"])
+    # A page open since before the update still sends its whole list.
+    old = await client.post(
+        "/api/filters", json={"filters": [*kept, {"name": "Old", "conds": conds}]}
+    )
+    assert [f["name"] for f in (await old.json())["filters"]] == ["On the phone", "HERE", "Old"]
+
+
 async def test_an_artists_discography(client: Client, aiohttp_server: ServerMaker) -> None:
     asked: list[dict[str, str]] = []
 
