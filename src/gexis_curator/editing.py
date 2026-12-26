@@ -61,6 +61,7 @@ from .proposals import (
 )
 from .slots import SlotClient
 from .spelling import apart, respelt
+from .standing import used_before
 from .tags import (
     EDIT_ALBUM,
     EDIT_TRACK,
@@ -420,10 +421,9 @@ def _for_rename(
     if kept is None:
         # Used before it was kept: the release written last says it, or what one write since
         # keeps of the album from before.
-        was = detail.get("before_edit") or {}
         if not detail.get("tags_only"):
             named = any(c.get("path") for c in used.get("changes") or [])
-            used = (was.get("chosen") or {}) if was.get("tags_only") and not named else {}
+            used = {} if named else used_before(detail)
         kept = left_by_use(used, found.get("candidates") or []) if used else None
     if not kept:
         return {"strays": [], "parts": [], "left": []}

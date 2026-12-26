@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import itertools
 import shutil
 import threading
 from collections.abc import Awaitable, Callable
@@ -812,3 +813,276 @@ async def test_an_album_cut_off_and_written_to_since_stays_as_it_is(curator: Cur
     assert await curator.undo(edit) == {"tide": UNDONE}
     assert await curator.undo(job) == {"tide": UNDONE}
     assert snapshot(curator.music) == before
+
+
+async def test_a_list_in_a_folder_that_a_later_rename_took_along(curator: Curator) -> None:
+    """The cue sheets of an album's discs name the files as the first Rename called them; the
+    second took the disc folders along. The first undone alone, then the second."""
+    for disc in (1, 2):
+        where = curator.music / "Band/2001 - Set" / f"CD{disc}"
+        album(where, "Set", "mp3", disc=disc, disctotal=2)
+        (where / "disc.cue").write_text('FILE "1.mp3" MP3\nFILE "2.mp3" MP3\n')
+        (where / "rip.log").write_text(str(disc))
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    first = await curator.write(1, "Band/2001 - Set", rename=True)
+    template = {"template": "%album%/%track% %title%"}
+    await curator.ask("/api/profiles/1/template", template)
+    [known] = curator.index(1)
+    second = await curator.write(1, known, rename=True)
+    assert "Set" in curator.index(1)
+    for job in (first, second):
+        assert {r["state"] for r in (await curator.undo(job)).values()} == {"undone"}
+    assert snapshot(curator.music) == before
+
+
+async def test_one_album_of_a_run_whose_folder_another_took_along(curator: Curator) -> None:
+    """An MP3 copy lies inside the album's folder, and was the last to leave it: it took the
+    rest of it along. The album undone alone, then all of the run."""
+    release = {"year": 2001, "mb_albumid": "rel-Tide"}
+    where = curator.music / "Nils old" / "Tide"
+    for n in (1, 2):
+        song(where / f"{n}.flac", f"Song {n}", "Tide (Deluxe)", n, **release)
+        song(where / "MP3" / f"{n}.mp3", f"Song {n}", "Tide (Deluxe)", n, **release)
+    (where / "all.m3u").write_text("1.flac\n2.flac\n")
+    (where / "rip.log").write_text("ripped")
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    run = await curator.write(1, "Nils old/Tide", "Nils old/Tide/MP3", rename=True)
+    lists = [p for p in curator.music.rglob("all.m3u") if p.parent != where]
+    assert lists and lists[0].read_text() != "1.flac\n2.flac\n"
+    assert await curator.undo(run, "Nils old/Tide") == {"Nils old/Tide": UNDONE}
+    assert await curator.undo(run) == {"Nils old/Tide/MP3": UNDONE}
+    assert snapshot(curator.music) == before
+    assert sorted(curator.index(1)) == ["Nils old/Tide", "Nils old/Tide/MP3"]
+
+
+# ── Where an album is once its writes are undone ──────────────────────────────────
+
+
+def known_as(curator: Curator, folder: str) -> dict[str, Any] | None:
+    """An album's proposal, but for what each look at its files or each try changes."""
+    found = curator.client.app[APPLY_KEY].proposals.find(1, folder)
+    if found is None:
+        return None
+    own = {k: v for k, v in found["detail"].items() if v and k not in ("seen", "spared")}
+    return {**{k: found[k] for k in ("state", "chosen", "candidates")}, "detail": own}
+
+
+async def places(curator: Curator) -> dict[str, str]:
+    return {a["folder"]: a["place"] for a in (await curator.ask("1/albums"))["albums"]}
+
+
+@pytest.mark.parametrize("how", ["named", "unknown", "found", "used"])
+async def test_undone_in_any_order_an_album_is_where_it_was(curator: Curator, how: str) -> None:
+    """Whether its files named a release and it was never looked up, they named none, or it was
+    looked up here and waits, or was used: with no proposal of its own if it had none. Two
+    actions undone one after the other left it in Identify as sure of no release."""
+    kinds = ["named", "unknown", "found", "used"]
+    orders = list(itertools.permutations(range(4)))[kinds.index(how) :: 5]
+    named: dict[str, Any] = {} if how == "named" else {"mb_albumid": None}
+    folders = [f"Album {n}" for n in range(len(orders))]
+    for folder in folders:
+        album(curator.music / folder, folder, **named, comments="ripped")
+    await curator.up()
+    await curator.add()
+    if how in ("found", "used"):
+        await curator.ask("1/match", {"folders": folders})
+        await curator.idle()
+    before, at_first = {f: known_as(curator, f) for f in folders}, await places(curator)
+    kept = snapshot(curator.music)
+    assert {b and b["state"] for b in before.values()} == {
+        "sure" if how in ("found", "used") else None
+    }
+    used = 0
+    if how == "used":
+        rows = (await curator.ask("1/matches"))["rows"]
+        await curator.ask("1/use", {"proposals": [r["proposal"] for r in rows]})
+        await curator.idle()
+        used = curator.last()
+    writes = [await curator.write(1, *folders, album={"genre": "Folk", "year": 1999})]
+    covers = {folder: await cover(curator, folder, picture(80, "red")) for folder in folders}
+    writes += [0, await curator.write(1, *folders, rename=True)]
+    to = {folder: came["to"] for folder, came in curator.came(writes[2]).items()}
+    writes.append(await curator.write(1, *to.values(), album={"genre": "Jazz"}))
+    undo = curator.client.app[APPLY_KEY].undo
+    for folder, order in zip(folders, orders, strict=True):
+        for step in order:
+            job = covers[folder] if step == 1 else writes[step]
+            [under] = {folder, to[folder]} & set(undo.folders(job))
+            assert await curator.undo(job, under) == {under: UNDONE}, (order, step)
+        if used:
+            assert (known_as(curator, folder) or {}).get("state") == "applied", order
+            assert await curator.undo(used, folder) == {folder: UNDONE}, order
+        assert known_as(curator, folder) == before[folder], order
+    assert await places(curator) == at_first and snapshot(curator.music) == kept
+
+
+# ── The artist's files, which several albums share ────────────────────────────────
+
+
+@pytest.mark.parametrize("first", ["Ebb", "Tide"])
+async def test_what_another_album_took_along_stands_in_no_ones_way(
+    curator: Curator, first: str
+) -> None:
+    """The artist's picture came into the library with one album, and to the folder's new name
+    with the other: the copy of the first couldn't be undone, for a write that its Changes didn't
+    list."""
+    old, new = curator.music / "old", curator.music / "new"
+    for title in ("Ebb", "Tide"):
+        album(old / "Band" / title, title)
+    (old / "Band" / "artist.jpg").write_bytes(b"the band")
+    await curator.up()
+    await curator.add("copy", "old", "new")
+    await curator.write(1, "Band/Ebb", "Band/Tide", album={"genre": "Folk"})
+    given = {"albumartist": "The Band"}
+    await curator.write(2, "Band/Ebb", "Band/Tide", album=given)
+    await curator.write(2, "Band/Ebb", "Band/Tide", rename=True)
+    assert (new / "The Band" / "artist.jpg").is_file() and not (new / "Band").exists()
+    for title in (first, "Tide" if first == "Ebb" else "Ebb"):
+        for left in (3, 2, 1):
+            [at] = [f for f in curator.index(2) if f.endswith(title)]
+            changes = await curator.changes(2, at)
+            assert len(changes) == left
+            [came] = (await curator.undo(changes[0]["job"], changes[0]["folder"])).values()
+            assert came == UNDONE
+            held = [p.read_bytes() for p in new.rglob("artist.jpg")]
+            assert held == [b"the band"] or not curator.index(2)
+    assert list(new.iterdir()) == [] and (old / "Band" / "artist.jpg").is_file()
+    assert curator.client.app[APPLY_KEY].undo.space()["albums"] == 0
+
+
+async def test_a_copied_picture_goes_with_the_album_a_rename_brought_there(
+    curator: Curator,
+) -> None:
+    """Undone, the copy it had come with left it behind for the album there by another name,
+    and no Undo ever took it away."""
+    old, new = curator.music / "old", curator.music / "new"
+    album(old / "Else" / "Ebb", "Ebb", albumartist="Someone")
+    album(old / "Band" / "Tide", "Tide")
+    (old / "Band" / "artist.jpg").write_bytes(b"the band")
+    await curator.up()
+    await curator.add("copy", "old", "new")
+    jobs = [await curator.write(1, "Else/Ebb", album={"genre": "Folk"})]
+    jobs.append(await curator.write(2, "Else/Ebb", album={"albumartist": "Band"}))
+    jobs.append(await curator.write(2, "Else/Ebb", rename=True))
+    jobs.append(await curator.write(1, "Band/Tide", album={"genre": "Folk"}))
+    [renamed] = [f for f in curator.index(2) if "Ebb" in f]
+    assert await curator.undo(jobs[3]) == {"Band/Tide": UNDONE}
+    assert (new / "Band" / "artist.jpg").is_file()
+    jobs[3] = await curator.write(2, renamed, album={"genre": "Jazz"})
+    # Under a later one it stays with what is there; and is no copy of that album's.
+    assert [c["what"] for c in await curator.changes(2, renamed)][:2] == ["edit", "rename"]
+    for job in (jobs[2], jobs[3], jobs[1], jobs[0]):
+        assert set(map(str, (await curator.undo(job)).values())) == {str(UNDONE)}
+    assert list(new.iterdir()) == [] and (old / "Band" / "artist.jpg").is_file()
+
+
+async def test_the_artists_picture_goes_back_though_the_album_that_took_it_was_deleted(
+    curator: Curator,
+) -> None:
+    """The copy deleted in Duplicates was the last to leave the artist's old folder: Undo of the
+    others left the picture behind, and an empty folder."""
+    old = curator.music / "Bands"
+    for name, kind in (("A tide", "flac"), ("Z tide", "mp3")):
+        album(old / name, "Tide", kind)
+    (old / "artist.jpg").write_bytes(b"the band")
+    (old / "extrafanart").mkdir()
+    (old / "extrafanart" / "1.jpg").write_bytes(b"live")
+    old.chmod(0o750)
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    rename = await curator.write(1, "Bands/A tide", "Bands/Z tide", rename=True)
+    assert not old.exists() and (curator.music / "Band" / "artist.jpg").is_file()
+    [mp3] = [p.parent for p in curator.music.rglob("*.mp3") if p.stem.startswith("01")]
+    [flac] = [p.parent for p in curator.music.rglob("*.flac") if p.stem.startswith("01")]
+    folder, keep = (p.relative_to(curator.music).as_posix() for p in (mp3, flac))
+    item = {"folder": folder, "keep": keep, "move": False}
+    planned = await curator.ask("1/duplicates/plan", {"items": [item]})
+    item["mark"] = planned["items"][0]["mark"]
+    await curator.ask("1/duplicates/delete", {"items": [item], "confirmed": True})
+    await curator.idle()
+    assert not mp3.exists() and (curator.music / "Band" / "artist.jpg").is_file()
+    assert set(map(str, (await curator.undo(rename)).values())) == {str(UNDONE)}
+    assert snapshot(curator.music) == {k: v for k, v in before.items() if "/Z tide/" not in k}
+    assert old.stat().st_mode & 0o777 == 0o750 and [p.name for p in curator.music.iterdir()] == [
+        "Bands"
+    ]
+
+
+async def test_an_album_goes_back_once_another_is_in_its_folder(curator: Curator) -> None:
+    """Two that look at one folder at the same moment take turns: the album came back into the
+    folder as another was on its way there, and they were one."""
+    album(curator.music / "Band" / "2001 - Tide", "Tide")
+    album(curator.music / "misc" / "y", "Tide", "mp3", tracks=3)
+    await curator.up(apply="slow_apply")
+    await curator.add()
+    await curator.write(1, "Band/2001 - Tide", album={"album": "Ebb"})
+    rename = await curator.write(1, "Band/2001 - Tide", rename=True)
+    await curator.ask("1/edit", {"folders": ["misc/y"], "album": {}, "rename": True})
+    there = curator.music / "Band" / "2001 - Tide"
+    for _ in range(400):
+        if there.is_dir() and any(there.iterdir()):
+            break
+        await asyncio.sleep(0.02)
+    came = await curator.undo(rename)
+    assert came == {
+        "Band/2001 - Tide": {
+            "state": "not undone",
+            "left": [
+                "its old folder, Band/2001 - Tide, holds another album now: “Tide” by Band. "
+                "Nothing was put back. Once that album is somewhere else, Undo works again."
+            ],
+        }
+    }
+    assert sorted(p.suffix for p in there.iterdir()) == [".mp3"] * 3
+
+
+async def test_what_keeps_a_later_cover_from_going_along_is_passing(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The disk failed as the cover went after its album: the album was put back, the job said
+    a fault of the program, and the cover was left alone in the folder."""
+    album(curator.music / "tide", "Tide")
+    await curator.up(undo="stumbling_undo")
+    await curator.add()
+    before = snapshot(curator.music)
+    rename = await curator.write(1, "tide", rename=True)
+    [now] = curator.index(1)
+    chosen = await cover(curator, now, picture(80, "red"))
+    (curator.base / "stumbles").touch()
+    [came] = (await curator.undo(rename)).values()
+    assert came == {
+        "state": "partly undone",
+        "left": [
+            "1 file couldn’t be put back: the disk gave an error (Input/output error). Undo tries "
+            "it again."
+        ],
+    }
+    (curator.base / "stumbles").unlink()
+    assert await curator.undo(rename) == {"tide": UNDONE}
+    assert await curator.undo(chosen) == {"tide": UNDONE}
+    assert snapshot(curator.music) == before and curator.index(1) == ["tide"]
+
+
+async def test_what_changes_nothing_leaves_an_album_as_it_was(curator: Curator) -> None:
+    """The cover it has already: there is nothing to undo, and it stayed one that was written."""
+    data = picture(80, "red")
+    album(curator.music / "tide", "Tide")
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    answer = await curator.client.post(
+        "/api/uploads", data=data, headers={"Content-Type": "image/jpeg"}
+    )
+    upload = (await answer.json())["upload"]
+    first = await curator.write(1, "tide", cover={"upload": upload})
+    stood = known_as(curator, "tide")
+    again = await curator.write(1, "tide", cover={"upload": upload})
+    assert again > first and known_as(curator, "tide") == stood
+    assert [c["job"] for c in await curator.changes(1, "tide")] == [first]
+    assert await curator.undo(first) == {"tide": UNDONE}
+    assert known_as(curator, "tide") is None and snapshot(curator.music) == before
