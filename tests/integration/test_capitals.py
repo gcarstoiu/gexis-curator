@@ -241,7 +241,11 @@ def test_only_what_the_disk_takes_for_one_is_carried(
     known = ["the band/A", "the band/A/CD1", "Other", "Gone"]
     found = ["The Band/A", "The Band/A/CD1", "Other", "New"]
     assert capitals.changed(known, found, tmp_path) == {}
-    monkeypatch.setattr(capitals, "_is_there", lambda path: "Gone" not in str(path))
+    # Two folders, one of which the music has left, are two.
+    for folder in (*known, *found):
+        (tmp_path / folder).mkdir(parents=True, exist_ok=True)
+    assert capitals.changed(known, found, tmp_path) == {}
+    monkeypatch.setattr(capitals, "_is_one", lambda one, _other: "Gone" not in str(one))
     assert capitals.changed(known, found, tmp_path) == {
         "the band": "The Band",
         "the band/A": "The Band/A",

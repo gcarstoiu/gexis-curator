@@ -30,8 +30,11 @@ _TABLES = (
 )
 
 
-def _is_there(path: Path) -> bool:
-    return os.path.lexists(path)
+def _is_one(one: Path, other: Path) -> bool:
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return False
 
 
 def changed(known: Iterable[str], found: Iterable[str], root: Path) -> dict[str, str]:
@@ -42,7 +45,7 @@ def changed(known: Iterable[str], found: Iterable[str], root: Path) -> dict[str,
     out: dict[str, str] = {}
     for old in had - there if came else ():
         new = came.get(old.casefold())
-        if new is None or not _is_there(root / old):
+        if new is None or not _is_one(root / old, root / new):
             continue
         olds, news = old.split("/"), new.split("/")
         if len(olds) != len(news):
