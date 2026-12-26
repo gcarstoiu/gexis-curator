@@ -594,6 +594,9 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         chosen = (found or {}).get("chosen") or {}
         into = None
         copied = detail.get("copied")
+        # Whether its files play goes with them, wherever they go (decision 0113).
+        inner = [f"{folder}/{p}" if folder else p for p in detail.get("pieces") or []]
+        played = service.libraries.rows(library, [folder, *inner])
         if detail.get("mode") == "move" or copied:
             # Moved from a watched folder, or a folder the library's music comes from: the
             # album, and its proposal, are the library's now. A copy is the library's too.
@@ -604,10 +607,11 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 for other in detail.get("also_to") or []:
                     to = service.libraries.inside(source, other["to"])
                     cover = cover_file(other["names"])
-                    service.libraries.moved(into, to, to, other["files"], cover)
+                    service.libraries.moved(into, to, to, other["files"], cover, was=played)
         if copied and into is not None:
+            cover = cover_file(copied["names"])
             service.libraries.moved(
-                into, detail["to"], detail["to"], copied["files"], cover_file(copied["names"])
+                into, detail["to"], detail["to"], copied["files"], cover, was=played
             )
         elif into is not None and into != library:
             # Other albums' folders its tracks came from (0078), read again.
@@ -620,7 +624,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 detail["to"],
                 detail["files"],
                 cover_file(detail["names"]),
-                [f"{folder}/{p}" if folder else p for p in detail.get("pieces") or []],
+                inner,
             )
             seen = service.libraries.signature(into, detail["to"])
         elif detail.get("tags_only"):
@@ -638,13 +642,14 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 detail["to"],
                 detail["files"],
                 cover_file(detail["names"]),
-                [f"{folder}/{p}" if folder else p for p in detail.get("pieces") or []],
+                inner,
             )
             # The other albums of a folder holding two come in as just read (decision 0077).
             for other in detail.get("also_to") or []:
                 if "files" in other:
                     to, files = other["to"], other["files"]
-                    service.libraries.moved(library, to, to, files, cover_file(other["names"]))
+                    cover = cover_file(other["names"])
+                    service.libraries.moved(library, to, to, files, cover, was=played)
             # The curator's own writing is no change a later run should match again.
             seen = service.libraries.signature(library, detail["to"])
             if chosen.get("together") is not None:
@@ -745,10 +750,13 @@ def _sorted(
     way = found["chosen"]["loose"]["way"]
     lands = detail.get("mode") == "move" or job["params"].get("copies")
     into = service.libraries.landing(source)["id"] if source is not None and lands else library
+    here_too = [str(here["folder"]) for here in detail.get("here") or []]
+    played = service.libraries.rows(library, [folder, *here_too])
     for here in detail.get("here") or []:
         if here["files"]:
             cover = cover_file(here["names"])
-            service.libraries.moved(library, here["folder"], here["folder"], here["files"], cover)
+            at = here["folder"]
+            service.libraries.moved(library, at, at, here["files"], cover, was=played)
         else:
             service.libraries.left(library, here["folder"], [])
     others = []
@@ -757,7 +765,8 @@ def _sorted(
     for other in detail["also_to"]:
         to = service.libraries.inside(source, other["to"]) if source is not None else other["to"]
         others.append({"library": into, "folder": to, "kind": other["kind"]})
-        service.libraries.moved(into, to, to, other["files"], cover_file(other["names"]))
+        cover = cover_file(other["names"])
+        service.libraries.moved(into, to, to, other["files"], cover, was=played)
         seen = service.libraries.signature(into, to)
         theirs = service.proposals.find(into, to)
         kept = {"seen": seen, "applied_by": job["id"], "sorted": True}
@@ -866,6 +875,11 @@ def _unsorted(
     """Loose tracks put back (decision 0097): the folders they went to are as they were, and
     theirs waits in Identify, sorted out as it was found."""
     home = applied["loose"]["home"]
+    played = [
+        row
+        for other in detail.get("others") or []
+        for row in service.libraries.rows(int(other["library"]), [str(other["folder"])])
+    ]
     for other in detail.get("others") or []:
         there, to = int(other["library"]), str(other["folder"])
         if other["files"]:
@@ -888,7 +902,7 @@ def _unsorted(
         if read["files"]:
             at = str(read["folder"])
             cover = cover_file(detail["names"]) if at == folder else None
-            service.libraries.moved(library, at, at, read["files"], cover)
+            service.libraries.moved(library, at, at, read["files"], cover, was=played)
     found = service.proposals.find(home["library"], home["folder"]) or service.proposals.find(
         library, folder
     )

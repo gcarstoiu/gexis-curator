@@ -24,6 +24,7 @@
   import { change } from './home/home.js';
   import { actionOf, runOfJob } from '../lib/runs.svelte.js';
   import RunCame from './shared/RunCame.svelte';
+  import HealthCame from './shared/HealthCame.svelte';
 
   /** @typedef {import('../lib/library.svelte.js').Job} Job */
   /** @typedef {import('../lib/jobs.svelte.js').Group} Group */
@@ -313,7 +314,7 @@
 {#snippet report(/** @type {Job} */ j)}
   {#if actionOf(j)}
     <!-- One of Library's actions, found and written in one go (0107). -->
-    <RunCame run={runOfJob(j)} />
+    {#if j.kind === 'health'}<HealthCame run={runOfJob(j)} library={Number(String(j.library).split(':')[0])} />{:else}<RunCame run={runOfJob(j)} />{/if}
     <div class="cq-row jb-acts">
       {#if undo.jobs[j.id] && !['running', 'queued', 'paused'].includes(j.state)}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => askBack(j)}>Undo</button>{/if}
       <button type="button" class="cq-btn cq-btn--ghost" onclick={() => openFor(j, 'library')}>Open Library</button>

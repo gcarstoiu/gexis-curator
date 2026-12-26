@@ -26,10 +26,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 # Chromaprint's fpcalc, for AcoustID fingerprints (the wiki's Architecture page, section 5);
 # GnuPG's gpgv, which checks the plugin catalogue's signature (decision 0030), the base
-# image's apt verifying with Sequoia's sqv instead; and opusdec, which decodes Opus for the
-# sound analysis, since Essentia's own loaders crash on it (decision 0047).
+# image's apt verifying with Sequoia's sqv instead; opusdec, which decodes Opus for the
+# sound analysis, since Essentia's own loaders crash on it (decision 0047); and flac, which
+# compares a file with its own checksum, for the health check (decision 0113).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libchromaprint-tools gpgv opus-tools \
+    && apt-get install -y --no-install-recommends flac libchromaprint-tools gpgv opus-tools \
     && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src

@@ -17,7 +17,7 @@ from typing import Any
 
 from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 
-from . import mend, several
+from . import faults, mend, plays, several
 from .listing import Listing, walk_one, walking
 from .lrc import held
 from .slots import SlotClient
@@ -29,12 +29,17 @@ mend.install()
 # version 3 its tempo, key and moods as values, its bit rate and the names of the tags other
 # programs left (decision 0056), and before version 4 the album artists it credits, which
 # Library's Rename count reads (rc.19 findings), and before version 5 their MusicBrainz
-# artists, each shown with their own picture (decision 0080): the next check reads it once more.
-READ_VERSION = 5
+# artists, each shown with their own picture (decision 0080), and before version 6 whether it
+# plays (decision 0113): the next check reads it once more.
+READ_VERSION = 6
 
 # A file that couldn't be read before version 2 of trying is tried again: files that play are
-# opened though mutagen alone doesn't (mend.py).
-TRIED = 2
+# opened though mutagen alone doesn't (mend.py); and before version 3 what is wrong with it
+# wasn't kept (decision 0113).
+TRIED = 3
+# How long what is wrong with a folder's files is looked for: a file that can't be read is read
+# from beginning to end for it.
+LONG = 60.0
 
 # How many folders a check hands to the service at once while it finds them.
 AT_ONCE = 250
@@ -60,9 +65,10 @@ FIELDS = (
 )
 
 
-def read_file(path: Path) -> dict[str, Any]:
+def read_file(path: Path, opened: dict[str, mend.Mended | None] | None = None) -> dict[str, Any]:
     """One file's index entry: its size and time as read, format, length, tags, and
-    whether it carries a front cover or any image."""
+    whether it carries a front cover or any image. opened: takes, by its name, how a file
+    whose beginning is damaged was opened all the same."""
     stat = path.stat()
     entry: dict[str, Any] = {"name": path.name, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
     try:
@@ -71,6 +77,8 @@ def read_file(path: Path) -> dict[str, Any]:
         entry["error"] = f"{type(error).__name__}: {error}"
         entry["read_v"] = TRIED
         return entry
+    if opened is not None:
+        opened[path.name] = mend.of(media.mgfile)
     tags = {}
     for field in FIELDS:
         value = getattr(media, field)
@@ -197,10 +205,27 @@ def read_folder(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
     root = Path(params["root"])
     known, stale = params["known"], set(params["stale"])
     files = []
+    opened: dict[str, mend.Mended | None] = {}
     for name, seen in walk_one(root, subject).items():
         if known.get(name) != seen or name in stale:
             try:
-                files.append(read_file(root / subject / name))
+                files.append(read_file(root / subject / name, opened))
             except FileNotFoundError:
                 continue  # gone since it was listed
+    _begun(root / subject, files, opened)
     return {"files": files}
+
+
+def _begun(
+    folder: Path, files: list[dict[str, Any]], opened: Mapping[str, mend.Mended | None]
+) -> None:
+    """What keeps each of these files from playing (decision 0113), as far as its first seconds
+    and its end tell; for one that can't be read, what is wrong with it."""
+    begun = plays.begin({folder / name: how for name, how in opened.items()})
+    until = time.monotonic() + LONG
+    for f in files:
+        path = folder / f["name"]
+        if "error" in f:
+            f["wrong"] = faults.why(path, until)
+        else:
+            f["wrong"] = plays.ends(path, f["length"]) or begun.get(path)

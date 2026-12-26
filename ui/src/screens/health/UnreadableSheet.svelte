@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- A file that can't be read, from the health report (decision 0040): what is wrong with it,
-     read again now, and quarantine for it (0105); or leaving it as it is and no longer
-     flagged, which identifying and editing then skip. -->
+<!-- A file that doesn't play, from the health report (decisions 0040, 0113): what is wrong with
+     it, and quarantine for it (0105); or leaving it as it is and no longer flagged. One that
+     can't be read is then left out of identifying and editing. -->
 <script>
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
@@ -19,10 +19,10 @@
   onMount(async () => {
     const result = await api(`/api/libraries/${library?.id ?? 0}/unreadable?${new URLSearchParams({ folder, name })}`);
     if (!isOk(result.status)) {
-      failed(result, 'The file couldn’t be read again');
+      failed(result, 'The file couldn’t be looked at');
       close();
     } else if (!result.data.files.length) {
-      say(`${name} can be read now`);
+      say(`${name} plays now`);
       close();
       await loadAlbums();
     } else found = result.data;

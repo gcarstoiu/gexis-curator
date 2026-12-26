@@ -254,6 +254,16 @@ export const FIELDS = [
     ]),
   },
   {
+    id: 'plays',
+    label: 'Whether it plays',
+    note: 'From loading, which plays a file’s first seconds and looks for its end, and from the Health check, which plays it whole.',
+    ...chips([
+      ['whole', 'Played from beginning to end', (a) => !!a.played],
+      ['not', 'Not played through yet', (a) => !a.played],
+      ['wrong', 'With files that don’t play', (a) => (a.wrong ?? 0) + a.unreadable > 0],
+    ]),
+  },
+  {
     id: 'picture',
     label: 'Artist picture',
     note: 'The album artist’s picture, in its own folder; kept in the curator for an artist without one.',
@@ -292,7 +302,7 @@ export function healthFields(ctx) {
 export const GROUPS = [
   ['The album', ['artist', 'albumartist', 'title', 'genre', 'year', 'folder', 'format', 'quality', 'tracks', 'added', 'old']],
   ['The sound', ['rate', 'depth', 'bitrate', 'tempo', 'key', 'mood']],
-  ['What the curator did', ['cover', 'lyrics', 'sound', 'picture', 'written']],
+  ['What the curator did', ['cover', 'lyrics', 'sound', 'plays', 'picture', 'written']],
 ];
 
 /** @param {string} id @param {Context} ctx */

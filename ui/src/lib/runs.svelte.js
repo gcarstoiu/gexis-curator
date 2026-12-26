@@ -23,12 +23,14 @@ export function sawRun(job) {
 }
 
 /** Which of Library's actions a job is, or '' for any other. @param {any} job */
-export const actionOf = (job) => (job?.kind === 'artists' ? 'artists' : job?.kind === 'apply' ? String(job.params?.find ?? '') : '');
+export const actionOf = (job) => (job?.kind === 'artists' || job?.kind === 'health' ? job.kind : job?.kind === 'apply' ? String(job.params?.find ?? '') : '');
 
 /** What a run's albums or artists came to, by the state each unit names. @param {any} j */
 function counts(j) {
   const o = j.outcomes ?? {};
   const n = (/** @type {string[]} */ ...states) => states.reduce((sum, s) => sum + (o[s] ?? 0), 0);
+  // A health check writes nothing: what plays, what doesn't, and what was renamed under it.
+  if (j.kind === 'health') return { written: n('plays'), without: n('gone'), failed: n('broken') + (j.units?.failed ?? 0) };
   const written = n('applied', 'written');
   const without = n('nothing', 'no old tags', 'already named', 'kept');
   return { written, without, failed: Math.max(0, (j.units?.done ?? 0) + (j.units?.failed ?? 0) - written - without) };

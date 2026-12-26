@@ -72,7 +72,9 @@ KINDS: Mapping[str, str] = {
     "lyrics": "gexis_curator.lyrics:look_up",
     # Decision 0087: one copy of a release that is there twice, deleted from the disk.
     "delete-copies": "gexis_curator.deleting:delete_copy",
-    # Decision 0105: what is wrong with the files that can't be read; outside any job.
+    # Decision 0113: an album's files played from beginning to end; nothing is written.
+    "health": "gexis_curator.plays:play_album",
+    # Decision 0105: what is wrong with the files that don't play; outside any job.
     "unread": "gexis_curator.unread:look",
 }
 
@@ -405,6 +407,13 @@ class Jobs:
                 (job["id"],),
             ).fetchall()
         )
+        if job["kind"] == "scan":
+            # How many files it found not to play, which loading a library counts (0113).
+            job["wrong"] = self.conn.execute(
+                "SELECT COALESCE(SUM(json_extract(result, '$.wrong')), 0) FROM units"
+                " WHERE job_id = ? AND state = 'done'",
+                (job["id"],),
+            ).fetchone()[0]
         # What it is called, the same wherever it is named (rc.21 findings).
         params = {**job["params"], "what": self.writes(job)}
         job["name"] = job_names.named(job["kind"], params, job["units"]["total"])
@@ -797,7 +806,10 @@ FINDS: Mapping[str, str] = {
 # own: old tags are cleared where they are, so albums on different disks don't wait for one
 # another, and a disk with several to do goes round once for them. Not many: what plays from
 # the same disks is to be read in time.
-LANES: Mapping[str, int] = {"clean": 3}
+# The health check reads whole files: two of them, as albums are often on several disks.
+LANES: Mapping[str, int] = {"clean": 3, "health": 2}
+# What goes at the lowest priority: hours of work that no one waits for.
+GENTLE = 10
 # The kinds whose units are albums of a library: two never work on one at once.
 ALBUMS = frozenset({"apply", "undo", "edit", "sound", "lyrics", "delete-copies", "album-artist"})
 # The kinds that write into a library's files: one unit at a time, whatever the job.
@@ -941,8 +953,9 @@ class Scheduler:
         """How many of a job's units go on at once, and when, where that isn't one by one."""
         if first_of(job) in self.paces:
             return self.paces[first_of(job)]()
-        lanes = LANES.get(str(job["params"].get("find")))
-        return None if lanes is None else Pace(at=lanes, nice=0, now=True)
+        lanes = LANES.get(str(job["params"].get("find") or job["kind"]))
+        nice = GENTLE if job["kind"] == "health" and not job["params"].get("now") else 0
+        return None if lanes is None else Pace(at=lanes, nice=nice, now=True)
 
     def _finished(self, number: int, job: dict[str, Any]) -> None:
         shown = self.jobs.get(number) or job
@@ -1554,6 +1567,9 @@ CAME = {
     "picked": "release looked up",
     "empty": "with no tracks to read",
     "partly deleted": "deleted in part",
+    "plays": "playing from beginning to end",
+    "broken": "with files that don't play",
+    "gone": "gone or renamed since",
     "refused": "left as they are",
 }
 

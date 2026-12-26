@@ -185,14 +185,14 @@ async def test_a_file_the_disk_failed_for_is_read_again(
     conn = client.app[MATCH_KEY].libraries.conn
     error = "UnreadableFileError: [Errno 5] Input/output error"
     conn.execute("UPDATE files SET error = ? WHERE name = '01 Song 1.mp3'", (error,))
-    assert len(client.app[MATCH_KEY].libraries.unreadable(1)) == 1
+    assert len(client.app[MATCH_KEY].libraries.wrong(1)) == 1
     await posted(client, "/api/libraries/1/scan", {})
-    assert client.app[MATCH_KEY].libraries.unreadable(1) == []
+    assert client.app[MATCH_KEY].libraries.wrong(1) == []
     # Or as the list of them opens.
     conn.execute("UPDATE files SET error = ? WHERE name = '02 Song 2.mp3'", (error,))
     found = await said(client, "/api/libraries/1/unreadable")
     assert (found["files"], found["well"]) == ([], 1)
-    assert client.app[MATCH_KEY].libraries.unreadable(1) == []
+    assert client.app[MATCH_KEY].libraries.wrong(1) == []
 
 
 async def test_an_album_that_couldn_t_be_copied_is_not_sure_again(

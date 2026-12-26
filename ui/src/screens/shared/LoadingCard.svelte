@@ -29,6 +29,7 @@
     {:else}
       <div class="cq-bar {now.paused ? 'cq-bar--idle' : ''}" aria-hidden="true"><span style="width: {now.pct}%;"></span></div>
     {/if}
+    {#if now.wrong}<p class="cq-warn">{now.wrong === 1 ? 'One file doesn’t' : `${n(now.wrong)} files don’t`} play so far; Identify lists {now.wrong === 1 ? 'it' : 'them'} under Don’t play.</p>{/if}
     <p>Its albums whose files name their release are ready to {source?.mode === 'copy' ? 'copy' : 'move'} once it has loaded. The rest wait in Identify.</p>
   </div>
 {/if}

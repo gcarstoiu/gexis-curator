@@ -33,7 +33,7 @@ export const isBeside = (j) => j.kind === 'models' || !!actionOf(j);
 const PAUSE_ONLY = ['scan', 'match', 'apply', 'undo'];
 const UNIT = /** @type {Record<string, [string, string]>} */ ({ artists: ['artist', 'artists'], 'artist-files': ['artist', 'artists'], 'album-artist': ['album', 'albums'], models: ['file', 'files'], 'delete-copies': ['folder', 'folders'] });
 // What a running job does to the files, as the Jobs page said it.
-const DOING = /** @type {Record<string, string>} */ ({ scan: 'nothing is changed', match: 'nothing is written', apply: 'each album written, and its old tags kept for Undo', undo: 'each file checked, then put back as it was', models: 'from essentia.upf.edu', artists: 'each written as soon as something is found', 'delete-copies': 'each folder and the copy kept looked at once more just before it goes' });
+const DOING = /** @type {Record<string, string>} */ ({ scan: 'nothing is changed', match: 'nothing is written', apply: 'each album written, and its old tags kept for Undo', undo: 'each file checked, then put back as it was', models: 'from essentia.upf.edu', health: 'every file played whole; nothing is changed', artists: 'each written as soon as something is found', 'delete-copies': 'each folder and the copy kept looked at once more just before it goes' });
 const LIVE = ['running', 'paused', 'queued'];
 
 /** @param {number} n @param {string} kind */
@@ -125,7 +125,7 @@ export function liveLine(j) {
 /** What a running job is on now, else what it does to the files. @param {Job} j */
 export function nowLine(j) {
   // The sound analysis says how many it does at once, and which (rc.21 findings).
-  const pace = j.at === undefined || j.params?.now ? '' : `${j.at} at ${j.at === 1 ? 'a time' : 'once'}, as set in Settings → Sound.`;
+  const pace = j.at === undefined || j.params?.now || actionOf(j) !== 'sound' ? '' : `${j.at} at ${j.at === 1 ? 'a time' : 'once'}, as set in Settings → Sound.`;
   if (j.now?.length) return `${pace ? pace + ' ' : ''}Now: ${j.now.length > 1 ? `${j.now.slice(0, -1).join(', ')} and ${j.now[j.now.length - 1]}` : j.now[0]}`;
   const doing = DOING[j.kind];
   return doing ? doing[0].toUpperCase() + doing.slice(1) : '';

@@ -16,6 +16,7 @@
     if (report) return `${n(now.total)} ${now.total === 1 ? 'folder' : 'folders'} read`;
     return `${n(now.read)} of ${n(now.total)} folders read`;
   });
+  const wrong = $derived(now?.wrong ?? 0);
   const says = $derived(
     !now
       ? ''
@@ -25,7 +26,7 @@
           ? 'First its folders are found, then every file in them is read. Nothing is changed.'
           : report
             ? 'Its health report is being written. Nothing is changed.'
-            : 'Every file is read once. Nothing is changed. You can close the page: loading carries on.',
+            : 'Each file is read, its first seconds are played and its end is looked for. Nothing is changed. You can close the page: loading carries on.',
   );
   let busy = $state(false);
   async function resume() {
@@ -47,6 +48,7 @@
       {/if}
       <div class="lo-n"><span>{far}</span>{#if now.seconds != null && !now.paused}<span>{left(now.seconds)}</span>{/if}</div>
       <p>{says}</p>
+      {#if wrong}<p class="cq-warn">{wrong === 1 ? 'One file doesn’t' : `${n(wrong)} files don’t`} play so far; {wrong === 1 ? 'it is' : 'they are'} listed in Identify, under Don’t play, once it has loaded.</p>{/if}
       {#if now.paused}<div><button type="button" class="cq-btn cq-btn--primary" disabled={busy} onclick={resume}>Resume</button></div>{/if}
     </section>
   {/if}

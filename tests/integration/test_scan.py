@@ -128,7 +128,13 @@ async def test_folders_and_a_new_library(client: Client, music: Path, tmp_path: 
     # Lyrion and Plex disagree on several artists everywhere; Lyrion is favoured first.
     assert library["several"]["favour"] == "lyrion"
     assert [o["id"] for o in library["several"]["options"]] == ["lyrion", "plex"]
-    assert library["counts"] == {"albums": 0, "files": 0, "bytes": 0, "stale": 0}
+    assert library["counts"] == {
+        "albums": 0,
+        "files": 0,
+        "bytes": 0,
+        "stale": 0,
+        "wrong": 0,
+    }
     folders = await (await client.get("/api/folders")).json()
     assert folders["folders"][0]["library"] is True
     assert (await add_library(client, music)).status == 409

@@ -74,7 +74,18 @@ SAFE_PROFILE = frozenset(
 SAFE_PARAMS = ("threshold", "apply", "after", "group", "albums", "action", "rename")
 # Kinds of job whose units are albums, named by number in the log.
 ALBUM_KINDS = frozenset(
-    {"scan", "match", "pick", "apply", "undo", "edit", "sound", "lyrics", "delete-copies"}
+    {
+        "scan",
+        "match",
+        "pick",
+        "apply",
+        "undo",
+        "edit",
+        "sound",
+        "lyrics",
+        "delete-copies",
+        "health",
+    }
 )
 JOBS_IN_ZIP = 200
 

@@ -13,6 +13,8 @@ export const AREA = {
   artwork: 'is-covers',
   split: 'is-files',
   unreadable: 'is-files',
+  shorter: 'is-files',
+  formats: 'is-files',
   ignored: 'is-files',
 };
 
@@ -56,6 +58,10 @@ export function change(j) {
       j.units.failed ? `${j.units.failed} to try again` : '',
     ].filter(Boolean);
     return { title: `Identified ${albums(j.units.total)}`, meta: parts.join(' · ') || 'Nothing found', write: false };
+  }
+  if (j.kind === 'health') {
+    const not = (o.broken ?? 0) + j.units.failed;
+    return { title: `Played ${albums(j.units.total)} from beginning to end`, meta: [not ? `${albums(not)} with files that don’t play` : '', o.plays ? `${o.plays.toLocaleString('en-GB')} ${o.plays === 1 ? 'plays' : 'play'} as ${o.plays === 1 ? 'it' : 'they'} should` : '', 'nothing written'].filter(Boolean).join(' · '), write: false };
   }
   const find = j.kind === 'artists' ? 'artists' : j.params?.find;
   if (find) {

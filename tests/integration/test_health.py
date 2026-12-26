@@ -1,0 +1,256 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Whether each file plays (decision 0113): looked at as a library is loaded, played whole by
+Library's Health check, listed with why, and known of the file wherever the curator puts it."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mediafile import MediaFile
+from sounds_for_tests import mp3
+from test_unread import Client, ClientMaker, posted, rows, said, service
+
+from gexis_curator import playing
+from gexis_curator.app import JOBS_KEY
+from gexis_curator.proposals import MATCH_KEY
+
+RELEASE = "a" * 8 + "-0000-0000-0000-000000000001"
+
+
+def track(path: Path, n: int, data: bytes, album: str = "Tide", **more: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    media = MediaFile(str(path))
+    media.title, media.album, media.artist = f"Song {n}", album, "Band"
+    media.albumartist, media.year, media.track = "Band", 2001, n
+    media.mb_albumid = more.get("release", RELEASE)
+    media.mb_trackid = f"recording-{n}"
+    media.disc = more.get("disc")
+    media.save()
+
+
+WHOLE = mp3(60)
+
+
+def damaged() -> bytes:
+    data = bytearray(mp3(80))
+    at = len(data) // 2
+    data[at : at + 9000] = bytes(range(1, 251)) * 36
+    return bytes(data)
+
+
+def library(root: Path) -> Path:
+    """Two albums: in one, a file that breaks off, and one damaged inside."""
+    folder = root / "Band" / "Tide"
+    track(folder / "01.mp3", 1, WHOLE)
+    track(folder / "02.mp3", 2, mp3(70))
+    data = (folder / "02.mp3").read_bytes()
+    (folder / "02.mp3").write_bytes(data[: len(data) // 2])
+    track(folder / "03.mp3", 3, damaged())
+    for n in (1, 2):
+        track(root / "Band" / "Ebb" / f"0{n}.mp3", n, WHOLE, album="Ebb")
+    return folder
+
+
+async def listed(client: Client, query: str = "") -> dict[str, str]:
+    found = await said(client, f"/api/libraries/1/unreadable{query}")
+    return {f"{f['folder']}/{f['name']}": f["why"] for f in found["files"]}
+
+
+async def albums(client: Client) -> dict[str, dict[str, Any]]:
+    found = (await said(client, "/api/libraries/1/albums"))["albums"]
+    return {a["title"]: a for a in found}
+
+
+async def flagged(client: Client) -> dict[str, list[str]]:
+    report = (await said(client, "/api/libraries/1/report"))["report"]
+    return {
+        s["section"]: [f["message"] for f in s["findings"]]
+        for s in report["sections"]
+        if s["section"] in ("unreadable", "ignored") and s["findings"]
+    }
+
+
+async def wrong(client: Client) -> int:
+    return int((await said(client, "/api/libraries"))["libraries"][0]["counts"]["wrong"])
+
+
+async def test_what_doesnt_play_is_known_from_loading_and_from_playing_it_whole(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    folder = library(tmp_path / "share" / "old")
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    short = "Stops early: 0:35 of 1:10 are there."
+    assert await wrong(client) == 1
+    assert await listed(client) == {"Band/Tide/02.mp3": short}
+    assert await flagged(client) == {"unreadable": [f"02.mp3: {short}"]}
+    row = (await rows(client))["Band/Tide"]
+    assert (row["unread"], row["broken"]) == ([], ["02.mp3"])
+    now = await albums(client)
+    assert {t: (a["wrong"], a["played"]) for t, a in now.items()} == {
+        "Tide": (1, False),
+        "Ebb": (0, False),
+    }
+
+    both = {"folders": ["Band/Tide", "Band/Ebb"]}
+    _, about = await posted(client, "/api/libraries/1/health/about", both)
+    assert (about["albums"], about["files"], about["seconds"]) == (2, 5, None)
+    assert about["bytes"] == sum(p.stat().st_size for p in folder.parent.rglob("*.mp3"))
+    before = {p: p.read_bytes() for p in folder.parent.rglob("*") if p.is_file()}
+    status, began = await posted(client, "/api/libraries/1/health", both)
+    assert status == 202
+    job = client.app[JOBS_KEY].get(began["job"]["id"])
+    assert job is not None and job["outcomes"] == {"broken": 1, "plays": 1}
+    assert job["name"] == {"act": "Health check of", "what": "2 albums"}
+    assert before == {p: p.read_bytes() for p in folder.parent.rglob("*") if p.is_file()}
+    inside = "Damaged 0:40 into it: players skip there, or stop."
+    both_wrong = {"Band/Tide/02.mp3": short, "Band/Tide/03.mp3": inside}
+    assert await listed(client, f"?job={began['job']['id']}") == both_wrong
+    now = await albums(client)
+    assert {t: (a["wrong"], a["played"]) for t, a in now.items()} == {
+        "Tide": (2, True),
+        "Ebb": (0, True),
+    }
+
+    # The report says so at once, though it was made before the check.
+    assert (await flagged(client))["unreadable"] == [f"02.mp3: {short}", f"03.mp3: {inside}"]
+
+    # Written and renamed, its music is what it was.
+    edit = {"folders": ["Band/Tide"], "album": {"genre": "Folk"}, "now": True}
+    assert (await posted(client, "/api/libraries/1/edit", edit))[0] == 202
+    rename = {"folders": ["Band/Tide"], "album": {}, "rename": True}
+    assert (await posted(client, "/api/libraries/1/edit", rename))[0] == 202
+    assert not folder.exists()
+    now = await albums(client)
+    at = now["Tide"]["folder"]
+    assert at != "Band/Tide" and (now["Tide"]["wrong"], now["Tide"]["played"]) == (2, True)
+    names = {why: name.rsplit("/", 1)[1] for name, why in (await listed(client)).items()}
+    assert set(names) == {short, inside} and names[short] != "02.mp3"
+
+    # Left as it is, it isn't told of, stays the album's, and isn't told of by the next check.
+    leave = {"folder": at, "name": names[inside], "ignore": True}
+    assert (await posted(client, "/api/libraries/1/leave", leave))[0] == 200
+    assert await listed(client) == {f"{at}/{names[short]}": short}
+    files = (await said(client, f"/api/libraries/1/album?folder={at}"))["files"]
+    assert [(f["ignored"], f["wrong"]) for f in files] == [
+        (False, None),
+        (False, short),
+        (False, None),
+    ]
+    assert await flagged(client) == {
+        "unreadable": [f"{names[short]}: {short}"],
+        "ignored": [f"{names[inside]}: {inside}"],
+    }
+    await posted(client, "/api/libraries/1/health", {"folders": [at], "now": True})
+    assert await listed(client) == {f"{at}/{names[short]}": short}
+    assert await wrong(client) == 1
+
+    # A whole copy in its place, put there by another program.
+    track(tmp_path / "share" / "old" / at / names[short], 2, WHOLE)
+    await posted(client, "/api/libraries/1/scan", {})
+    assert (await listed(client), await wrong(client)) == ({}, 0)
+    assert await flagged(client) == {"ignored": [f"{names[inside]}: {inside}"]}
+    assert (await albums(client))["Tide"]["played"] is False
+
+
+async def test_a_copy_breaks_off_where_its_original_does(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """What is known of a file is known of its copy in the library, without another look."""
+    folder = library(tmp_path / "share" / "old")
+    client = await service(aiohttp_client, tmp_path, load="identify")
+    short = "Stops early: 0:35 of 1:10 are there."
+    assert await listed(client) == {"Band/Tide/02.mp3": short}
+    assert (await posted(client, "/api/libraries/1/move", {}))[0] == 202
+    found = await said(client, "/api/libraries/2/unreadable")
+    [(name, why)] = [(f["name"], f["why"]) for f in found["files"]]
+    assert why == short
+    copy = tmp_path / "share" / "new" / found["files"][0]["folder"] / name
+    assert copy.stat().st_size < (folder / "03.mp3").stat().st_size
+    looked = client.app[MATCH_KEY].libraries.stale(2)
+    assert looked == set()
+
+
+async def test_quarantine_takes_what_doesnt_play(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    folder = tmp_path / "share" / "old" / "Band" / "Tide"
+    for n in (1, 2):
+        track(folder / f"0{n}.mp3", n, WHOLE, release=None)
+    data = (folder / "01.mp3").read_bytes()
+    (folder / "01.mp3").write_bytes(data[: len(data) // 2])
+    client = await service(aiohttp_client, tmp_path, "inplace", load="identify")
+    was = client.app[MATCH_KEY].proposals.find(1, "Band/Tide")
+    assert was is not None and was["state"] == "sure"
+    assert [c["file"] for c in was["chosen"]["changes"]] == ["01.mp3"]
+    found = await said(client, "/api/libraries/1/unreadable")
+    files = [{k: f[k] for k in ("folder", "name", "why")} for f in found["files"]]
+    status, body = await posted(client, "/api/libraries/1/quarantine", {"files": files})
+    assert (status, body["files"]) == (202, 1)
+    assert (Path(body["to"]) / "Band" / "Tide" / "01.mp3").is_file()
+    assert await listed(client) == {}
+    # Identified with it, the album is identified again without it.
+    jobs = client.app[JOBS_KEY]
+    matches = [j["id"] for j in jobs.all() if j["kind"] == "match"]
+    assert len(matches) == 2
+    assert [u["subject"] for u in jobs.results(matches[0])] == ["Band/Tide"]
+    # Taken out again, it is looked at again by the check that follows.
+    assert (await posted(client, f"/api/jobs/{body['job']['id']}/undo", {}))[0] == 202
+    assert list(await listed(client)) == ["Band/Tide/01.mp3"]
+
+
+@pytest.mark.parametrize("body", [{"folders": ["Nowhere"]}, {"folders": [3]}])
+async def test_an_album_that_isnt_there(
+    aiohttp_client: ClientMaker, tmp_path: Path, body: dict[str, Any]
+) -> None:
+    library(tmp_path / "share" / "old")
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    assert (await posted(client, "/api/libraries/1/health", body))[0] == 422
+    assert (await posted(client, "/api/libraries/9/health", body))[0] == 404
+
+
+async def test_an_album_of_disc_folders(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
+    home = tmp_path / "share" / "old" / "Band" / "Two Discs"
+    for disc in (1, 2):
+        track(home / f"CD{disc}" / "01.mp3", 1, WHOLE, disc=disc)
+    data = (home / "CD2" / "01.mp3").read_bytes()
+    (home / "CD2" / "01.mp3").write_bytes(data[: len(data) // 2])
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    short = "CD2/01.mp3: Stops early: 0:30 of 1:00 are there."
+    assert await flagged(client) == {"unreadable": [short]}
+    _, body = await posted(client, "/api/libraries/1/health", {"folders": ["Band/Two Discs"]})
+    job = client.app[JOBS_KEY].get(body["job"]["id"])
+    assert job is not None and job["outcomes"] == {"broken": 1}
+    assert len(await listed(client, f"?job={job['id']}")) == 1
+    # Chosen in the report, where it is named from the album's folder.
+    asked = "?folder=Band/Two Discs&name=CD2/01.mp3"
+    assert len(await listed(client, asked)) == 1
+    leave = {"folder": "Band/Two Discs", "name": "CD2/01.mp3", "ignore": True}
+    assert (await posted(client, "/api/libraries/1/leave", leave))[0] == 200
+    assert await flagged(client) == {"ignored": [short]}
+    assert (await posted(client, "/api/libraries/1/leave", {**leave, "ignore": False}))[0] == 200
+    assert await flagged(client) == {"unreadable": [short]}
+
+
+async def test_a_track_shorter_than_on_its_release(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """An MP3 that doesn't say how long it is can be cut without a trace: its release tells."""
+    folder = tmp_path / "share" / "old" / "Band" / "Tide"
+    track(folder / "01.mp3", 1, mp3(60, says=False))
+    track(folder / "02.mp3", 2, mp3(100, says=False)[:-200_000])
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    matches = client.app[MATCH_KEY]
+    lengths = {"recording-1": 61.0, "recording-2": 240.0}
+    files = [{"file": "0.mp3", "recording": r, "length": n} for r, n in lengths.items()]
+    release = {"release": RELEASE, "files": files}
+    chosen: dict[str, Any] = {"release": RELEASE, "changes": [], "cover": None}
+    matches.proposals.keep(1, "Band/Tide", "applied", [release], chosen, {}, None)
+    for _ in range(2):  # read from what identifying found, then as it was kept
+        await posted(client, "/api/libraries/1/scan", {})
+        report = (await said(client, "/api/libraries/1/report"))["report"]
+        [shorter] = [s["findings"] for s in report["sections"] if s["section"] == "shorter"]
+        assert [f["file"] for f in shorter] == ["02.mp3"]
+        assert shorter[0]["message"].endswith(", 4:00 on its release")
+        assert playing.lengths(matches, 1) == {"Band/Tide": lengths}
+        matches.proposals.conn.execute("DELETE FROM proposal_parts")

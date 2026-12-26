@@ -16,7 +16,7 @@ def test_every_kind_of_job_has_a_name_of_its_own(kind: str) -> None:
         name = job_names.named(kind, params, 2)
         said = job_names.said(name)
         assert not said.startswith("work on"), said
-        assert kind == "edit" or kind not in said.split(" ")[0] or kind == "undo", said
+        assert kind in ("edit", "undo", "health") or kind not in said.split(" ")[0], said
         assert "appl" not in said and "{" not in said
 
 
@@ -24,6 +24,7 @@ def test_every_kind_of_job_has_a_name_of_its_own(kind: str) -> None:
     ("kind", "params", "total", "said"),
     [
         ("apply", {"what": ["lyrics"]}, 3, "Write lyrics to 3 albums"),
+        ("health", {}, 1, "Health check of 1 album"),
         ("apply", {"what": ["sound"]}, 1, "Write sound analysis to 1 album"),
         # One job can write what several actions found, named in one order whatever the albums'.
         (
