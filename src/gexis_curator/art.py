@@ -1091,7 +1091,7 @@ async def _keep_artist(
         root, names = Path(library["folder"]), files_of(topic, bool(entry.get("tracks")))
         if not folder:
             return False, [], []
-        kept = (service.artists.all(library["id"]).get(mbid) or {}).get("detail") or {}
+        kept = (service.artists.one(library["id"], mbid) or {}).get("detail") or {}
         own = own_files(root / folder, names, kept.get("written") or [])
         ours = set(own) != set(standing(root / folder, names))
         return ours, own, keep_own(root, folder, own, service.staging) if replace else []
@@ -1100,7 +1100,7 @@ async def _keep_artist(
         ours, own, given = await asyncio.to_thread(beside)
     except OSError:
         return refuse("own", "your own pictures there couldn’t be read, so they stay.", 409)
-    kept = service.artists.all(library["id"]).get(mbid)
+    kept = service.artists.one(library["id"], mbid)
     if kept and kept["state"] == "writing":
         return refuse("state", BEING_WRITTEN, 409)
     detail = dict(kept["detail"]) if kept else {}
@@ -1128,7 +1128,7 @@ async def _keep_artist(
     if stays:
         topics.remove(topic)
     service.artists.keep(library["id"], mbid, "writing" if topics else "written", detail)
-    now = service.artists.all(library["id"]).get(mbid) or {}
+    now = service.artists.one(library["id"], mbid) or {}
     if topics:
         job: int | None = queue_files(service, library, [int(now["id"])], "write", topics, replace)
     else:

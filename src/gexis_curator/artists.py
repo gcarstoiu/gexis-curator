@@ -47,6 +47,7 @@ from . import fanart, one_go, theaudiodb
 from .answers import worked_out
 from .body import NO_ARTIST, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse
 from .checks import credits, release_of
+from .covers import COVERS_KEY
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Step, plain
 from .keys import KeyService
 from .library import Libraries
@@ -85,12 +86,13 @@ def stands_for(name: str) -> str | None:
 
 
 def standing(here: Path, names: Sequence[str] = FILES) -> list[str]:
-    """The files in a folder that stand for these."""
+    """The files in a folder that stand for these, those players look for first before others."""
     try:
         with os.scandir(here) as entries:
-            return sorted(e.name for e in entries if stands_for(e.name) in names and e.is_file())
+            found = [e.name for e in entries if stands_for(e.name) in names and e.is_file()]
     except OSError:
         return []
+    return sorted(found, key=lambda n: (FILES.index(str(stands_for(n))), stands_for(n) != n, n))
 
 
 def _has(root: Path, entries: list[tuple[str, dict[str, Any]]]) -> dict[str, list[str]]:
@@ -657,7 +659,7 @@ def own_of(
     """The user's own files for a topic in an artist's folder, as the disk has them now."""
     if not entry["folder"]:
         return []
-    kept = (service.artists.all(library["id"]).get(entry["mbid"]) or {}).get("detail") or {}
+    kept = (service.artists.one(library["id"], entry["mbid"]) or {}).get("detail") or {}
     names = files_of(topic, bool(entry.get("tracks")))
     return own_files(Path(library["folder"]) / entry["folder"], names, kept.get("written") or [])
 
@@ -877,15 +879,25 @@ class Artists:
         )
         self.changed(library)
 
-    def all(self, library: int) -> dict[str, dict[str, Any]]:
+    def all(self, library: int, texts: bool = True) -> dict[str, dict[str, Any]]:
+        """What was found for each, or, for a list of them, that but for the biographies' words,
+        which were most of what the Artists view was sent."""
+        detail = "detail" if texts else "json_remove(detail, '$.bios', '$.bio.text')"
         rows = self.conn.execute(
-            "SELECT id, mbid, state, detail, updated FROM artists WHERE library_id = ?",
+            f"SELECT id, mbid, state, {detail}, updated FROM artists WHERE library_id = ?",  # noqa: S608
             (library,),
         ).fetchall()
         return {
             mbid: {"id": i, "state": state, "detail": json.loads(detail), "updated": updated}
             for i, mbid, state, detail, updated in rows
         }
+
+    def one(self, library: int, mbid: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT id, state, detail FROM artists WHERE library_id = ? AND mbid = ?",
+            (library, mbid),
+        ).fetchone()
+        return {"id": row[0], "state": row[1], "detail": json.loads(row[2])} if row else None
 
     def set(self, artist: int, state: str, detail: Mapping[str, Any]) -> None:
         self.conn.execute(
@@ -1117,7 +1129,7 @@ class ArtistService:
     def _entries(
         self, library: dict[str, Any]
     ) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, Any]]:
-        found = self.artists.all(library["id"])
+        found = self.artists.all(library["id"], texts=False)
         artists = album_artists(self.credited(library["id"]))
         for mbid, entry in artists.items():
             # As MusicBrainz writes it, where an album does, or where none names it.
@@ -1196,11 +1208,6 @@ class ArtistService:
     def wanted(self, library: dict[str, Any]) -> list[dict[str, Any]]:
         return wanted_of(self.listed(library))
 
-    def states(self, library: dict[str, Any]) -> list[dict[str, Any]]:
-        """listed without looking at the folders: for what needs only the states."""
-        entries, found = self._entries(library)
-        return self._merged(entries, found, {})
-
     def root(self, library: int) -> Path:
         """The library's folder."""
         found = self.libraries.found(library)
@@ -1251,7 +1258,7 @@ def artist_hooks(service: ArtistService) -> Hooks:
     def record(job: dict[str, Any], mbid: str, outcome: str, detail: Any) -> Any:
         library = int(job["params"]["library"])
         names = job["params"].get("names") or {}
-        before = service.artists.all(library).get(mbid)
+        before = service.artists.one(library, mbid)
         prior = dict(before["detail"]) if before else {}
         # Being written as the service stopped (_meant): the files are the curator's still.
         meant = prior.pop("meant", None)
@@ -1316,7 +1323,7 @@ def artist_hooks(service: ArtistService) -> Hooks:
         """What was found is written into the artist's folder, and into the albums shown
         with it, before the next artist is looked up (decision 0107)."""
         library = int(job["params"]["library"])
-        found = service.artists.all(library).get(mbid)
+        found = service.artists.one(library, mbid)
         if detail.get("state") != "found" or found is None:
             return []
         write = {**job, "kind": "artist-files", "params": {"library": library, "action": "write"}}
@@ -1535,7 +1542,7 @@ def album_hooks(service: ArtistService) -> Hooks:
             return {"root": "/nonexistent", "action": "none"}
         row = service.artists.albums(library_id).get(release) or {}
         mbid = shown_of(credited, row.get("mbid"))
-        detail = (service.artists.all(library_id).get(mbid) or {}).get("detail") or {}
+        detail = (service.artists.one(library_id, mbid) or {}).get("detail") or {}
         writing = job["params"]["action"] == "write"
         params = {
             "root": library["folder"],
@@ -1676,6 +1683,28 @@ async def list_artists(request: web.Request) -> web.Response:
     )
 
 
+async def show_artist(request: web.Request) -> web.Response:
+    """One artist for its page and its Change sheet: as listed, with its biographies, and the
+    user's own pictures in its folder, which players show."""
+    service, library = _library(request)
+    mbid = request.query.get("mbid", "")
+    if library is None:
+        return refuse("not found", NO_LIBRARY, 404)
+    if mbid not in album_artists(service.credited(library["id"])):
+        return refuse("not found", NO_ARTIST, 404)
+
+    def work() -> dict[str, Any]:
+        entries, found = service._entries(library)
+        mine = [e for e in entries if e[0] == mbid]
+        if mbid in found and (whole := service.artists.one(library["id"], mbid)):
+            found = {mbid: {**found[mbid], "detail": whole["detail"]}}
+        rows = service._merged(mine, found, _has(Path(library["folder"]), mine))
+        own = [{**row, "own": own_of(service, library, row, "picture")} for row in rows]
+        return {"artist": own[0] if own else None}
+
+    return await worked_out(request, work)
+
+
 async def pick_album_artist(request: web.Request) -> web.Response:
     """The artist shown with an album credited to several (decision 0080): picked, and their
     picture and biography written into its folders in place of the other's."""
@@ -1692,7 +1721,7 @@ async def pick_album_artist(request: web.Request) -> web.Response:
     service.artists.pick(library["id"], album["release"], body["mbid"])
     # Kept by release; written now only into the release's albums in Library (0079).
     folders = [f for f, a in shown.items() if a["release"] == album["release"] and a["in_library"]]
-    kept = (service.artists.all(library["id"]).get(body["mbid"]) or {}).get("detail") or {}
+    kept = (service.artists.one(library["id"], body["mbid"]) or {}).get("detail") or {}
     has = bool(kept.get("picture") or kept.get("bio"))
     written = any(a["written"] for f, a in shown.items() if f in folders)
     job = queue_albums(service, library["id"], folders, "write") if has or written else None
@@ -1710,7 +1739,7 @@ async def pick_bio(request: web.Request) -> web.Response:
     body = await read_json(request, {"mbid": str, "source": str, "as": str}, optional=("as",))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    kept = service.artists.all(library["id"]).get(body["mbid"])
+    kept = service.artists.one(library["id"], body["mbid"])
     detail = with_bio(service, (kept or {}).get("detail") or {}, body["source"], body.get("as"))
     if kept is None and detail is not None:
         # Never looked up, with a biography of another looked for in its place.
@@ -1720,7 +1749,7 @@ async def pick_bio(request: web.Request) -> web.Response:
         service.artists.keep(
             library["id"], body["mbid"], "kept", {"name": entry["name"], "waiting": []}
         )
-        kept = service.artists.all(library["id"]).get(body["mbid"])
+        kept = service.artists.one(library["id"], body["mbid"])
         detail = {**detail, "name": entry["name"], "waiting": []}
     if kept is None or detail is None:
         return refuse("not found", NO_BIO, 404)
@@ -1789,7 +1818,7 @@ async def one_name(request: web.Request) -> web.Response:
     entry = album_artists(service.credited(library["id"])).get(body["mbid"])
     if entry is None:
         return refuse("not found", NO_ARTIST, 404)
-    facts = (service.artists.all(library["id"]).get(body["mbid"]) or {}).get("detail") or {}
+    facts = (service.artists.one(library["id"], body["mbid"]) or {}).get("detail") or {}
     known = str((facts.get("facts") or {}).get("name") or "")
     spelt = alone(entry["spelt"], known)
     if body["name"] not in {*spelt, known} - {""}:
@@ -1875,7 +1904,7 @@ async def look_up_artists(request: web.Request) -> web.Response:
 
 async def artist_picture(request: web.Request) -> web.StreamResponse:
     """A picture found for an artist, from the staging folder: the page shows images from
-    the curator only."""
+    the curator only. With ?size=small, as the Artists view shows it."""
     service = request.app[ARTISTS_KEY]
     found = service.artists.get(int(request.match_info["artist"]))
     kind = request.match_info["kind"]
@@ -1885,9 +1914,26 @@ async def artist_picture(request: web.Request) -> web.StreamResponse:
     path = service.staging / staged
     if not re.fullmatch(r"[0-9a-f]{64}\.jpg", staged) or not path.is_file():
         return refuse("not found", "that picture isn’t there any more.", 404)
-    return web.FileResponse(
-        path, headers={"Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400"}
-    )
+    headers = {"Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400"}
+    if kind == "picture" and request.query.get("size") == "small":
+        # Named by its content, so it never changes under its name.
+        small, now = await request.app[COVERS_KEY].small(
+            found["library"],
+            small_key(found["mbid"]),
+            staged,
+            lambda: None,
+            lambda: (path.read_bytes(), path.stat().st_mtime_ns),
+        )
+        if small is not None:
+            kept = headers if now else {**headers, "Cache-Control": "private, no-store"}
+            return web.FileResponse(small, headers=kept)
+    return web.FileResponse(path, headers=headers)
+
+
+def small_key(of: str) -> str:
+    """What an artist's small picture is kept by among the albums' (covers.py): its MusicBrainz
+    artist, or the folder it is in."""
+    return f"artist:{of}"
 
 
 # An artist's page asks MusicBrainz at most this many pages of release groups, and keeps
@@ -2043,8 +2089,10 @@ async def discography(request: web.Request) -> web.Response:
 
 
 async def folder_picture(request: web.Request) -> web.StreamResponse:
-    """The picture already in an artist's folder (folder.jpg or artist.jpg), for the Artists
-    view: a folder of the library holding albums, read nowhere else."""
+    """The picture already in an artist's folder, as a player finds it (folder.jpg or
+    artist.jpg, in any capitals and format): a folder of the library holding albums, read
+    nowhere else. With ?size=small, as the Artists view shows it, without waking the disk for
+    one shown before."""
     service, library = _library(request)
     folder = request.query.get("folder", "").strip("/")
     if library is None or not folder:
@@ -2052,21 +2100,41 @@ async def folder_picture(request: web.Request) -> web.StreamResponse:
     albums = service.libraries.covers(library["id"])
     if not any(f.startswith(folder + "/") for f in albums):
         return refuse("not found", "that picture isn’t there any more.", 404)
-    root = Path(os.path.realpath(library["folder"]))
-    path = Path(os.path.realpath(root / folder))
-    if root not in path.parents:
-        return refuse("not found", "that picture isn’t there any more.", 404)
-    for name in PICTURES:
-        if (path / name).is_file():
+
+    def find() -> Path | None:
+        root = Path(os.path.realpath(library["folder"]))
+        here = Path(os.path.realpath(root / folder))
+        if root not in here.parents:
+            return None
+        names = standing(here, PICTURES)
+        return here / names[0] if names else None
+
+    def written() -> int | None:
+        path = find()
+        return path.stat().st_mtime_ns if path else None
+
+    def read() -> tuple[bytes, int] | None:
+        path = find()
+        return (path.read_bytes(), path.stat().st_mtime_ns) if path else None
+
+    headers = {"Cache-Control": "private, max-age=300"}
+    if request.query.get("size") == "small":
+        small, now = await request.app[COVERS_KEY].small(
+            library["id"], small_key(folder), "", written, read
+        )
+        if small is not None:
             return web.FileResponse(
-                path / name,
-                headers={"Content-Type": "image/jpeg", "Cache-Control": "private, max-age=300"},
+                small, headers=headers if now else {"Cache-Control": "private, no-store"}
             )
-    return refuse("no picture", "this artist’s folder has no picture.", 404)
+    path = await asyncio.to_thread(find)
+    if path is None:
+        return refuse("no picture", "this artist’s folder has no picture.", 404)
+    return web.FileResponse(path, headers=headers)
 
 
 def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/libraries/{id:\d+}/artists", list_artists)
+    app.router.add_get(r"/api/libraries/{id:\d+}/artists/one", show_artist)
     app.router.add_get(r"/api/libraries/{id:\d+}/artists/discography", discography)
     app.router.add_get("/api/artists/release-types", show_release_types)
     app.router.add_post("/api/artists/release-types", keep_release_types)

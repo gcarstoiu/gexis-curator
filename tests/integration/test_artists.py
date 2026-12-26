@@ -17,6 +17,7 @@ from answers_for_tests import answer as answered
 from audio_for_tests import make
 from PIL import Image
 
+from gexis_curator import tidying
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.artists import (
@@ -29,6 +30,7 @@ from gexis_curator.artists import (
     wanted_of,
 )
 from gexis_curator.config import Config
+from gexis_curator.covers import COVERS_KEY
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.keys import KEYS_KEY
 
@@ -386,11 +388,11 @@ async def test_the_users_own_pictures_stay_unless_said_otherwise(
     assert set(files_in(band)) == {*names, "artist.nfo"}
     has = (await listed(client))[BAND]["has"]
     assert "folder.jpg" in has or "artist.jpg" in has
-    assert await own_there(client) == sorted(names)
+    assert await own_there(client) == list(names)
 
     # One chosen by hand is kept in the curator, and said not to be written.
     said = await uploaded(client, BAND, drawn(10))
-    assert (said["job"], said["own"]) == (None, sorted(names))
+    assert (said["job"], said["own"]) == (None, list(names))
     after = client.app[ARTISTS_KEY].artists.all(1)[BAND]
     assert after["state"] == "written" and after["detail"]["picture"]["source"] == "Uploaded"
     assert {k: v for k, v in files_in(band).items() if k != "artist.nfo"} == before
@@ -520,3 +522,63 @@ async def test_files_left_in_a_former_folder_are_put_back_too(
     await client.post("/api/libraries/1/artists/put-back", json={})
     await idle(client)
     assert not (music / "Band").exists() and files_in(music / "The Band") == {}
+
+
+async def one(client: Client, mbid: str) -> dict[str, Any]:
+    found = await client.get("/api/libraries/1/artists/one", params={"mbid": mbid})
+    assert found.status == 200
+    return dict((await found.json())["artist"])
+
+
+async def test_the_list_leaves_the_biographies_to_the_artists_own_page(client: Client) -> None:
+    await client.post("/api/libraries/1/artists/look-up", json={})
+    await idle(client)
+    row = (await listed(client))[BAND]
+    assert "bios" not in row["detail"] and "text" not in row["detail"]["bio"]
+    assert row["detail"]["bio"]["source"] == "Wikipedia" and row["detail"]["picture"]["staged"]
+    whole = await one(client, BAND)
+    assert [b["text"] for b in whole["detail"]["bios"]] == [
+        "Band are made up & <tested>.",
+        "Another made-up life.",
+    ]
+    assert whole["detail"]["bio"]["text"] and whole["own"] == []
+    del whole["own"], whole["detail"]["bios"], whole["detail"]["bio"]["text"]
+    assert whole == row
+    missing = await client.get("/api/libraries/1/artists/one", params={"mbid": "a" + SPREAD[1:]})
+    assert missing.status == 404
+
+
+async def test_the_artists_view_gets_small_pictures(client: Client, tmp_path: Path) -> None:
+    band, large = tmp_path / "music" / "Band", io.BytesIO()
+    Image.new("RGB", (1600, 1200), (200, 20, 90)).save(large, "PNG")
+    where = "/api/libraries/1/artists/folder-picture?folder=Band"
+    assert (await client.get(where)).status == 404
+    (band / "artist.jpg").write_bytes(drawn(60))
+    (band / "Folder.PNG").write_bytes(large.getvalue())
+    got = await client.get(where)
+    assert got.headers["Content-Type"] == "image/png" and await got.read() == large.getvalue()
+
+    async def small(url: str) -> tuple[tuple[int, int], int]:
+        answer = await client.get(url + "&size=small")
+        assert answer.status == 200
+        with Image.open(io.BytesIO(await answer.read())) as image:
+            pixel = image.convert("RGB").getpixel((5, 5))
+            assert isinstance(pixel, tuple)
+            return image.size, round(pixel[0] / 10) * 10
+
+    assert await small(where) == ((360, 360), 200)
+    # Shown before, it needs no disk.
+    (band / "Folder.PNG").rename(tmp_path / "away.png")
+    assert await small(where) == ((360, 360), 200)
+    await uploaded(client, SPREAD, drawn(40))
+    spread = (await listed(client))[SPREAD]
+    url = f"/api/artists/{spread['id']}/picture?v=1"
+    assert await small(url) == ((360, 360), 40)
+    # Another picture chosen: another small one, in place of the former.
+    await uploaded(client, SPREAD, drawn(80))
+    assert await small(url) == ((360, 360), 80)
+    assert await (await client.get(url)).read() == drawn(80)
+    kept = client.app[COVERS_KEY].folder
+    assert len(list(kept.iterdir())) == 2
+    await tidying.once(client.app)
+    assert await small(url) == ((360, 360), 80)

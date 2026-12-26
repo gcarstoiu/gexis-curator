@@ -16,7 +16,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from .artists import ARTISTS_KEY, ArtistService, _same
+from .artists import ARTISTS_KEY, ArtistService, _same, album_artists, small_key
 from .covers import COVERS_KEY
 
 log = logging.getLogger(__name__)
@@ -93,8 +93,12 @@ async def once(app: web.Application) -> None:
     went = await asyncio.to_thread(pictures, service)
 
     def there() -> set[tuple[int, str]]:
-        numbers = [int(lib["id"]) for lib in service.libraries.all(counts=False)]
-        return {(n, folder) for n in numbers for folder in service.libraries.folders(n)}
+        out: set[tuple[int, str]] = set()
+        for number in (int(lib["id"]) for lib in service.libraries.all(counts=False)):
+            out |= {(number, folder) for folder in service.libraries.folders(number)}
+            for mbid, artist in album_artists(service.credited(number)).items():
+                out |= {(number, small_key(of)) for of in (mbid, artist["folder"]) if of}
+        return out
 
     small = await covers.prune(await asyncio.to_thread(there))
     if went or small:
