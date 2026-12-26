@@ -33,7 +33,7 @@ from aiohttp import web
 from .body import NO_PLUGIN, refuse
 from .checks import describe
 from .jobs import SCHEDULER_KEY, WHOLE, Jobs, Scheduler, plain
-from .library import Libraries, sifted
+from .library import Libraries, standing
 from .messages import TEST, Facts, message, shown_albums, told, wrote
 from .outside import USER_AGENT
 from .plugins import PLUGINS_KEY, Plugin, PluginService
@@ -187,7 +187,7 @@ class Notifications:
                 kept := self.libraries.reports(own.id, 1)
             ):
                 # As Home shows it: files left as they are aren't among its findings.
-                report = sifted(kept[0], self.libraries.ignored(own.id))
+                report = standing(self.libraries, own.id, kept[0])
                 listed = [s for s in report["sections"] if s["section"] != "ignored"]
                 sections = [(str(s["title"]), len(s["findings"])) for s in listed]
                 broken = [str(s["title"]) for s in listed if s.get("error")]

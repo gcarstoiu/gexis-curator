@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Putting files that can't be read together in one folder (0105; design/screens/Copying.dc.html):
+<!-- Putting files that don't play together in one folder (0105; design/screens/Copying.dc.html):
      where, which the user can change, and whether they are moved there or copied; or leaving
      one as it is and no longer listed. From Identify's list, for all of them, and from the
      health report, for one. -->
 <script module>
-  /** @typedef {{ folder: string, name: string, kind: 'file' | 'disk', plays?: boolean, size: number, why: string }} Unread */
+  /** @typedef {{ folder: string, name: string, kind: string, plays?: boolean, size: number, why: string }} Unread */
 </script>
 
 <script>

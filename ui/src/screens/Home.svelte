@@ -386,7 +386,7 @@
     const split = sections.split?.findings ?? [];
     if (split.length) items.push({ n: split.length, title: split.length === 1 ? 'album split across folders' : 'albums split across folders', meta: split.slice(0, 2).map((f) => report?.albums[f.album]?.title ?? f.album).join(', '), dot: 'is-warn', go: () => show('split') });
     const broken = sections.unreadable?.findings ?? [];
-    if (broken.length) items.push({ n: broken.length, title: broken.length === 1 ? 'file that can’t be read' : 'files that can’t be read', meta: 'Put it in quarantine, or leave it as it is.', dot: 'is-warn', go: () => show('unreadable') });
+    if (broken.length) items.push({ n: broken.length, title: broken.length === 1 ? 'file that doesn’t play' : 'files that don’t play', meta: broken.length === 1 ? 'Put it in quarantine, or leave it as it is.' : 'Put them in quarantine, or leave them as they are.', dot: 'is-warn', go: () => show('unreadable') });
     return items;
   });
   const toGo = $derived(sources().filter((s) => s.ready));

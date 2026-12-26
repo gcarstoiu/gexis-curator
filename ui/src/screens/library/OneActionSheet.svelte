@@ -14,9 +14,11 @@
   import { albumLyrics, LOOKED } from '../../lib/lyrics.svelte.js';
   import { go } from '../../lib/router.svelte.js';
   import { ACTIONS, COLOR, icon } from '../../lib/actions.js';
+  import { runOfKey } from '../../lib/runs.svelte.js';
+  import HealthCame from '../shared/HealthCame.svelte';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
-  /** @type {{ action: 'rename' | 'clean' | 'sound' | 'lyrics', album: Album, close: () => void }} */
+  /** @type {{ action: 'rename' | 'clean' | 'sound' | 'lyrics' | 'health', album: Album, close: () => void }} */
   let { action, album, close } = $props();
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
@@ -57,6 +59,7 @@
       clean: `Removing ${count(clearing.length, 'tag')} from its ${count(files, 'file')}…`,
       sound: `Analysing ${title}… ${soundTakes}. Nothing is sent anywhere.`,
       lyrics: `Looking up its ${count(files, 'track')} on LRCLIB…`,
+      health: `Playing its ${count(files, 'file')} from beginning to end, without a sound…`,
     }[action],
   );
 
@@ -103,6 +106,7 @@
     const j = lib.jobs.find((x) => x.id === job);
     return j && ['finished', 'cancelled', 'failed'].includes(j.state) ? j.state : null;
   });
+  const run = $derived(job === null ? null : runOfKey(`job:${job}`));
   let read = false;
   $effect(() => {
     if (ended && !read) {
@@ -120,6 +124,13 @@
     if (unit.state === 'failed') return failed(`It didn’t finish: ${unit.error ?? 'no reason was given'}.`);
     const result = unit.result ?? {};
     await loadAlbums();
+    if (action === 'health') {
+      if (result.state === 'waiting') return failed('Its files were renamed or are gone since. Try again.');
+      if (result.state === 'plays') found = { lead: `${result.files === 1 ? 'Its one file plays' : `Its ${result.files} files play`} from beginning to end.`, head: [], rows: [], more: '' };
+      else found = { lead: `${result.wrong} of its ${count(result.files, 'file')} ${result.wrong === 1 ? 'doesn’t' : 'don’t'} play as ${result.wrong === 1 ? 'it' : 'they'} should.`, head: [], rows: [], more: '' };
+      phase = 'shown';
+      return;
+    }
     if (result.state !== 'applied') {
       phase = ['nothing', 'no old tags', 'already named'].includes(result.state) ? 'nothing' : 'failed';
       said =
@@ -181,7 +192,7 @@
 
 <svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal {action === 'rename' || action === 'sound' ? 'oa-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="oa-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal {['rename', 'sound', 'health'].includes(action) ? 'oa-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="oa-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: center;">
       <div class="cq-row" style="gap: 12px; flex-wrap: nowrap; min-width: 0;">
@@ -214,19 +225,20 @@
         {/each}
       </div>{/if}
       {#if found.more}<p class="cq-hint" style="margin: 0;">{found.more}</p>{/if}
+      {#if action === 'health' && run}<HealthCame {run} library={current()?.id ?? 0} one />{/if}
     {:else}
       <p class="{phase === 'failed' ? 'cq-fielderr' : 'cq-sub'}" role={phase === 'failed' ? 'alert' : undefined} style="margin: 0;">{said}</p>
     {/if}
 
     {#if phase === 'asking' || phase === 'working'}
-      <p class="cq-hint" style="margin: 0;">{phase === 'asking' ? 'Written at once.' : 'You can close this: it carries on.'} The album’s Changes can undo it.</p>
+      <p class="cq-hint" style="margin: 0;">{action === 'health' ? 'You can close this: it carries on. Nothing is changed.' : ''}{#if action !== 'health'}{phase === 'asking' ? 'Written at once.' : 'You can close this: it carries on.'} The album’s Changes can undo it.{/if}</p>
     {/if}
     <div class="cq-actions" style="justify-content: flex-end;">
       {#if phase === 'asking'}
         <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
         <button type="button" class="cq-btn cq-btn--primary" disabled={!clearing.length} onclick={start}>Remove them</button>
       {:else}
-        {#if phase === 'shown'}<button type="button" class="cq-btn cq-btn--ghost" onclick={undo}>Undo</button>{/if}
+        {#if phase === 'shown' && action !== 'health'}<button type="button" class="cq-btn cq-btn--ghost" onclick={undo}>Undo</button>{/if}
         <button type="button" class="cq-btn cq-btn--primary" onclick={close}>Close</button>
       {/if}
     </div>

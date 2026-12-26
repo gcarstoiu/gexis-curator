@@ -7,6 +7,7 @@ import asyncio
 import logging
 import re
 from collections.abc import AsyncIterator, Mapping
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ from . import (
     one_go,
     pictures,
     players,
+    playing,
     plugins,
     proposals,
     removing,
@@ -347,7 +349,9 @@ def create_app(
     one = app[ONE_KEY] = one_go.OneGo(app[MATCH_KEY])
     hooks = {
         "scan": scan_hooks(libraries),
-        "report": report_hooks(libraries, app[PLUGINS_KEY]),
+        "report": report_hooks(
+            libraries, app[PLUGINS_KEY], partial(playing.lengths, app[MATCH_KEY])
+        ),
         "match": match_hooks(app[MATCH_KEY]),
         "pick": pick_hooks(app[MATCH_KEY]),
         "edit": edit_hooks(app[MATCH_KEY], one),
@@ -381,6 +385,9 @@ def create_app(
         config.config_dir / "models" / "essentia",
     )
     hooks["sound"] = sound.sound_hooks(app[sound.SOUND_KEY], one)
+    # The health check (decision 0113), which plays every file and writes nothing.
+    app[playing.HEALTH_KEY] = playing.HealthService(libraries, app[JOBS_KEY], app[MATCH_KEY])
+    hooks[playing.KIND] = playing.health_hooks(app[playing.HEALTH_KEY])
     # Lyrics from LRCLIB (Phase 17), off until the user turns them on.
     app[lyrics.LYRICS_KEY] = lyrics.LyricsService(
         lyrics.Lyrics(conn), app[MATCH_KEY], libraries, app[JOBS_KEY], settings, lyrics_api
@@ -442,6 +449,7 @@ def create_app(
                 apply_sure(app[APPLY_KEY]),
                 use_picked(app[APPLY_KEY]),
                 edits_written(app[APPLY_KEY]),
+                playing.identified_again(app[MATCH_KEY]),
                 app[NOTIFY_KEY].finished,
                 sound.models_finished(app[sound.SOUND_KEY]),
                 watch.finished(app[watch.WATCH_KEY]),
@@ -492,6 +500,7 @@ def create_app(
     apply.add_routes(app)
     sorting.add_routes(app)
     unread.add_routes(app)
+    playing.add_routes(app)
     players.add_routes(app)
     diagnostics.add_routes(app)
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)

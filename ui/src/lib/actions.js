@@ -16,12 +16,13 @@ export const PATHS = {
   lyrics: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v2.5"/>',
   sound: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3"/>',
   clean: '<path d="M12 3.5l1.7 4.8 4.8 1.7-4.8 1.7L12 16.5l-1.7-4.8-4.8-1.7 4.8-1.7z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>',
+  health: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/><path d="M7 12.6h2.6l1.4-2.4 2 4 1.3-1.6H17"/>',
   move: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M8 13.2h7.5M12.7 10.4l2.8 2.8-2.8 2.8"/>',
   apply: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
   dupes: '<rect x="8" y="8" width="12.5" height="12.5" rx="2.5"/><path d="M16 8V5.5a2 2 0 0 0-2-2H5.5a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2H8"/>',
 };
 /** @type {Record<string, string>} */
-export const COLOR = { check: '#8fc4d8', identify: '#7ed6bc', rename: '#c8a2d8', covers: '#f2a48f', artists: '#e8a0b4', lyrics: '#9fb4e8', sound: '#8fd9a8', clean: '#e0a758', move: '#8fc4d8', apply: '#7ed6bc', dupes: '#a9d4e8' };
+export const COLOR = { check: '#8fc4d8', identify: '#7ed6bc', rename: '#c8a2d8', covers: '#f2a48f', artists: '#e8a0b4', lyrics: '#9fb4e8', sound: '#8fd9a8', clean: '#e0a758', health: '#8fd6b0', move: '#8fc4d8', apply: '#7ed6bc', dupes: '#a9d4e8' };
 
 /** id, name, what an album that could use it lacks. */
 export const ACTIONS = /** @type {const} */ ([
@@ -31,6 +32,7 @@ export const ACTIONS = /** @type {const} */ ([
   ['sound', 'Sound', 'not analysed'],
   ['lyrics', 'Lyrics', 'without lyrics'],
   ['artists', 'Artist pictures', 'whose artist has no picture'],
+  ['health', 'Health check', 'not played through yet'],
 ]);
 
 /** An action's icon, in its colour. @param {string} id */
@@ -68,7 +70,7 @@ export function editionOf(a, template) {
 /**
  * Whether an album could use an action: named differently from the library's pattern (its
  * folder, as the album list knows it), without a cover, with old tags, not analysed, with
- * tracks not looked up for lyrics, an artist it is credited to without a picture: each of
+ * tracks not looked up for lyrics, not played through,  an artist it is credited to without a picture: each of
  * them, when several (decision 0080), as the credit as a whole is no one artist (rc.20 findings).
  * @param {import('./albums.svelte.js').Album} a @param {string} id
  * @param {{ template?: string | null, lyricsOn: boolean, picture: (c: import('./artists.svelte.js').Credited) => string }} ctx
@@ -82,6 +84,8 @@ export function couldUse(a, id, ctx) {
   if (id === 'covers') return !a.cover_file && !a.embedded;
   if (id === 'clean') return !!a.old_read && (a.old ?? 0) > 0;
   if (id === 'sound') return a.analysed == null;
+  // Its files that can be read, played from beginning to end (decision 0113).
+  if (id === 'health') return !a.played && a.files > a.unreadable;
   if (id === 'lyrics') return ctx.lyricsOn && (!a.looked || (a.words?.notlooked ?? 0) > 0);
   if (id === 'artists' && a.loose && a.artist === 'Various Artists') return false;
   if (id === 'artists') return unpictured(a, ctx.picture).length > 0;

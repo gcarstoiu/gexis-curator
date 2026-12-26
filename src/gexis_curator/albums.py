@@ -24,7 +24,7 @@ from mediafile import ImageType, MediaFile, UnreadableFileError
 
 from .answers import worked_out
 from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
-from .checks import LOSSLESS, band, describe, shown
+from .checks import LOSSLESS, band, describe, shown, told
 from .covers import COVERS_KEY, Covers
 from .library import Libraries
 from .listing import AUDIO
@@ -234,6 +234,8 @@ async def show_album(request: web.Request) -> web.Response:
                     "length": f["length"],
                     "images": f["images"],
                     "error": f["error"],
+                    # What keeps it from playing (decision 0113).
+                    "wrong": told(f) or None,
                     # Left as it is (Phase 12): matching and editing skip it.
                     "ignored": f["name"] in left,
                     "tags": {k: v for k, v in f["tags"].items() if k in keep},

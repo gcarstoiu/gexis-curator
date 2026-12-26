@@ -10,13 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from gexis_curator import unread
+from gexis_curator import faults
 
 SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 
 
 def said(path: Path, seconds: float = 30) -> dict[str, object]:
-    return unread.look_at(path, time.monotonic() + seconds)
+    return faults.why(path, time.monotonic() + seconds)
 
 
 def adts(frames: int) -> bytes:
@@ -55,5 +55,5 @@ def test_the_decoder_has_the_last_word(tmp_path: Path) -> None:
         tone = (int(9000 * math.sin(n * (1 + n / 90000) / 4)) for n in range(60000))
         sound.writeframes(b"".join(t.to_bytes(2, "little", signed=True) for t in tone))
     (tmp_path / "02.flac").write_bytes(bytes(100) + b"nothing of the sort" * 900)
-    assert unread._plays(tmp_path / "01.wav")
-    assert not unread._plays(tmp_path / "02.flac")
+    assert faults._plays(tmp_path / "01.wav")
+    assert not faults._plays(tmp_path / "02.flac")

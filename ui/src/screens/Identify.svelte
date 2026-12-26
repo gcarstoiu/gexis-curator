@@ -144,7 +144,7 @@
     ['none', 'No match', '#b0bcc4'],
     ['edited', 'Edited', '#c8a2d8'],
     ['stuck', 'Not written', '#f2a48f'],
-    ['unread', 'Can’t be read', '#e0a758'],
+    ['unread', 'Don’t play', '#e0a758'],
     ['dupes', 'Duplicates', '#a9d4e8'],
     ['kept', 'Kept copies', '#93a3ad'],
     ['way', 'On their way', '#9fb4e8'],
@@ -258,11 +258,14 @@
       if (stays.length && ['sure', 'picked', 'pick'].includes(st)) notes.push(`${listed(stays)} ${stays.length === 1 ? 'fits' : 'fit'} no track of the release and ${stays.length === 1 ? 'stays' : 'stay'} where ${stays.length === 1 ? 'it is' : 'they are'}.`);
       // Each on its own row of the track list too, in opened().
       if (r.unread.length) notes.unshift(`${listed(r.unread)} can’t be read, so identifying leaves ${r.unread.length === 1 ? 'it' : 'them'} out, and ${r.unread.length === 1 ? 'it stays where it is. The curator can’t repair it; a new copy from the original source can.' : 'they stay where they are. The curator can’t repair them; new copies from the original source can.'}`);
+      const silent = r.broken ?? [];
+      if (silent.length) notes.push(`${listed(silent)} ${silent.length === 1 ? 'doesn’t' : 'don’t'} play as ${silent.length === 1 ? 'it' : 'they'} should. Don’t play, above, says what is wrong with ${silent.length === 1 ? 'it' : 'each'}; ${silent.length === 1 ? 'it is' : 'they are'} identified with the rest all the same.`);
       const pathSays = [
         joined ? `${r.folder} · ${r.pieces.map(leaf).join(' + ')}` : r.folder,
         ...away,
         count(r.files, 'file'),
         r.unread.length ? `${r.unread.length} can’t be read` : '',
+        silent.length ? `${silent.length} ${silent.length === 1 ? 'doesn’t' : 'don’t'} play` : '',
         joined ? 'disc folders of one release' : away.length ? `its tracks are in ${count(away.length + 1, 'folder')}` : '',
       ].filter(Boolean).join(' · ');
       return { r, st, cat: CHIP_OF[st], color: ST[st].color, icon: ST[st].icon, stSays, relSays, notes, pathSays, name: joined ? leaf(r.folder) : leaf(r.folder) || library?.name || '' };

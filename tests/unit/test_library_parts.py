@@ -352,7 +352,9 @@ def test_a_walk_beside_the_index_in_one_go_or_in_steps(tmp_path: Path) -> None:
         assert libraries.folders(library) == [] == list(libraries.named(library))
         for folder in first:
             libraries.keep(
-                library, folder, [{**_file("01.mp3", folder, 1), "read_v": READ_VERSION}]
+                library,
+                folder,
+                [{**_file("01.mp3", folder, 1), "read_v": READ_VERSION, "wrong": None}],
             )
         assert libraries.folders(library) == list(first)
         assert bring(first) == []

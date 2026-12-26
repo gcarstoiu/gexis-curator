@@ -9,7 +9,7 @@ import { current } from './library.svelte.js';
 
 /**
  * @typedef {{ folder: string, title: string, artist: string, files: number, formats: string[], year: number | null,
- *   genre: string, seconds: number, matched: boolean, embedded: number, unreadable: number, cover_file: string | null,
+ *   genre: string, seconds: number, matched: boolean, embedded: number, unreadable: number, wrong?: number, played?: boolean, cover_file: string | null,
  *   added: string | null, state: string | null, proposal: number | null, found: boolean,
  *   albumartist?: string, artists?: string[], mbartist?: string, releasegroup?: string, quality?: string,
  *   read?: boolean, lyrics?: { synced: number, plain: number }, bpm?: number, key?: number, mood?: number,
@@ -20,7 +20,7 @@ import { current } from './library.svelte.js';
  *   art?: string, mbartists?: string[], old?: number, old_read?: boolean, rates?: number[], depths?: number[], bands?: string[], bpms?: number[],
  *   keys?: string[], moods?: string[] }} Album
  * @typedef {{ name: string, format: string | null, length: number | null, images: number, error: string | null,
- *   ignored?: boolean, of?: [string, number | null], tags: Record<string, any> }} Track
+ *   ignored?: boolean, wrong?: string | null, of?: [string, number | null], tags: Record<string, any> }} Track
  * @typedef {Album & { path: string, files: Track[], proposal: { id: number, state: string, found: boolean, error: string | null } | null }} Detail
  */
 

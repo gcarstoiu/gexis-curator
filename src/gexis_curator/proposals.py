@@ -1973,6 +1973,20 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
     releases = service.named_releases(library)
     keeps = service.keeps(library)
     ignored = service.libraries.ignored(library)
+    # The files that don't play, by folder: those that can't be read, and the others.
+    silent: dict[str, list[tuple[bool, str]]] = {}
+    for f in service.libraries.wrong(library):
+        if f["name"] not in ignored.get(f["folder"], ()) and not (f["wrong"] or {}).get("left"):
+            silent.setdefault(f["folder"], []).append((f["unread"], f["name"]))
+
+    def listed(pieces: Sequence[str], discs: bool, unread: bool) -> list[str]:
+        return [
+            f"{p.rsplit('/', 1)[-1]}/{name}" if discs else name
+            for p in pieces
+            for kind, name in silent.get(p, ())
+            if kind == unread
+        ]
+
     stayed = service.jobs.stayed(library) if goes else {}
     stay = service.libraries.hinted(library, "stay")
     rows = []
@@ -2027,13 +2041,9 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                 "files": named.get("files", 0),
                 # Those that can't be read, which identifying leaves out, but for any the user
                 # said to leave as they are (rc.27 findings).
-                "unread": [
-                    f"{p.rsplit('/', 1)[-1]}/{name}" if pieces else name
-                    for p, n in zip(pieces or [folder], each, strict=True)
-                    if n.get("unreadable")
-                    for name in service.libraries.unread(library, p)
-                    if name not in ignored.get(p, ())
-                ],
+                "unread": listed(pieces or [folder], bool(pieces), unread=True),
+                # And those that can be read, and stop early or are damaged (decision 0113).
+                "broken": listed(pieces or [folder], bool(pieces), unread=False),
                 "formats": named.get("formats") or [],
                 "proposal": found["id"] if found else None,
                 "state": found["state"] if found else "new",

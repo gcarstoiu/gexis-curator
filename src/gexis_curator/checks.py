@@ -20,6 +20,7 @@ from itertools import pairwise
 from pathlib import PurePath
 from typing import Any
 
+from .plays import clock
 from .slots import SlotClient
 from .spelling import apart, best
 
@@ -371,18 +372,67 @@ def artwork(albums: Sequence[Album]) -> list[Finding]:
     return found
 
 
-def unreadable(albums: Sequence[Album]) -> list[Finding]:
+def faulty(f: Mapping[str, Any]) -> str:
+    """What keeps a file from playing (decision 0113), or "" where nothing is known to."""
+    wrong = f.get("wrong") or {}
+    if f.get("error"):
+        return str(wrong.get("why") or f["error"])
+    return str(wrong.get("why") or "")
+
+
+def told(f: Mapping[str, Any]) -> str:
+    """What is said of a file that doesn't play: nothing of one that plays all the same, or that
+    the user said to leave."""
+    wrong = f.get("wrong") or {}
+    return "" if wrong.get("plays") or wrong.get("left") else faulty(f)
+
+
+def unplayable(albums: Sequence[Album]) -> list[Finding]:
+    """Files that don't play, by how far they were looked at: their beginning and end as they
+    are loaded, all of them by the health check."""
     found = []
     for album in albums:
         for f in album["files"]:
-            if f.get("error"):
-                found.append(
-                    {
-                        "album": album["folder"],
-                        "file": f["name"],
-                        "message": f"{f['name']}: {f['error']}",
-                    }
-                )
+            if why := told(f):
+                message = f"{f['name']}: {why}"
+                found.append({"album": album["folder"], "file": f["name"], "message": message})
+    return found
+
+
+# How much shorter than on its release a track is told of: another edition's fades and gaps, and
+# a length MusicBrainz has from a video, are less.
+SHORTER = 20.0
+SHARE = 0.9
+
+
+def shorter(albums: Sequence[Album]) -> list[Finding]:
+    """Tracks much shorter than on the release they were identified as: a file can be cut
+    without a trace, as an MP3 that doesn't say how long it is. lengths: seconds, by recording."""
+    found = []
+    for album in albums:
+        lengths = album.get("lengths") or {}
+        for f in _readable(album):
+            meant = float(lengths.get(str(f["tags"].get("mb_trackid") or "")) or 0)
+            length = float(f.get("length") or 0)
+            if not meant or not length or faulty(f):
+                continue
+            if meant - length >= SHORTER and length < SHARE * meant:
+                message = f"{f['name']}: {clock(length)}, {clock(meant)} on its release"
+                found.append({"album": album["folder"], "file": f["name"], "message": message})
+    return found
+
+
+def formats(albums: Sequence[Album]) -> list[Finding]:
+    """Albums whose files are of more than one format: one put together from two copies, or
+    converted in part. A folder of several albums' tracks isn't one."""
+    found = []
+    for album in albums:
+        files = _readable(album)
+        counts = Counter(str(f.get("format") or "").upper() for f in files if f.get("format"))
+        if len(counts) < 2 or len({f["tags"].get("album") for f in files}) > 1:
+            continue
+        message = " · ".join(f"{_files(n)} {fmt}" for fmt, n in counts.most_common())
+        found.append({"album": album["folder"], "message": message})
     return found
 
 
@@ -433,7 +483,25 @@ BUILT_IN = (
         "A cover counts when it is embedded in every file and saved in the folder.",
         artwork,
     ),
-    Check("unreadable", "Albums with files that can't be read", "", unreadable),
+    Check(
+        "unreadable",
+        "Files that don’t play",
+        "Files that can’t be opened, stop early or are damaged inside. The Health check in "
+        "Library plays every file whole; loading, their beginning and end.",
+        unplayable,
+    ),
+    Check(
+        "shorter",
+        "Tracks shorter than on their release",
+        "By 20 seconds or more: cut without a trace, or another version of the track.",
+        shorter,
+    ),
+    Check(
+        "formats",
+        "Albums in more than one format",
+        "One album whose files are of several formats, as when two copies became one.",
+        formats,
+    ),
 )
 
 
@@ -501,6 +569,9 @@ def describe(album: Album) -> dict[str, Any]:
         "embedded": sum(1 for f in files if f.get("images")),
         "art": next((a for f in files if (a := (f.get("extra") or {}).get("art"))), ""),
         "unreadable": len(album["files"]) - len(files),
+        # Those that can be read and don't play, and whether each was played whole (0113).
+        "wrong": sum(1 for f in files if told(f)),
+        "played": bool(files) and all(f.get("played") for f in files),
         **_for_filters(files, formats),
         # Whom its files credit and the release they name, for the artists (decision 0080):
         # read from every file of the library each time, the screens waited (rc.23 findings).

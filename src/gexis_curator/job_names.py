@@ -144,6 +144,8 @@ def named(kind: str, params: Mapping[str, Any], total: int) -> dict[str, str]:
         act, what = "Identify again" if params.get("extras") else "Identify", n
     elif kind == "pick":
         act, what = "Look up the release picked for", n
+    elif kind == "health":
+        act, what = "Health check of", n
     elif kind == "sound":
         # Kept by a run that ended while their albums were busy, and not analysed again.
         act = "Propose the sound analysis of" if params.get("held") else "Analyse the sound of"

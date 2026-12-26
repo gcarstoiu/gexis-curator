@@ -76,7 +76,7 @@
   let findingCover = $state(/** @type {Album | null} */ (null));
   // Find a picture… for the shown album's artist, and the album's other actions (0079).
   let findingPicture = $state(/** @type {{ name: string, mbid: string } | null} */ (null));
-  let oneAct = $state(/** @type {{ action: 'rename' | 'clean' | 'sound' | 'lyrics', album: Album } | null} */ (null));
+  let oneAct = $state(/** @type {{ action: 'rename' | 'clean' | 'sound' | 'lyrics' | 'health', album: Album } | null} */ (null));
   let asking = $state(false);
   /** @type {{ folder: string, browse: boolean, track?: string } | null} */
   let editing = $state(null);
@@ -471,6 +471,7 @@
     sound: ['Not analysed yet', 'Analysed', 'Analyse'],
     lyrics: ['Not looked up yet', 'Looked up for every track', 'Find lyrics'],
     artists: ['has no picture yet', 'has a picture', 'Find a picture…'],
+    health: ['Not played through yet', 'Every file played from beginning to end', 'Check it'],
   });
   const ownActs = $derived.by(() => {
     const a = album;
@@ -488,12 +489,13 @@
       let [no, yes, btn] = SAYS[id];
       let says = miss ? no : yes;
       /** @type {(() => void) | null} */
-      let go = () => (oneAct = { action: /** @type {'rename' | 'clean' | 'sound' | 'lyrics'} */ (id), album: a });
+      let go = () => (oneAct = { action: /** @type {'rename' | 'clean' | 'sound' | 'lyrics' | 'health'} */ (id), album: a });
       if (id === 'rename' && miss && (a.discs ?? 0) > 1) says = `In ${a.discs} disc folders; Rename puts them in one`;
       else if (id === 'rename' && (a.strays ?? 0) > 0) says = `${a.strays === 1 ? '1 of its tracks is' : `${a.strays} of its tracks are`} in another album’s folder; Rename brings ${a.strays === 1 ? 'it' : 'them'} here`;
       else if (id === 'rename' && (a.split ?? 0) > 0) says = 'Its folder holds another album too; Rename puts each in its own folder';
       if (a.loose && id === 'rename') [says, go] = ['Loose tracks keep their folder and their file names', null];
       if (a.loose && id === 'covers' && !a.cover_file && !a.embedded) says = 'A collection has no cover of its own; you can choose one';
+      if (id === 'health' && a.wrong) says = `${count(a.wrong, 'file')} ${a.wrong === 1 ? 'doesn’t' : 'don’t'} play${a.played ? '' : ', by the first look at it'}`;
       if (id === 'clean' && !a.old_read) says = 'Its old tags aren’t read yet';
       // A run under way has yet to come to it.
       const coming = !!a.asked?.includes(id);
@@ -508,7 +510,7 @@
         if (byVarious(a)) [says, go] = ['Its tracks are by different artists', null];
         else if (name && !mbid) says = 'Its files name no MusicBrainz artist';
       }
-      return { id, label, says, done: !miss || go === null, btn, go, off: busy || coming };
+      return { id, label, says, done: (!miss || go === null) && !(id === 'health' && a.wrong), btn, go, off: busy || coming };
     });
   });
   const NAMES = /** @type {Record<string, string>} */ ({ ...Object.fromEntries(ACTIONS.map(([id, label]) => [id, label])), edit: 'Edit together', names: 'One name' });
@@ -519,6 +521,8 @@
     const c = creditedOf(album).find((x) => !name || x.name === name) ?? { id: '', name: name ?? album.artist };
     openHere({ artist: whoOf(c)?.name || c.name, id: c.id, from: album.title });
   }
+  // Its files that don't play, with why (decision 0113).
+  const silent = $derived((album ? (albums.details[album.folder]?.files ?? []) : []).filter((f) => f.wrong && !f.ignored));
   const credited = $derived(album ? creditsOf(album.folder) : []);
   const artist = $derived(artistOpen ? whoOf({ id: route.opened?.id ?? '', name: artistOpen }) : null);
   /** Select an artist's albums, from its page. @param {string[]} folders */
@@ -610,7 +614,8 @@
         <div class="cq-stack" style="gap: 6px;">
           <span class="lb-tag {said?.cls}">{said?.tag}</span>
           <span class="cq-hint">{said?.line}</span>
-          {#if album.unreadable}<span class="cq-hint cq-warn">{count(album.unreadable, 'file')} can’t be read.</span>{/if}
+          {#each silent.slice(0, 3) as f (f.name)}<span class="cq-hint cq-warn" style="overflow-wrap: anywhere;">{f.name}: {f.wrong}</span>{/each}
+          {#if silent.length > 3}<span class="cq-hint cq-warn">and {count(silent.length - 3, 'more file')} that {silent.length === 4 ? 'doesn’t' : 'don’t'} play.</span>{/if}
         </div>
         {#if credited.length > 1}<AlbumArtists folder={album?.folder ?? ''} title={album?.title ?? ''} part="shown" open={byArtist} />{/if}
         {#if actions.length}
@@ -631,7 +636,7 @@
               </div>
             {/each}
           </div>
-          <p class="cq-hint" style="margin: 0;">Each writes what it finds for this album, and shows it. Changes, below, can undo it.</p>
+          <p class="cq-hint" style="margin: 0;">Each writes what it finds for this album, and shows it; the health check writes nothing. Changes, below, can undo it.</p>
         </div>
         <AlbumChanges folder={album?.folder ?? ''} title={album?.title ?? ''} />
         <div class="cq-stack" style="gap: 2px;">
@@ -718,7 +723,7 @@
       {#each ended as r (r.key)}
         <button type="button" class="lb-run" onclick={() => (acting = { id: r.action, albums: [], run: r.key })}>
           <span class="lb-actico" style="background: {COLOR[r.action] ?? '#9fb4e8'}26;">{@html icon(r.action in COLOR ? r.action : 'apply')}</span>
-          <span class="lb-runtext"><strong>{NAMES[r.action] ?? r.action} · {count(r.total, r.action === 'artists' ? 'artist' : 'album')}</strong><em>done · {r.written.toLocaleString('en-GB')} written{r.failed ? ` · ${r.failed.toLocaleString('en-GB')} not` : ''}</em></span>
+          <span class="lb-runtext"><strong>{NAMES[r.action] ?? r.action} · {count(r.total, r.action === 'artists' ? 'artist' : 'album')}</strong><em>done · {r.action === 'health' ? `${r.written.toLocaleString('en-GB')} play${r.failed ? ` · ${r.failed.toLocaleString('en-GB')} with files that don’t` : ''}` : `${r.written.toLocaleString('en-GB')} written${r.failed ? ` · ${r.failed.toLocaleString('en-GB')} not` : ''}`}</em></span>
           <span class="lb-runopen">See</span>
         </button>
       {/each}

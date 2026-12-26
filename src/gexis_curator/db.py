@@ -435,6 +435,14 @@ SCHEMA: list[list[str]] = [
         "DROP TABLE proposals_31",
         "CREATE INDEX proposals_by_state ON proposals (library_id, state, updated, id)",
     ],
+    # 33: whether each file plays (decision 0113): what keeps it from playing, in JSON, and when
+    # it was last played from beginning to end; and how long an album's release says each of its
+    # recordings is.
+    [
+        "ALTER TABLE files ADD COLUMN wrong TEXT",
+        "ALTER TABLE files ADD COLUMN played TEXT",
+        "ALTER TABLE folders ADD COLUMN lengths TEXT",
+    ],
 ]
 
 

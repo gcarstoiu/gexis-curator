@@ -58,9 +58,10 @@ jobs:
           docker cp smoke:/app/licences ./licences
           docker logs smoke
           docker rm -f smoke
-      - name: Has Chromaprint's fpcalc, gpgv and beets
+      - name: Has Chromaprint's fpcalc, FLAC's own program, gpgv and beets
         run: |
           docker run --rm --entrypoint fpcalc "$IMAGE" -version
+          docker run --rm --entrypoint flac "$IMAGE" --version
           docker run --rm --entrypoint gpgv "$IMAGE" --version
           docker run --rm --entrypoint python "$IMAGE" -c "import beets, beetsplug.musicbrainz; print('beets', beets.__version__)"
       - name: Refuses to start as root

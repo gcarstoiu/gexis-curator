@@ -23,7 +23,7 @@ import os
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from aiohttp import web
@@ -890,17 +890,23 @@ def _free(service: MatchService, library: int, folders: list[str]) -> str | None
 
 
 async def leave_file(request: web.Request) -> web.Response:
-    """Leave a file that can't be read as it is, and stop flagging it; or flag it again."""
+    """Leave a file that doesn't play as it is, and stop flagging it; or flag it again. One that
+    can be read stays its album's; one that can't is left out of it."""
     service = request.app[MATCH_KEY]
     body = await read_json(request, {"folder": str, "name": str, "ignore": bool})
     library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     album = service.libraries.album(library["id"], body["folder"])
-    known = {f["name"] for f in (album or {}).get("files", [])}
+    known = {f["name"]: f for f in (album or {}).get("files", [])}
     if body["ignore"] and body["name"] not in known:
         return refuse("file", "that file isn’t in the album any more. Run Check again.", 422)
-    service.libraries.ignore(library["id"], body["folder"], body["name"], body["ignore"])
+    one = known.get(body["name"])
+    leave = service.libraries.let_be if one and not one["error"] else service.libraries.ignore
+    # In an album of disc folders, a file is named from the album's: it is its disc's.
+    at = PurePosixPath(body["folder"], body["name"])
+    folder = body["folder"] if at.name == body["name"] else str(at.parent)
+    leave(library["id"], folder, at.name, body["ignore"])
     return web.json_response({"ignored": body["ignore"]})
 
 

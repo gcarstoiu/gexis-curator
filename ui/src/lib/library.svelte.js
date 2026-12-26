@@ -16,7 +16,7 @@ import { nameOf, startedOf } from './jobNames.js';
  * @typedef {{ id: number, name: string, folder: string, mode: 'inplace' | 'copy' | 'move', copy_to: string | null,
  *   players: string[], player_names: string[], favour: string | null, id3: string, template: string | null,
  *   set_by: number | null, several: Several,
- *   counts: { albums: number, files: number, bytes: number, stale?: number }, profile: { id: number, name: string } | null,
+ *   counts: { albums: number, files: number, bytes: number, stale?: number, wrong?: number }, profile: { id: number, name: string } | null,
  *   watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null,
  *   loose: import('./loose.svelte.js').Way, loose_ask: boolean }} Library
  * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null }} Watch
@@ -24,7 +24,7 @@ import { nameOf, startedOf } from './jobNames.js';
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,
  *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, seconds_left: number | null }[],
  *   seconds_left?: number | null, params?: Record<string, any>, outcomes?: Record<string, number>,
- *   found?: number, waiting?: string, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
+ *   found?: number, wrong?: number, waiting?: string, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
  * @typedef {{ album: string, message: string, title?: string, artist?: string, file?: string, folders?: string[] }} Finding
  * @typedef {{ section: string, title: string, about: string, source: string, findings: Finding[], error: string | null }} Section
  * @typedef {{ id: number, created: string, summary: Record<string, number>, sections: Section[],
@@ -238,6 +238,8 @@ export function loading() {
     pct: active.kind === 'report' ? 100 : total ? Math.round((100 * read) / total) : 0,
     seconds: active === scan ? (scan.seconds_left ?? null) : null,
     paused: active.state === 'paused',
+    // The files that don't play, so far (decision 0113).
+    wrong: scan.wrong ?? 0,
   };
 }
 

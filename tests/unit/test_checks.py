@@ -6,13 +6,15 @@ from typing import Any
 from gexis_curator.checks import (
     artwork,
     describe,
+    formats,
     inconsistent,
     missing,
     report,
+    shorter,
     split,
     tracks,
     unmatched,
-    unreadable,
+    unplayable,
     untagged,
 )
 
@@ -218,7 +220,7 @@ def test_copies_of_an_album_are_not_a_split_one() -> None:
     assert messages(split(discs)) == {"x": "also in y", "y": "also in x"}
 
 
-def test_unmatched_artwork_and_unreadable() -> None:
+def test_unmatched_artwork_and_what_doesnt_play() -> None:
     albums = [
         album("matched", file("1.mp3", images=1, **FULL), cover="cover.jpg"),
         album("half", file("1.mp3", mb_albumid="r"), file("2.mp3", images=1), cover="folder.jpg"),
@@ -226,6 +228,12 @@ def test_unmatched_artwork_and_unreadable() -> None:
         album("embedded", file("1.mp3", images=1)),
         album("folder", file("1.mp3"), cover="front.png"),
         album("broken", file("bad.mp3", error="HeaderNotFoundError: can't sync")),
+        album(
+            "short",
+            {**file("1.mp3", images=1, **FULL), "wrong": {"kind": "short", "why": "Stops early."}},
+            {**file("2.ogg", error="no tags"), "wrong": {"plays": True, "why": "It plays."}},
+            cover="cover.jpg",
+        ),
     ]
     assert messages(unmatched(albums)) == {
         "half": "1 of 2 files",
@@ -239,13 +247,30 @@ def test_unmatched_artwork_and_unreadable() -> None:
         "embedded": "in every file, none in the folder",
         "folder": "in the folder (front.png) but in no file",
     }
-    assert unreadable(albums) == [
+    assert unplayable(albums) == [
         {
             "album": "broken",
             "file": "bad.mp3",
             "message": "bad.mp3: HeaderNotFoundError: can't sync",
-        }
+        },
+        {"album": "short", "file": "1.mp3", "message": "1.mp3: Stops early."},
     ]
+    assert [describe(a)["wrong"] for a in albums] == [0, 0, 0, 0, 0, 0, 1]
+
+
+def test_tracks_shorter_than_on_their_release_and_two_formats() -> None:
+    cut = file("1.mp3", length=140.0, mb_trackid="r1", album="X")
+    fades = file("2.mp3", length=190.0, mb_trackid="r2", album="X")
+    known = {**file("3.mp3", length=9.0, mb_trackid="r1", album="X"), "wrong": {"why": "Stops"}}
+    one = {**album("cut", cut, fades, known), "lengths": {"r1": 364.0, "r2": 204.0}}
+    assert messages(shorter([one, album("unknown", cut)])) == {
+        "cut": "1.mp3: 2:20, 6:04 on its release"
+    }
+    other = {**file("4.flac", album="X"), "format": "flac"}
+    several = {**file("5.flac", album="Y"), "format": "flac"}
+    assert messages(formats([one, album("two", cut, fades, other), album("a", cut, several)])) == {
+        "two": "2 files MP3 · 1 file FLAC"
+    }
 
 
 def test_the_report_names_albums_and_counts_the_tiles() -> None:
@@ -275,6 +300,8 @@ def test_the_report_names_albums_and_counts_the_tiles() -> None:
         "names",
         "artwork",
         "unreadable",
+        "shorter",
+        "formats",
     ]
     named = {k: result["albums"]["loose"][k] for k in ("title", "artist", "files", "formats")}
     assert list(result["albums"]) == ["loose"]

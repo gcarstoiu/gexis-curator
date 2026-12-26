@@ -12,7 +12,7 @@ import { match, loadProposals } from './matching.svelte.js';
  *   acoustid: { files: number, agree: number }, country?: string | null, tracks?: number, media?: string | null,
  *   missing_tracks?: number }} Shown
  * @typedef {{ folder: string, title: string, artist: string, year: number | null, files: number, formats: string[],
- *   unread: string[], proposal: number | null, state: string, place: 'identify' | 'library', hand: boolean, named: boolean,
+ *   unread: string[], broken?: string[], proposal: number | null, state: string, place: 'identify' | 'library', hand: boolean, named: boolean,
  *   release: Shown | null, candidates: boolean, to: string[], mapped: number,
  *   extra: string[], error: string | null, undo: boolean, pieces: string[], piece_files: number[], apart: string | null,
  *   pulls: { folder: string, file: string, track: number | null }[],
@@ -96,7 +96,7 @@ export function identifyCounts(rows) {
   for (const r of rows) {
     const chip = CHIP_OF[stateOf(r)];
     out[chip] = (out[chip] ?? 0) + 1;
-    out.unread += r.unread.length;
+    out.unread += r.unread.length + (r.broken?.length ?? 0);
     if (['done', 'kept', 'way'].includes(chip)) continue;
     out.all += 1;
     if (chip !== 'ready' && !(chip === 'stuck' && r.place === 'library')) out.todo += 1;
