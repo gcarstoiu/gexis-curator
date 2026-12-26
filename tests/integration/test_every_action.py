@@ -5,6 +5,7 @@ artists passed over, while each step had tests of its own (rc.29 findings). The 
 stand-ins (world_for_tests.py); everything else is the curator's own, in its real workers."""
 
 import asyncio
+import dataclasses
 import hashlib
 import json
 import random
@@ -513,6 +514,44 @@ async def test_a_stop_in_the_middle_of_all_of_them(
     await again.idle()
     assert again.left() == []
     assert snapshot(again.root) == before
+
+
+@pytest.mark.parametrize("curator", ["inplace"], indirect=True)
+async def test_an_artist_whose_folder_gets_another_name_as_its_files_are_written(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rename took the last album out of the artist's folder just before the picture was to go
+    into it: it goes into the new one, and the artist isn't counted as one that failed."""
+    root, before = curator.root, snapshot(curator.root)
+    renamed = await curator.start("rename", ["evan stuff/number five"])
+    await curator.idle()
+    assert not (root / "evan stuff").exists()
+    scheduler, asked = curator.client.app[SCHEDULER_KEY], []
+    hooks = scheduler.hooks["artist-files"]
+    prepare = hooks.prepare
+    assert prepare is not None
+
+    def before_it_knew(job: dict[str, Any], subject: str) -> dict[str, Any]:
+        params = dict(prepare(job, subject))
+        asked.append(params["folder"])
+        return params | ({"folder": "evan stuff"} if len(asked) < 3 else {})
+
+    monkeypatch.setitem(
+        scheduler.hooks,
+        "artist-files",
+        dataclasses.replace(hooks, prepare=before_it_knew),
+    )
+    looked_up = await curator.start("artists", ["Evan/2005 - Five"])
+    await curator.idle()
+    assert asked == ["Evan"] * 3
+    files = {p.name for p in (root / "Evan").iterdir() if p.is_file()}
+    assert files == {"folder.jpg", "artist.jpg", "fanart.jpg", "artist.nfo"}
+    results = curator.client.app[JOBS_KEY].results(looked_up)
+    assert [r["result"]["state"] for r in results] == ["written"]
+    await curator.ask("artists/put-back", {})
+    await curator.ask(f"/api/jobs/{renamed}/undo", {})
+    await curator.idle()
+    assert snapshot(root) == before
 
 
 @pytest.mark.parametrize("curator", ["inplace"], indirect=True)

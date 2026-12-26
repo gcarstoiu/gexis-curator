@@ -9,7 +9,7 @@
 
   /** @typedef {import('../../lib/runs.svelte.js').Run} Run */
   /** @typedef {{ kind: 'failed' | 'kept' | 'without', why: string, n: number, subjects: string[], names: string[] }} Why */
-  /** @typedef {{ written: number, without: number, kept: number, failed: number, changed: number, left: number, owners?: number, stayed?: { files: number, artists: number }, whys: Why[] }} Came */
+  /** @typedef {{ written: number, without: number, kept: number, failed: number, changed: number, left: number, owners?: number, stayed?: { files: number, artists: number }, unread_lists?: string[], whys: Why[] }} Came */
   /** @type {{ run: Run, busy?: boolean, again?: ((w: Why) => void) | null, show?: ((w: Why) => void) | null, came?: (found: Came) => void }} */
   let { run, busy = false, again = null, show = null, came = () => {} } = $props();
 
@@ -45,7 +45,7 @@
       ...(f.kept ? [{ n: f.kept, label: 'kept in the curator', hint: '' }] : []),
       ...(f.failed ? [{ n: f.failed, label: 'not written', hint: notWritten(f), warn: true }] : []),
       ...(run.state === 'going' ? [{ n: f.left, label: 'to come', hint: '' }] : []),
-      ...stayedTiles(found?.stayed).map(({ num, label, hint }) => ({ n: num, label, hint })),
+      ...stayedTiles(found).map(({ num, label, hint }) => ({ n: num, label, hint })),
       ...(f.owners ? [{ n: f.owners, label: f.owners === 1 ? 'file changed owner' : 'files changed owner', hint: OWNER }] : []),
     ];
   });

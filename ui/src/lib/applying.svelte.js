@@ -84,14 +84,28 @@ export async function clearUndo() {
 
 /** Of files another user put there, which are the curator's once they were written anew. */
 export const OWNER = 'another user’s before, the curator’s now';
-/** The files, but for music, that a run left in the folders their albums had, as tiles (jobs.stayed).
- *  @param {{ files: number, artists: number } | undefined} s @param {boolean} [copied] */
-export function stayedTiles(s, copied = false) {
+/** The files, but for music, that a run left in the folders their albums had, as tiles (jobs.stayed);
+ *  and the lists it couldn't correct (jobs.unread_lists).
+ *  @param {{ stayed?: { files: number, artists: number }, unread_lists?: string[] } | null | undefined} came
+ *  @param {boolean} [copied] */
+export function stayedTiles(came, copied = false) {
+  const s = came?.stayed;
+  const lists = came?.unread_lists ?? [];
   const did = (/** @type {number} */ n) => (copied ? (n === 1 ? 'wasn’t copied' : 'weren’t copied') : 'stayed');
   return [
-    ...(s?.files ? [{ num: s.files, label: `${s.files === 1 ? 'file' : 'files'} ${did(s.files)}`, hint: 'in a folder with other albums, or beside music that stays' }] : []),
+    ...(s?.files ? [{ num: s.files, label: `${s.files === 1 ? 'file' : 'files'} ${did(s.files)}`, hint: 'beside other albums, in a box set’s folder, or with a name that can’t be read' }] : []),
     ...(s?.artists ? [{ num: s.artists, label: `${s.artists === 1 ? 'file' : 'files'} of artists ${did(s.artists)}`, hint: 'the library’s names have no folder for an artist' }] : []),
+    ...(lists.length ? [{ num: lists.length, label: `${lists.length === 1 ? 'list' : 'lists'} not corrected`, hint: `can’t be opened: ${lists.slice(0, 2).join(', ')}${lists.length > 2 ? ` and ${lists.length - 2} more` : ''}` }] : []),
   ];
+}
+
+/** What stayed of one album, by folder: each counts what is anywhere in it, one inside another
+ *  only once. @param {Record<string, [number, string]> | undefined} rest @returns {{ at: string, n: number, why: string }[]} */
+export function stayedOf(rest) {
+  const all = Object.entries(rest ?? {}).sort(([a], [b]) => b.length - a.length);
+  const left = Object.fromEntries(all.map(([at, [n]]) => [at, n]));
+  for (const [at] of all) for (const [around] of all) if (at.startsWith(`${around}/`)) left[around] = Math.max(left[around] - left[at], 0);
+  return all.map(([at, [, why]]) => ({ at, n: left[at], why })).filter((f) => f.n);
 }
 
 /** @param {number} job @returns {Promise<Unit[]>} */
@@ -101,7 +115,7 @@ export async function jobUnits(job) {
 
 /** What a job's albums came to: each of them, what went with those copied or moved, by kind
  *  (0104), and why the others weren't written. @param {number} job
- *  @returns {Promise<{ units: Unit[], carried: import('./moving.svelte.js').Carried | null, whys: { code: string, n: number }[], stayed?: { files: number, artists: number } }>} */
+ *  @returns {Promise<{ units: Unit[], carried: import('./moving.svelte.js').Carried | null, whys: { code: string, n: number }[], stayed?: { files: number, artists: number }, unread_lists?: string[] }>} */
 export async function jobReport(job) {
   const { status, data } = await api(`/api/jobs/${job}/units`);
   return isOk(status) ? /** @type {any} */ (data) : { units: [], carried: null, whys: [] };

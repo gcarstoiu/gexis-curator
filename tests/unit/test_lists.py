@@ -2,6 +2,8 @@
 """Cue sheets and playlists with the new names of the files they name (lists.py): the names
 alone, in the character set the list has."""
 
+import time
+
 import pytest
 
 from gexis_curator import lists
@@ -12,7 +14,8 @@ MOVED = lists.Moved(
         f"{WAS}/01 star.flac": f"{NOW}/01 Star.flac",
         f"{WAS}/02 Café.flac": f"{NOW}/02 Café Noir.flac",
         f"{WAS}/CD2/01 moon.flac": f"{NOW}/2-01 Moon & Sea.flac",
-    }
+    },
+    "/m",
 )
 
 
@@ -82,3 +85,39 @@ def test_nothing_to_change() -> None:
     assert renamed("tide rip/01 star.flac", ".m3u", was="/m/band", now="/m/band") == (
         "../Band/2001 - Tide/01 Star.flac"
     )
+
+
+def test_whole_paths_that_lead_into_another_album() -> None:
+    """Of a folder and a file with the same names as this one's."""
+    old, new = "/music/Nils/Live", "/music/Nils/2001 - Live"
+    moved = lists.Moved({f"{old}/01 Intro.flac": f"{new}/01 Tide.flac"}, "/music")
+    text = "/music/Bea/Live/01 Intro.flac\nM:\\Bea\\Live\\01 Intro.flac\nLive/01 Intro.flac\n"
+    assert lists.renamed(text.encode(), ".m3u", moved, old, new) is None
+    mine = "M:\\x\\Nils\\Live\\01 Intro.flac\n/music/Nils/Live/01 Intro.flac\n"
+    out = lists.renamed((text + mine).encode(), ".m3u", moved, old, new)
+    assert out == (text + mine.replace("Live", "2001 - Live").replace("Intro", "Tide")).encode()
+
+
+def test_a_name_that_begins_as_a_comment_does() -> None:
+    moved = lists.Moved({"/m/a/1.mp3": "/m/a/#1 Hit.mp3", "/m/a/b/2.mp3": "/m/a/#2/2.mp3"})
+    given = (b"1.mp3\nb\\2.mp3\n", ".m3u8", moved, "/m/a", "/m/a")
+    assert lists.renamed(*given) == b"./#1 Hit.mp3\n.\\#2\\2.mp3\n"
+    assert lists.renamed(b"File1=1.mp3", ".pls", moved, "/m/a", "/m/a") == b"File1=#1 Hit.mp3"
+
+
+def test_a_list_of_a_whole_library_in_an_old_character_set() -> None:
+    """800 KB took two minutes, name by name in each of the sets."""
+    lines = [
+        f"/mnt/x/Some Artist {n}/Album {n}/{n % 20:02d} S\u00f6ng {n}.flac" for n in range(15000)
+    ]
+    lines.append("/x/Nils/Book/007 Chapter \u00e9 7.mp3")
+    old, new = "/music/Nils/Book", "/music/Nils/2001 - Book"
+    files = {
+        f"{old}/{n:03d} Chapter \u00e9 {n}.mp3": f"{new}/{n:03d} \u00c9 {n}.mp3" for n in range(200)
+    }
+    began = time.process_time()
+    data = "\n".join(lines).encode("cp1252")
+    out = lists.renamed(data, ".m3u", lists.Moved(files, "/music"), old, new)
+    assert time.process_time() - began < 10  # 1 s where it was measured
+    lines[-1] = "/x/Nils/2001 - Book/007 \u00c9 7.mp3"
+    assert out == "\n".join(lines).encode("cp1252")

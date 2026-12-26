@@ -33,6 +33,7 @@ import logging
 import os
 import re
 import sqlite3
+import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -54,7 +55,7 @@ from .library import SERVICE_KEY, Libraries, lies_in
 from .loose import plain as letters
 from .outside import CLIENT_KEY, USER_AGENT
 from .settings import Settings, asked
-from .slots import SlotClient
+from .slots import SlotClient, in_turn
 from .sources import used
 from .spelling import alone, apart, best, of_all
 
@@ -560,10 +561,25 @@ def _new_file(target: Path, data: bytes) -> str | None:
     return hashlib.sha256(data).hexdigest()
 
 
-def artist_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+# An artist's folder that isn't there as its files are to be written: a Rename may have given it
+# another name just now, which the service knows a moment later. How long that is waited for
+# (seconds), and how often.
+MOVED, MOVING, TRIES = "moved", 1.0, 3
+
+
+def artist_files(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An artist-files unit: write an artist's files into its folder, or remove those the
     curator wrote there, each only while it is still what was written, and bring back the
-    user's own that gave way to them."""
+    user's own that gave way to them. Not while the last of its albums leaves that folder,
+    which takes them along (applying._with_the_artist)."""
+    with in_turn(slots, "artists"):
+        done = _artist_files(params)
+    if done.get("code") == MOVED:
+        time.sleep(MOVING)
+    return done
+
+
+def _artist_files(params: Mapping[str, Any]) -> dict[str, Any]:
     # An artist with no folder of its own (decision 0080): its picture and biography are kept
     # in the curator, and written only into the albums shown with it (album_files).
     root = Path(params["root"])
@@ -603,7 +619,8 @@ def artist_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) ->
         return {"state": "written", "written": [], "skipped": []}
     here = root / str(params["folder"])
     if not here.is_dir():
-        return {"state": "refused", "reason": f"{params['folder']} isn't there any more."}
+        why = f"{params['folder']} isn't there any more."
+        return {"state": "refused", "reason": why, "code": MOVED}
     tracks = bool(params.get("tracks"))
     plan: list[tuple[tuple[str, ...], bytes]] = []
     for topic, picture in (
@@ -1507,6 +1524,9 @@ def file_hooks(service: ArtistService) -> Hooks:
             # Not written: it says why, and is looked up again the next time. What was before
             # it failed is the curator's.
             kept = _settled(service.root(int(job["params"]["library"])), {**kept, "meant": meant})
+            if _once_more(job, detail):
+                service.artists.set(found["id"], found["state"], kept)
+                return {"state": "not done", "reason": why, "code": MOVED}
             state = "failed" if writing and not kept.get("written") else "written"
             service.artists.set(found["id"], state, {**kept, "waiting": [], "write_error": why})
             return {"state": "not done", "reason": why}
@@ -1550,7 +1570,11 @@ def file_hooks(service: ArtistService) -> Hooks:
 
     def then(job: dict[str, Any], subject: str, detail: Any) -> list[Step]:
         """The albums shown with the artist get its picture and biography too, or lose them
-        with it (decision 0080)."""
+        with it (decision 0080). Where its folder has another name since, its files are
+        written there."""
+        if _once_more(job, detail):
+            tries = int(job["params"].get("tries", 0)) + 1
+            return [Step({**job, "params": {**job["params"], "tries": tries}}, subject)]
         found = service.artists.get(int(subject))
         if found is None or detail.get("state") not in ("written", "kept", "removed"):
             return []
@@ -1568,6 +1592,12 @@ def file_hooks(service: ArtistService) -> Hooks:
         ]
 
     return Hooks(prepare=prepare, record=record, then=then)
+
+
+def _once_more(job: Mapping[str, Any], detail: Any) -> bool:
+    """Whether an artist's files are to be written again: its folder wasn't there any more."""
+    moved = isinstance(detail, dict) and detail.get("code") == MOVED
+    return moved and int(job["params"].get("tries", 0)) < TRIES
 
 
 def _topics(job: Mapping[str, Any], detail: Mapping[str, Any]) -> list[str]:

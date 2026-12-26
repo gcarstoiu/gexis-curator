@@ -75,6 +75,10 @@ def about(path: Path, tags: Sequence[Mapping[str, Any]] = ()) -> dict[str, str]:
     return said_by({f: of(f) for f in _SAYS}, getattr(media, "format", ""), path.parent.name)
 
 
+def _nothing(_paths: Sequence[Path]) -> str:
+    return ""
+
+
 def _told(paths: Sequence[Path]) -> list[About]:
     return [about(path) for path in paths]
 
@@ -125,28 +129,25 @@ def is_a_disc(mine: Sequence[About], there: Sequence[About]) -> bool:
     return all(_one_album(mine[0], f) for f in there) and not _tracks(mine) & _tracks(there)
 
 
-def _is_a_version(mine: Sequence[About], there: Sequence[About]) -> bool:
-    """Whether these files are the album that is there once more, as an MP3 copy is that is
-    kept in a folder inside it."""
-    one, other = mine[0], there[0]
-    alike = (one["album"], one["artist"]) == (other["album"], other["artist"]) and one["album"]
-    return bool(_one_album(one, other) or alike) and bool(_tracks(mine) & _tracks(there))
-
-
 def folder_for[File](
     top: str,
     subject: str,
     mine: Callable[[], Sequence[About]],
     there: Callable[[str, bool], Sequence[File]],
     tell: Callable[[Sequence[File]], Sequence[About]],
+    asks: Callable[[Sequence[File]], str],
     given: Container[str] = (),
+    wanted: bool = False,
 ) -> tuple[str, Sequence[File]]:
     """The folder an album in one (subject) gets, whose names ask for another (top): that one,
     unless another album has its music there; else the one beside it that it has already, or
     none, where it needs a new one: then with the files it is to be told apart from.
     mine: what its files say; there: the music of others in a folder, and in those directly in
-    it (True) or not; tell: what these say; given: the folders that the other albums
-    of this folder get. Asks the disk, or the index (naming.py), for no more than it needs."""
+    it (True) or not; tell: what these say; asks: the folder their own names ask for; given:
+    the folders that the other albums of this folder get; wanted: whether another album's names
+    ask for the same folder, which this one, beside it, then leaves to that: an MP3 copy renamed
+    before its album took the album's name in the next run. Asks the disk, or the index
+    (naming.py), for no more than it needs."""
     taken = top in given
     if not top or (top == subject and not taken):
         return top, ()
@@ -156,12 +157,13 @@ def folder_for[File](
         return top, ()
     above = subject.rpartition("/")[0]
     if not files and not taken and above and above != top:
-        # A second version, kept inside the album's folder: the name is the album's.
+        # A second version, kept inside the folder of an album that is to have this one: the
+        # name is that album's, whichever is renamed first.
         above_it = there(above, False)
-        if above_it and _is_a_version(mine(), tell(above_it)):
+        if above_it and asks(above_it) == top and not is_a_disc(mine(), tell(above_it)):
             files = above_it
     if not files and not taken:
-        return top, ()
+        return (subject if wanted and is_beside(subject, top) else top), ()
     if is_beside(subject, top) and subject not in given:
         return subject, ()
     return "", files
@@ -174,16 +176,19 @@ def on_the_disk(
     mine: Sequence[Path],
     says: Callable[[], Sequence[About]],
     given: Mapping[str, About] = MappingProxyType({}),
-    again: bool = False,
+    asks: Callable[[Sequence[Path]], str] | None = None,
+    wanted: Container[str] = (),
 ) -> str:
     """folder_for, by what is on the disk now; a new folder beside the other by the first name
-    that is free. given: with what the album says that gets each. again: just before it is
-    written, when only what is in the folder counts: the name was worked out before."""
+    that is free. given: with what the album says that gets each. asks: not given just before
+    it is written, when only what is in the folder counts: the name was worked out before.
+    wanted: the folders that other albums' names ask for (naming.wanted)."""
 
     def there(folder: str, inside: bool) -> list[Path]:
-        return others(root / folder, mine, inside) if inside or not again else []
+        return others(root / folder, mine, inside) if inside or asks is not None else []
 
-    folder, its = folder_for(top, subject, says, there, _told, given)
+    asked = asks or _nothing
+    folder, its = folder_for(top, subject, says, there, _told, asked, given, top in wanted)
     if folder:
         return folder
     theirs = given.get(top) or (about(its[0]) if its else says()[0])

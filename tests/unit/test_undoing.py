@@ -424,6 +424,7 @@ def test_the_artists_picture_goes_only_where_the_old_folder_has_it(
     )
     picture.write_bytes(b"the band")
     more = {"target": str(tmp_path / "new"), "mode": "copy", "lands": True, "of_the_artist": True}
+    more["theirs"] = [("Band", True)]
     done = curator.apply("Band/Old", renamed("Band/Old", "Band/New", "1.flac", "2.mp3"), **more)
     assert done["state"] == "applied" and copy.is_file()
     if old:
@@ -458,6 +459,7 @@ def test_an_artists_picture_handed_on_is_known_by_where_it_came_from(tmp_path: P
     (old / "Band" / "artist.jpg").write_bytes(b"the band")
     more = {"target": str(new), "mode": "copy", "lands": True, "of_the_artist": True}
     for name in ("Band/One", "Other/Two"):
+        more["theirs"] = [(name.split("/")[0], True)]
         changes = renamed(name, name.split("/")[1], "1.flac", "2.mp3")
         assert curator.apply(name, changes, **more)["state"] == "applied"
     before_this_version(curator)
@@ -1273,6 +1275,7 @@ def test_the_artists_files_go_with_the_last_copy(tmp_path: Path) -> None:
             target=str(new),
             mode="copy",
             of_the_artist=True,
+            theirs=[("Band", True)],
         )
     of = {"root": str(old), "had": True}
     more: dict[str, Any] = {"home_root": None, "root": None}
@@ -2132,3 +2135,120 @@ def test_a_folder_two_renames_shared_doesnt_come_back_empty(curator: Curator) ->
     curator.results[(2, "Old")] = curator.results.pop((2, "Band/Tide"))
     assert outcomes(curator.undo(2, "Old")) == {"undone"}
     assert sorted(str(p) for p in root.rglob("*")) == before
+
+
+# ── An album whose discs are put together in the folder it has ───────────────────────
+
+
+def discs(root: Path) -> list[dict[str, Any]]:
+    """Two discs with everything beside their tracks, and the changes that join them."""
+    here, changes = root / "Band" / "Tide", []
+    for d in (1, 2):
+        for n in (1, 2):
+            song(here / f"CD{d}" / f"{n}.mp3", f"Song {n}", disc=d, track=n)
+            old, new = f"CD{d}/{n}.mp3", f"{d}-0{n} Song {n}.mp3"
+            path = {"from": f"Band/Tide/{old}", "to": f"Band/Tide/{new}"}
+            changes.append({"file": old, "tags": [], "path": path})
+        (here / f"CD{d}" / "Scans").mkdir()
+        (here / f"CD{d}" / "Scans" / "back.jpg").write_bytes(b"back %d" % d)
+        (here / f"CD{d}" / "cover.jpg").write_bytes(b"cover %d" % d)
+        (here / f"CD{d}" / "1.lrc").write_text(f"[00:01.00] {d}")
+        (here / f"CD{d}" / "disc.cue").write_text('FILE "1.mp3" MP3\\nFILE "2.mp3" MP3\\n')
+    (here / "booklet.pdf").write_bytes(b"booklet")
+    return changes
+
+
+def everything(root: Path) -> dict[str, str]:
+    """What is there, hidden files and empty folders too."""
+    empty = {p.relative_to(root).as_posix(): "" for p in root.rglob("*") if p.is_dir()}
+    return snapshot(root) | {k: v for k, v in empty.items() if not any((root / k).iterdir())}
+
+
+JOINED = {"pieces": ["CD1", "CD2"], "cover_file": "cover.jpg"}
+
+
+@pytest.mark.parametrize("then", ["carried on", "put back"])
+def test_a_stop_at_any_step_of_joining_the_discs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, then: str
+) -> None:
+    """Between any two calls to the service, and any two steps on the disk; from then on nothing
+    works any more, as when the curator is killed."""
+    steps, stop_at, dead = 0, 0, False
+
+    def cut(real: Callable[..., Any]) -> Callable[..., Any]:
+        def step(*given: Any, **more: Any) -> Any:
+            nonlocal steps, dead
+            steps += 1
+            dead = dead or steps == stop_at
+            if dead:
+                raise Stop
+            return real(*given, **more)
+
+        return step
+
+    for name in ("rename", "replace", "rmdir", "mkdir", "unlink"):
+        monkeypatch.setattr(os, name, cut(getattr(os, name)))
+
+    def ran(at: int) -> tuple[int, dict[str, str]]:
+        nonlocal steps, stop_at, dead
+        steps, stop_at, dead = 0, 0, False
+        base = tmp_path / f"{then} {at}"
+        base.mkdir()
+        curator = Curator(base)
+        changes = discs(curator.root)
+        before = everything(curator.root)
+        call = curator.call
+        monkeypatch.setattr(curator, "call", cut(call))
+        steps, stop_at = 0, at
+        if at:
+            with pytest.raises(Stop):
+                curator.apply("Band/Tide", changes, **JOINED)
+        else:
+            curator.apply("Band/Tide", changes, **JOINED)
+        taken, stop_at, dead = steps, 0, False
+        if at and then == "carried on":
+            records, images = curator.store.records(1, "Band/Tide")
+            curator.job = 0
+            done = curator.apply("Band/Tide", changes, begun=records, images=images, **JOINED)
+            assert done["state"] == "applied", (at, done)
+        there = everything(curator.root)
+        if at == 0 or then == "carried on":
+            assert not (curator.root / "Band" / "Tide" / "CD1").exists(), at
+        assert outcomes(curator.undo(1, "Band/Tide")) <= {"undone"}, at
+        assert everything(curator.root) == before, at
+        curator.conn.close()
+        return taken, there
+
+    taken, joined = ran(0)
+    assert {Path(k).name for k in joined if "/Scans" not in k and not k.endswith(".mp3")} == {
+        *("cover.jpg", "cover (2).jpg", "disc.cue", "disc (2).cue", "booklet.pdf"),
+        *("1-01 Song 1.lrc", "2-01 Song 1.lrc"),
+    }
+    assert taken > 40
+    for at in range(1, taken + 1):
+        _, there = ran(at)
+        assert then == "put back" or there == joined, at
+
+
+def test_an_album_twice_in_its_disc_folders(curator: Curator) -> None:
+    """The discs' own files go with the first copy, and the disc folders go."""
+    root = curator.root
+    changes = discs(root)
+    for change in [*changes]:
+        file = change["file"].replace(".mp3", ".flac")
+        song(root / "Band" / "Tide" / file, "Song", track=1)
+        to = change["path"]["to"].replace("Band/Tide/", "Band/Tide (FLAC)/")
+        path = {"from": f"Band/Tide/{file}", "to": to.replace(".mp3", ".flac")}
+        changes.append({"file": file, "tags": [], "path": path})
+    before = everything(root)
+    parts = [
+        {"release": "r", "files": [c["file"] for c in changes if c["file"].endswith(kind)]}
+        for kind in (".mp3", ".flac")
+    ]
+    done = curator.apply("Band/Tide", changes, parts=parts, **JOINED)
+    assert done["state"] == "applied", done
+    there = {p.relative_to(root / "Band").as_posix() for p in (root / "Band").rglob("*")}
+    assert "Tide/cover (2).jpg" in there and "Tide/Scans (2)/back.jpg" in there
+    assert not {"Tide/CD1", "Tide/CD2"} & there
+    assert outcomes(curator.undo(1, "Band/Tide")) == {"undone"}
+    assert everything(root) == before

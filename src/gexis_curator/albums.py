@@ -188,7 +188,8 @@ def _renames(name: Mapping[str, Any], brief: Mapping[str, Any] | None) -> dict[s
     before = brief is not None and brief["state"] == "applied" and detail.get("tags_only")
     # Used by a version that didn't keep what Use left for Rename, of which the answer doesn't
     # know then: that a folder's files go into several folders is no reason to stay.
-    left = bool(before and not kept and (whole.get("pulls") or whole.get("parts")))
+    of_use = whole.get("pulls") or whole.get("parts") or whole.get("extra")
+    left = bool(before and not kept and of_use)
     left = left and not name.get("settled")
     why = None if left else name.get("why")
     parts = kept.get("parts") or []
@@ -196,6 +197,8 @@ def _renames(name: Mapping[str, Any], brief: Mapping[str, Any] | None) -> dict[s
     return {
         "rename": rename and not detail.get("collection"),
         "to": name.get("to"),
+        # Its names are made of what the next check reads of its files.
+        "unsure": bool(name.get("unsure")),
         "beside": bool(name.get("beside")),
         "stays": why,
         "edition": name.get("edition") or "",

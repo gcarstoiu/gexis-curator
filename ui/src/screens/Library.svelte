@@ -529,6 +529,7 @@
       else if (id === 'rename' && miss && (a.strays ?? 0) > 0) says = `${a.strays === 1 ? '1 of its tracks is' : `${a.strays} of its tracks are`} in another album’s folder; Rename brings ${a.strays === 1 ? 'it' : 'them'} here`;
       else if (id === 'rename' && miss && a.twice) says = 'Its folder holds this album twice; Rename puts the second copy in a folder beside it';
       else if (id === 'rename' && miss && (a.split ?? 0) > 0) says = 'Its folder holds another album too; Rename puts each in its own folder';
+      else if (id === 'rename' && miss && a.unsure) says = 'Not known yet: the next check reads what its names are made of';
       else if (id === 'rename' && miss) says = a.to ? `${no}: its folder becomes ${a.to}${a.beside ? ' (…), beside another copy' : ''}` : 'Its folder has the pattern’s name, its files don’t all';
       else if (id === 'rename' && a.stays) says = `Can’t get the pattern’s names: ${a.stays}`;
       if (a.loose && id === 'rename') [says, go] = ['Loose tracks keep their folder and their file names', null];

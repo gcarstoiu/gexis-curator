@@ -7,7 +7,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { say, fail, why } from '../../lib/toast.svelte.js';
-  import { undoJob } from '../../lib/applying.svelte.js';
+  import { stayedOf, undoJob } from '../../lib/applying.svelte.js';
   import { current, lib, pokeJobs } from '../../lib/library.svelte.js';
   import { albums, loadAlbums } from '../../lib/albums.svelte.js';
   import { sound, loadSound, albumSound } from '../../lib/sound.svelte.js';
@@ -153,13 +153,14 @@
     const library = current()?.id ?? 0;
     if (action === 'rename') {
       const moved = result.to !== result.from;
-      const stayed = Object.entries(/** @type {Record<string, [number, string]>} */ (result.rest ?? {})).filter(([, [n]]) => n);
+      const unread = /** @type {string[]} */ (result.unread_lists ?? []);
       found = {
         lead: `${count(result.renamed ?? 0, 'file')} renamed by the library’s pattern${result.pieces?.length ? `, from ${result.pieces.length} disc folders into one` : ''}. No tag was touched.`,
         head: ['', 'Before', 'Now'],
         rows: [
           moved ? { a: 'Folder', b: result.from, c: result.to } : { a: 'Folder', b: result.from, c: 'the same', cls: 'is-same' },
-          ...stayed.map(([at, [n, why]]) => ({ a: 'Stayed', b: `${count(n, 'file')} in ${at}`, c: why === 'names' ? 'the pattern has no folder for an artist' : 'beside other albums, or music that stays', cls: 'is-same' })),
+          ...stayedOf(result.rest).map(({ at, n, why }) => ({ a: 'Stayed', b: `${count(n, 'file')} in ${at}`, c: why === 'names' ? 'the pattern has no folder for an artist' : 'beside other albums, a box set’s, or a name that can’t be read', cls: 'is-same' })),
+          ...unread.map((name) => ({ a: 'List', b: name, c: 'can’t be opened, so it names the files as they were called', cls: 'is-same' })),
         ],
         more: result.lists ? `${count(result.lists, 'cue sheet or playlist', 'cue sheets and playlists')} now ${result.lists === 1 ? 'names' : 'name'} the files as they are called.` : '',
       };

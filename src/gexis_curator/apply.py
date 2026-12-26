@@ -198,9 +198,10 @@ def _cover_only(service: ApplyService, job: dict[str, Any], folder: str) -> dict
     }
 
 
-# Why Rename couldn't name an album, where that is of the album or its folder and not of the
-# moment, as a full disk is: it isn't counted among those to rename until it changes.
-_LASTING = ("names", "there")
+# Why Rename couldn't name an album, where that is of its own music, which the index has: it
+# isn't counted among those to rename until that changes. Nothing would tell that a booklet's
+# name was put right since, that a file in the way is gone, or that a full disk has room.
+_LASTING = ("names",)
 
 
 def _why(detail: Any) -> tuple[str, str]:
@@ -508,15 +509,18 @@ def _theirs(
     landing: Mapping[str, Any],
     found: Mapping[str, Any],
     folder: str,
-) -> list[str]:
-    """The artist's folders an album leaves for another (Libraries.theirs)."""
-    to = next((c["path"]["to"] for c in found["chosen"]["changes"] if c.get("path")), "")
-    if not to:
-        return []
-    template = landing.get("template") or TEMPLATE
-    home = artists_folder(template, str(to).rpartition("/")[0])
-    stays = home if library["mode"] == "inplace" else ""
-    return service.libraries.theirs(int(library["id"]), folder, stays)
+    leaves: bool,
+) -> list[tuple[str, bool]]:
+    """The folders an album leaves, or is copied from, that can be its artist's
+    (Libraries.theirs)."""
+    stays = ""
+    if library["mode"] == "inplace":
+        to = next((c["path"]["to"] for c in found["chosen"]["changes"] if c.get("path")), "")
+        if not to:
+            return []
+        template = landing.get("template") or TEMPLATE
+        stays = artists_folder(template, str(to).rpartition("/")[0])
+    return service.libraries.theirs(int(library["id"]), folder, stays, leaves)
 
 
 def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
@@ -605,12 +609,10 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             "mode": "copy" if copy else "move" if move else "inplace",
             # A copy comes into the library it lands in as it is written (decision 0092).
             "lands": landing["id"] != library["id"],
-            # The files in the artist's folder there, such as a picture, go too (0104).
-            "of_the_artist": copy
-            and landing["id"] != library["id"]
-            and service.libraries.is_the_artists(library["id"], folder),
-            # Those of the artist's folders it leaves, with the last of the artist's albums.
-            "theirs": [] if copy else _theirs(service, library, landing, found, folder),
+            # The files in the artist's folder there, such as a picture, go too (0104): copied
+            # with the first of the artist's albums, moved with the last.
+            "of_the_artist": copy and landing["id"] != library["id"],
+            "theirs": _theirs(service, library, landing, found, folder, not copy),
             "others_left": folder in service.libraries.hinted(library["id"], ARTISTS),
             "template": landing.get("template") or TEMPLATE,
             "place": found["chosen"].get("place"),
@@ -770,6 +772,11 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 rest = left_by_use(chosen, found["candidates"])
             elif into is not None or any(c.get("path") for c in chosen.get("changes") or []):
                 used_up, rest = rest, _still_left(rest, folder, detail) if into is None else None
+            elif rest and set(chosen.get("told") or []) & set(rest.get("left") or []):
+                # Files on no track whose tags the user gave: the album's now, with its names.
+                told = set(chosen["told"])
+                used_up = rest
+                rest = {**rest, "left": [f for f in rest["left"] if f not in told]}
             kept = {
                 **{
                     k: v
@@ -821,7 +828,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         # The music left in its old folder, which an Undo finds there again.
         stayed = {"stayed": detail["stayed"]} if "stayed" in detail else {}
         # What went with the tracks, and what copying took (0104).
-        kinds = ("with", "cover_of", "took", "owners", "rest", "lists", "covered")
+        kinds = ("with", "cover_of", "took", "owners", "rest", "lists", "unread_lists", "covered")
         beside = {k: detail[k] for k in kinds if detail.get(k)}
         # How it was written, so Put back follows it after the library's mode changes; and
         # the folder it was put together into, whose own files Put back leaves (Phase 12).
@@ -1385,6 +1392,7 @@ def _put_back(
         service.jobs.follow(library, str(applied["to"]), folder, job["id"])
     for read in detail.get("read") or []:
         service.libraries.keep(library, read["folder"], read["files"])
+    together = service.libraries.rows(library, [moved_to]) if "also_files" in detail else []
     back_in = detail.get("back") or []
     home = into if into is not None else library
     played = service.libraries.rows(home, [moved_to]) if back_in else []
@@ -1402,11 +1410,16 @@ def _put_back(
         service.libraries.moved(library, at, at, read["files"], cover, was=played)
     if back_in and not detail["files"]:
         service.libraries.left(library, folder, [])  # it only holds its discs
-        if "also_files" in detail:
-            # The folder it was put together into keeps its own files.
-            service.libraries.replace(
-                library, moved_to, detail["also_files"], cover_file(detail["also_names"])
-            )
+    if "also_files" in detail:
+        # The folder it was put together into keeps its own files.
+        service.libraries.parted(
+            library,
+            moved_to,
+            detail["also_files"],
+            cover_file(detail["also_names"]),
+            folder,
+            together,
+        )
     if copy_in is not None and all(r["outcome"] == "undone" for r in results):
         # The copy is gone, and what the library knew of it; the check that follows reads
         # a copy that changed since, which stayed.

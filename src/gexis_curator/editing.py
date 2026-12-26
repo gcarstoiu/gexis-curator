@@ -19,6 +19,7 @@ leave a whole folder or file name empty is left as it is, never filed under Unkn
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import os
 import re
@@ -248,7 +249,9 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         for file in files:
             file.ending = _ending(root, file.old)
             _, file.kind, file.sound = kinds[file.name]
-        beside_it = _beside(root, subject) if asked and not params.get("place") else None
+        placed = asked and not params.get("place")
+        wanted = params.get("wanted") or ()
+        beside_it = _beside(root, subject, template, wanted) if placed else None
         parts = params.get("parts") or []
         why, split = naming.place(files, template, parts, beside_it, asked)
         if why:
@@ -344,7 +347,7 @@ def _sounds(media: MediaFile, silent: bool) -> dict[str, Any]:
     }
 
 
-def _beside(root: Path, subject: str) -> naming.Beside:
+def _beside(root: Path, subject: str, template: str, wanted: Sequence[str]) -> naming.Beside:
     """Rename never puts an album into a folder that holds another's music (decision 0108):
     it gets a folder beside that one, or stays in the one it has there already."""
 
@@ -356,9 +359,21 @@ def _beside(root: Path, subject: str) -> naming.Beside:
     ) -> str:
         mine = [root / f.old for f in files]
         others = {at: says(its[0]) for at, its in given.items()}
-        return beside.on_the_disk(
-            root, top, subject, mine, lambda: [says(f) for f in files], others
-        )
+
+        def ours() -> list[dict[str, str]]:
+            return [says(f) for f in files]
+
+        return beside.on_the_disk(root, top, subject, mine, ours, others, asks, wanted)
+
+    def asks(paths: Sequence[Path]) -> str:
+        """The folder that the names of an album in the folder above ask for."""
+        theirs = []
+        for path in paths:
+            with contextlib.suppress(FileTypeError, UnreadableFileError, OSError):
+                media = MediaFile(str(path))
+                tags = {f: _now(path, media, f) for f in (*NAMING, "albumartists")}
+                theirs.append(naming.File(path.name, tags, ""))
+        return naming.folder_of(theirs, template)
 
     return folder
 
@@ -433,12 +448,20 @@ def _for_rename(
     return {"strays": strays, "parts": parts, "left": left}
 
 
-def _cover_search(service: MatchService, library: dict[str, Any], folder: str) -> dict[str, Any]:
+def _cover_search(
+    service: MatchService,
+    library: dict[str, Any],
+    folder: str,
+    template: str,
+    rest: Mapping[str, Any],
+) -> dict[str, Any]:
     """What Covers looks a cover up by (decision 0079): the MusicBrainz release and release
     group the album's files name, and the user's sources in order, with their keys. In a folder
-    with several albums, those of each that has no picture yet, or of all, with its files."""
+    with several albums that Rename takes apart, those of each that has no picture yet, or of
+    all, with its files."""
     album = service.libraries.album(library["id"], folder) or {}
-    each = naming.albums_of(album.get("files") or [])
+    named = [f for f in album.get("files") or [] if (f.get("tags") or {}).get("mb_albumid")]
+    each = naming.parted(named, template, rest)
     lacking = [files for files in each if len(each) > 1 and not any(f["images"] for f in files)]
     wanted = [
         {
@@ -463,17 +486,30 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
         before = found["detail"].get("pre_edit") or {}
         waiting = before.get("chosen") if before.get("state") in IN_PREVIEW else None
         landing = service.libraries.landing(library)
+        pieces = service.pieces(library["id"], folder)
+        template = landing.get("template") or TEMPLATE
+        own = [folder, *(f"{folder}/{p}" for p in pieces)]
         return {
             **job["params"],
             "skip": sorted(service.left(library["id"], folder)),
             # Its disc folders, by their names inside the album's folder (decision 0076).
-            "pieces": service.pieces(library["id"], folder),
+            "pieces": pieces,
             "root": library["folder"],
-            "template": landing.get("template") or TEMPLATE,
+            "template": template,
             # The edit goes on top of what already waits in the preview for the album.
             "base": waiting["changes"] if waiting else None,
-            **(_cover_search(service, library, folder) if job["params"].get("find_cover") else {}),
+            **(
+                _cover_search(
+                    service, library, folder, template, _for_rename(service, found, before)
+                )
+                if job["params"].get("find_cover")
+                else {}
+            ),
             **(_rest(found, before) if job["params"].get("rename") else {}),
+            # The names beside which it stands that another album is to have.
+            "wanted": naming.wanted(service.libraries, library["id"], folder, own)
+            if job["params"].get("rename")
+            else [],
         }
 
     def _rest(found: dict[str, Any], before: Mapping[str, Any]) -> dict[str, Any]:
@@ -582,6 +618,8 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
             for files in split or []
             if files
         ]
+        given_tags = {name for name, tags in (params.get("tracks") or {}).items() if tags}
+        told = sorted(given_tags | set((waiting or {}).get("told") or []))
         chosen = {
             # The release Use wrote stays the album's, which keeps it in Library (0079).
             "release": (waiting or {}).get("release") or (used or {}).get("release"),
@@ -594,6 +632,8 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
             # In a folder with several albums, each one's own.
             **({"covers": found_covers} if found_covers else {}),
             "by_hand": sorted(set((waiting or {}).get("by_hand") or []) | set(_fields(params))),
+            # Files given tags of their own, by which one on no track of the album gets its name.
+            **({"told": told} if told else {}),
             # Moved or copied into the library its folder is kept for (decision 0092).
             **({"place": params["place"]} if params.get("place") else {}),
             **({"respelt": True} if params.get("respell") else {}),
