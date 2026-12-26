@@ -2,6 +2,7 @@
 """Workers for the tests of Undo: ones that take their time, and matches of a folder holding
 two albums and of an album with a track in another's folder."""
 
+import errno
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -31,6 +32,25 @@ def slow_apply(subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
         return applying.apply_album(subject, params, slots)
     finally:
         writing.move = real
+
+
+def full_apply(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """A disk with no room for the second file, as long as a file called full lies beside the
+    library's folder."""
+    full, real = Path(params["root"]).with_name("full"), writing.write_copy
+    written = []
+
+    def write(source: Path, *more: Any) -> Any:
+        written.append(source)
+        if full.exists() and len(written) > 1:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(source, *more)
+
+    writing.write_copy = write  # type: ignore[assignment]
+    try:
+        return applying.apply_album(subject, params, slots)
+    finally:
+        writing.write_copy = real
 
 
 def _changes(root: Path, folder: str, names: list[str], album: str, release: str) -> list[Any]:

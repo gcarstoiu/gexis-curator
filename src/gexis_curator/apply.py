@@ -481,6 +481,9 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         """What the worker needs; with what was written of the album already when the curator
         stopped half way through it, to be put back first (decision 0104)."""
         records, images = service.undo.records(job["id"], folder)
+        if records and since(service, job, [folder])[folder].later:
+            # None that takes the album lets another in; a cover chosen by hand doesn't.
+            return {"written_on": True}
         begun = {"begun": records, "images": images} if records else {}
         out = {**prepared(job, folder), **begun}
         if out.get("mode") in ("copy", "move"):

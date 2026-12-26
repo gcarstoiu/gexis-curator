@@ -688,6 +688,14 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     """An apply unit: write one album's chosen changes, in place or as a clean copy."""
     if params.get("gone"):
         return {"state": "refused", "reason": "The album no longer waits to be written."}
+    if params.get("written_on"):
+        return _refused(
+            Refused(
+                "Another job wrote to it after this one was stopped half way through it, so it "
+                "stays as it is. In its Changes, undo that one first and then this one.",
+                "busy",
+            )
+        )
     if params.get("begun"):
         try:
             _taken_back(params["begun"], params.get("images") or {}, slots, params)
@@ -969,6 +977,10 @@ def _failed(album: Album, error: Exception) -> dict[str, Any]:
         album.roots,
         across=_across(album.slots),
     )
+    # At once: a job that pauses by it doesn't keep what this unit came to, and put the album
+    # back once more as it was resumed, with what another job had written meanwhile.
+    with contextlib.suppress(Exception):  # told again with the result, where that is kept
+        album.slots.call("undo.marked", results)
     left = {r["outcome"] for r in results} - {"undone"}
     put_back = "What was written was put back." if not left else "Some files couldn’t be put back."
     if AGAIN in left:

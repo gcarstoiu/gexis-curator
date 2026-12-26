@@ -760,3 +760,55 @@ async def test_undo_of_use_after_an_edit_that_changed_nothing(curator: Curator) 
     await curator.write(1, "Mixed", album={"albumartist": "Band"})
     assert await curator.undo(use) == {"Mixed": UNDONE}
     assert curator.states(1) == {"Mixed": "sure"} and snapshot(curator.music) == before
+
+
+async def test_what_was_written_while_a_job_was_paused_by_a_full_disk_stays(
+    curator: Curator,
+) -> None:
+    """Paused in the middle of an album, all of it was put back: resumed, it was once more, and
+    took what another job had written meanwhile with it."""
+    album(curator.music / "tide", "Tide")
+    await curator.up(apply="full_apply")
+    await curator.add()
+    before = snapshot(curator.music)
+    (curator.base / "full").touch()
+    job = await cover(curator, "tide", picture(700, "red"))
+    assert curator.jobs.state(job) == "paused" and snapshot(curator.music) == before
+    assert await curator.changes(1, "tide") == []
+    (curator.base / "full").unlink()
+    edit = await curator.write(1, "tide", album={"genre": "Folk"})
+    await curator.ask(f"/api/jobs/{job}/resume", {})
+    await curator.idle()
+    assert curator.came(job)["tide"]["state"] == "applied"
+    for path in (curator.music / "tide").glob("*.flac"):
+        media = MediaFile(str(path))
+        assert media.genre == "Folk" and media.images
+    assert [c["job"] for c in await curator.changes(1, "tide")] == [job, edit]
+    assert await curator.undo(edit) == {"tide": UNDONE}
+    assert await curator.undo(job) == {"tide": UNDONE}
+    assert snapshot(curator.music) == before
+
+
+async def test_an_album_cut_off_and_written_to_since_stays_as_it_is(curator: Curator) -> None:
+    """A job that was stopped in the middle of it isn't put back from under another's."""
+    album(curator.music / "tide", "Tide")
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    job = await cover(curator, "tide", picture(700, "red"))
+    edit = await curator.write(1, "tide", album={"genre": "Folk"})
+    after = snapshot(curator.music)
+    # As if the service had gone before it was told of the end of the first.
+    conn = curator.jobs.conn
+    conn.execute("UPDATE units SET state = 'pending', result = NULL WHERE job_id = ?", (job,))
+    conn.execute("UPDATE jobs SET state = 'paused' WHERE id = ?", (job,))
+    await curator.ask(f"/api/jobs/{job}/resume", {})
+    await curator.idle()
+    came = curator.came(job)["tide"]
+    assert came["state"] == "not applied"
+    assert came["reason"].startswith("Another job wrote to it after this one was stopped")
+    assert snapshot(curator.music) == after
+    assert [c["job"] for c in await curator.changes(1, "tide")] == [edit, job]
+    assert await curator.undo(edit) == {"tide": UNDONE}
+    assert await curator.undo(job) == {"tide": UNDONE}
+    assert snapshot(curator.music) == before
