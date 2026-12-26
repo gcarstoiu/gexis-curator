@@ -81,8 +81,8 @@
     const whom = action === 'artists' ? `${count(artistNames.length, 'artist')}: ${listed(artistNames)}` : `${count(albums.length, 'album')}: ${listed(albums.map((a) => a.title))}`;
     const minutes = Math.max(1, Math.round((tracks * 1.5) / 90));
     const long = duration(tracks, sound.settings, sound.models === 'ready');
-    // Before its first check, by what a disk that turns gives one reader after another.
-    const seconds = much ? (much.seconds ?? much.bytes / 80e6) : 0;
+    // Before its first check, by what it read of a modelled array of disks that turn, and a little more.
+    const seconds = much ? (much.seconds ?? much.bytes / 60e6) : 0;
     const playing = seconds < 90 ? 'About a minute' : seconds < 5400 ? `About ${count(Math.round(seconds / 60), 'minute')}` : `About ${count(Math.round(seconds / 3600), 'hour')}`;
     const back = 'Undo puts them all back, or one alone from its Changes.';
     /** @type {Record<string, [string, string, string, string]>} */
