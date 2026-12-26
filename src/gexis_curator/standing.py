@@ -101,14 +101,16 @@ def undone(
     found: Mapping[str, Any],
     job: int,
     alone: Callable[[], bool],
+    named: bool = False,
     rest: Any = None,
     moved: Mapping[int, str] | None = None,
 ) -> dict[str, Any] | None:
     """An album without what a job wrote: its state, changes and detail; None where it is to
     have no proposal. One not written, or by another job alone, stays as it is.
-    alone: whether nothing that was written before that job still stands, asked where an earlier
-    version didn't keep what was; rest: what Use had left for Rename and that job used up;
-    moved: the folder each later write is known by now."""
+    alone: whether nothing that was written before that job still stands; and named, whether its
+    files name a release: both for where an earlier version didn't keep what was.
+    rest: what Use had left for Rename and that job used up; moved: the folder each later write
+    is known by now."""
     detail = dict(found["detail"])
     waits = found["state"] in WAITS and detail.get("pre_edit")
     top = _first(detail["pre_edit"]) if waits else found
@@ -124,7 +126,7 @@ def undone(
     if at is None:
         return same
     if at == len(levels) - 1:
-        levels.append(_guessed(found, levels[at] or {}))
+        levels.append(None if named else _guessed(found, levels[at] or {}))
     left = _without(levels, at, rest)
     for level in left:
         if level is not None and (level.get("applied_by") or 0) in (moved or {}):

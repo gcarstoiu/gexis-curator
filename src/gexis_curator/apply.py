@@ -1077,7 +1077,9 @@ def _without_it(
         )
 
     left = applied.get("for_rename") if rest else None
-    return standing.undone(found, of, alone, left, moved)
+    pieces = service.libraries.discs(library).get(folder) or [folder]
+    named = service.libraries.matched(library, pieces)
+    return standing.undone(found, of, alone, named, left, moved)
 
 
 def _nothing_written(service: ApplyService, library: int, folder: str, job: int) -> None:

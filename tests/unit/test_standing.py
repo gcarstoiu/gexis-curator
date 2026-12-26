@@ -128,6 +128,9 @@ def test_written_by_an_earlier_version(
     now = without({**album, "detail": {**detail, **by}}, 1)
     assert (now and (now["state"], now["chosen"])) == expected
     assert now is None or not set(now["detail"]) - {"hand"}
+    if not detail:
+        # In Library by its files, whatever was once found for it.
+        assert standing.undone({**album, "detail": {}}, 1, lambda: True, named=True) is None
 
 
 def test_an_earlier_version_s_write_under_another_that_stands() -> None:
@@ -169,7 +172,7 @@ def test_what_use_left_for_rename_is_there_again() -> None:
     for order in ((3, 2), (2, 3)):
         now: dict[str, Any] = album
         for job in order:
-            undone = standing.undone(now, job, lambda: False, rest if job == 2 else None)
+            undone = standing.undone(now, job, lambda: False, rest=rest if job == 2 else None)
             assert undone is not None
             now = {**album, **undone}
             assert now["detail"].get("for_rename") == (
