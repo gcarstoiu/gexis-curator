@@ -334,6 +334,39 @@ async def test_a_restart_carries_on_clearing_a_removed_library(
     assert rows_of(again, 1) == {}
 
 
+async def test_stops_in_the_middle_of_clearing_harm_nothing(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """The database was closed under the thread that clears a removed library's records: the
+    whole service crashed as it stopped, once in some stops."""
+    client = await started(aiohttp_client, tmp_path)
+    conn, many = client.app[JOBS_KEY].conn, 30_000
+    row = conn.execute("SELECT size, mtime_ns, tags, images, front, read_at FROM files").fetchone()
+    conn.executemany(
+        "INSERT INTO files (library_id, folder, name, size, mtime_ns, tags, images, front, read_at)"
+        " VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [(f"F{n // 10}", f"{n}.mp3", *row) for n in range(many)],
+    )
+    assert (await client.post("/api/libraries/1/remove", json={})).status == 200
+    config, left, in_the_middle = client.app[CONFIG_KEY], many + 2, 0
+    for turn in range(40):
+        await asyncio.sleep(0.01 * (turn % 7))
+        removals = client.app[removing.REMOVALS_KEY]
+        await client.close()
+        assert not removals.clearing.locked()
+        client = await aiohttp_client(
+            create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached)
+        )
+        before, left = left, rows_of(client, 1).get("files", 0)
+        assert left <= before
+        in_the_middle += 0 < left < before
+    assert in_the_middle >= 3
+    # Taken up at each start, it comes to its end.
+    await client.post("/api/login", json={"password": PASSWORD})
+    await cleared(client)
+    assert rows_of(client, 1) == {} and await libraries(client) == [(2, "Vinyl")]
+
+
 async def test_keys_and_settings_stay_when_the_last_library_goes(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:

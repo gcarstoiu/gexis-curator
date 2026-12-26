@@ -48,7 +48,9 @@ def troubled(detail: Any) -> str | None:
         if failed and detail.get("code") == "room":
             return NO_ROOM
         said = [detail.get("reason")] if failed else []
-        said += [r.get("note") for r in detail.get("results") or [] if r["outcome"] != "undone"]
+        # What an Undo couldn't put back.
+        put_back = [r for r in detail.get("results") or [] if isinstance(r, dict)]
+        said += [r.get("note") for r in put_back if r.get("outcome") != "undone"]
     for text in (str(t) for t in said if t):
         if UNKEPT in text:
             return text.split(UNKEPT, 1)[1].split(". ", 1)[0].rstrip(".")

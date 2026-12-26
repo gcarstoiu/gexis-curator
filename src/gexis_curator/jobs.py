@@ -440,6 +440,16 @@ class Jobs:
         ).fetchall()
         return [self._shown(row) for row in rows]
 
+    def check_behind(self, queue: str) -> dict[str, Any] | None:
+        """The next check of a library, or its report, that waits on this queue."""
+        row = self.conn.execute(
+            "SELECT id, library, kind, state, params, created, started, finished FROM jobs"
+            " WHERE state = 'queued' AND +library = ? AND (+kind = 'report' OR +kind = 'scan'"
+            " AND json_extract(params, '$.listing')) ORDER BY id LIMIT 1",
+            (queue,),
+        ).fetchone()
+        return self._shown(row) if row else None
+
     def alive(self) -> set[int]:
         """The jobs that run, wait to, or are paused."""
         return {
@@ -1026,6 +1036,8 @@ class Scheduler:
         # that wait for one, with why. Asks the disk: in a thread.
         self.missing: Callable[[dict[str, Any]], str | None] = lambda _job: None
         self.away: dict[int, str] = {}
+        # The checks run ahead of a job that waits so, by their queue.
+        self.checking: dict[str, int] = {}
         # When each job last saw that it is there: once a second is enough before a unit.
         self.seen_there: dict[int, float] = {}
         # The jobs whose task runs; and those that can't go on, with why, until that is kept.
@@ -1265,33 +1277,41 @@ class Scheduler:
                 await asyncio.wait_for(self.wake.wait(), timeout=5)
 
     async def _run_job(self, job: dict[str, Any]) -> None:
-        library, number = job["library"], job["id"]
-        idle = None
+        library, idle = job["library"], None
+        try:
+            await self._worked(library, job)
+            # An idle library's worker stops; its next job, if any, starts at once.
+            if not any(j["library"] == library for j in self.jobs.runnable()):
+                idle = self.workers.pop(library, None)
+        except Exception:
+            log.exception("Job %d: its end couldn't be kept", job["id"], extra={"job": job["id"]})
+        finally:
+            del self.running[library]
+            self.poke()
+        if idle is not None:
+            await asyncio.to_thread(idle.stop)
+
+    async def _worked(self, library: str, job: dict[str, Any]) -> None:
+        """A job from where it is to where it stops, and what it held let go of if it was
+        cancelled: before the library's next job, which may want the same albums. Not as the
+        service stops: what a cancelled job was on is put right at the next start."""
+        number = job["id"]
+        self.under_way.add(number)
         try:
             try:
                 if self.jobs.state(number) in RUNNABLE:  # not cancelled or paused just then
                     await self._units(library, number, job)
             except Exception as error:
                 self._halt(number, job, error)
-            # Before the library's next job, which may want the same albums. Not as the service
-            # stops: what a cancelled job was on is put right at the next start.
             self.current.pop(number, None)
             if self.jobs.state(number) == "cancelled":
                 await self.has_stopped(number)
-            # An idle library's worker stops; its next job, if any, starts at once.
-            if not any(j["library"] == library for j in self.jobs.runnable()):
-                idle = self.workers.pop(library, None)
-        except Exception:
-            log.exception("Job %d: its end couldn't be kept", number, extra={"job": number})
         finally:
-            del self.running[library]
             self.under_way.discard(number)
+            self.current.pop(number, None)
             each: dict[int, Any]
             for each in (self.found, self.tries, self.again, self.away, self.seen_there):
                 each.pop(number, None)
-            self.poke()
-        if idle is not None:
-            await asyncio.to_thread(idle.stop)
 
     async def _units(self, library: str, number: int, job: dict[str, Any]) -> None:
         if self._pace(job) is not None:
@@ -1348,6 +1368,9 @@ class Scheduler:
         if (first := self.settling(job)) is not None:
             await asyncio.wait({first})
             return True
+        if self.checking.get(str(job["library"]), number) != number:
+            await asyncio.sleep(0.5)  # another lane has a check run first
+            return True
         if number not in self.away and time.monotonic() - self.seen_there.get(number, -9) < 1:
             return False
         why = await self._missing(job)
@@ -1361,8 +1384,17 @@ class Scheduler:
             log.warning("Job %d waits: %s", number, why, extra=extra)
         self.away[number] = why
         self.jobs.changed(None)
-        until = time.monotonic() + LOOK_AGAIN
-        while time.monotonic() < until and self.going(number) and not self.gone(job["library"]):
+        until, queue = time.monotonic() + LOOK_AGAIN, str(job["library"])
+        while time.monotonic() < until and self.going(number) and not self.gone(queue):
+            if (check := self.jobs.check_behind(queue)) is not None:
+                # It says that the folder isn't there, or lets the library go where it really
+                # is empty: behind this job, it waited for a folder that never comes.
+                self.checking[queue] = check["id"]
+                try:
+                    await self._worked(queue, check)
+                finally:
+                    del self.checking[queue]
+                break
             await asyncio.sleep(0.5)
         return True
 

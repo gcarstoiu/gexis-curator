@@ -28,13 +28,14 @@ from .jobs import LOOK_AGAIN, Jobs, Scheduler
 from .library import Libraries
 from .one_go import BUSY, HELD_BY
 from .proposals import found_again
+from .trouble import troubled
 from .writing import is_temp
 
 log = logging.getLogger(__name__)
 
 # How many are let go of at a time, between which the screens are answered.
 STEP = 200
-# How often putting an album back is tried where its worker is stopped under it.
+# How often putting an album back is tried where not all of it goes back.
 TRIES = 3
 CANCELLED = "the job that was to write it was cancelled"
 CUT_SHORT = "the curator stopped before it was written"
@@ -387,22 +388,33 @@ class LettingGo:
 
     async def _back(self, scheduler: Scheduler, job: int, library: int, folder: str) -> None:
         libraries, undo = self.service.libraries, self.service.undo
-        there = await self._there(scheduler, library)
-        if not there or (home := libraries.found(library)) is None:
-            return
-        folders = [folder, *(libraries.discs(library).get(folder) or [])]
-        detail: Any = {}
-        for _ in range(TRIES):
+        tries = 0
+        while True:
+            if not await self._there(scheduler, library):
+                return
+            if (home := libraries.found(library)) is None:
+                return
+            folders = [folder, *(libraries.discs(library).get(folder) or [])]
             records, images = undo.records(job, folder)
             params = {"records": records, "images": images, "root": home["folder"]}
-            outcome, detail, _asked = await scheduler.ask(
-                f"{library}:back", "undo", folder, {**params, "read": folders}
-            )
-            if outcome == "done":
-                break
+            scheduler.current[job] = [folder]  # it is written to, as by the job itself
+            try:
+                outcome, detail, _asked = await scheduler.ask(
+                    f"{library}:back", "undo", folder, {**params, "read": folders}
+                )
+            finally:
+                scheduler.current.pop(job, None)
             if scheduler.gone(str(library)):
                 return
-        else:
+            if outcome == "done" and all(r["outcome"] == "undone" for r in detail["results"]):
+                break
+            # Its worker was stopped, or the disk kept it from some of it: tried again, for as
+            # long as there is no room, and a few times where its files changed or are gone.
+            tries += troubled(detail) is None
+            if tries >= TRIES:
+                break
+            await asyncio.sleep(1 if tries else LOOK_AGAIN)
+        if outcome != "done":
             raise RuntimeError(str(detail))
         undo.marked(detail["results"])
         paths = [p for r in records for p in (r["path_before"], r["path_after"]) if p]
