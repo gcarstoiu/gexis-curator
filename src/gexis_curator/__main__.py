@@ -62,12 +62,14 @@ def main() -> int:
         # Docker waits 10 seconds for all of it: requests under way get 3, not a minute.
         shutdown_timeout=3,
     )
-    # A thread still reading, as from a share that doesn't answer, isn't waited for for ever.
-    last = threading.Timer(2, os._exit, (0,))
-    last.daemon = True
-    last.start()
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    ended = main()
+    # A thread still reading, as from a share that doesn't answer, isn't waited for for ever.
+    # Only here: a test that calls main would be ended with it, and look like one that passed.
+    last = threading.Timer(2, os._exit, (ended,))
+    last.daemon = True
+    last.start()
+    sys.exit(ended)
