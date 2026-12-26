@@ -570,6 +570,12 @@ NAME_MAX = 255
 NAME_MADE = 240
 
 
+def alike(name: str) -> str:
+    """A name as a disk compares it that ignores capitals, or which of the two ways an accent is
+    stored: two names that are one there are the same."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
 def in_bytes(name: str) -> int:
     return len(name.encode("utf-8", "surrogatepass"))
 

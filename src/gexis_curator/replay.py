@@ -184,7 +184,8 @@ def taken_out(
 
 def _is_of(capitals: Record, made: Record) -> bool:
     """Whether a folder one job gave other capitals is the one another made."""
-    return bool(str(capitals["path_before"]).casefold() == str(made["path_after"]).casefold())
+    before, after = str(capitals["path_before"]), str(made["path_after"])
+    return writing.alike(before) == writing.alike(after)
 
 
 def _capitals(mine: list[Record], later: list[Record], call: Call) -> None:
@@ -197,7 +198,7 @@ def _capitals(mine: list[Record], later: list[Record], call: Call) -> None:
         before, after = Path(record["path_before"]), Path(record["path_after"])
         for other in since:
             was = Path(other["path_before"])
-            if was.name == after.name and str(was).casefold() == str(after).casefold():
+            if was.name == after.name and writing.alike(str(was)) == writing.alike(str(after)):
                 now = {"path_before": str(was.with_name(before.name))}
                 call(
                     "undo.moved_on", [{"id": other["id"], **now, "path_after": other["path_after"]}]

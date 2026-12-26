@@ -21,6 +21,7 @@ import stat
 import struct
 import threading
 import time
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import (
     Callable,
@@ -1446,7 +1447,7 @@ def _is_taken(path: Path) -> bool:
         names = os.listdir(path.parent)
     except OSError:
         return False
-    return path.name.casefold() in {n.casefold() for n in names}
+    return writing.alike(path.name) in map(writing.alike, names)
 
 
 def _has_cover(folder: Path) -> bool:
@@ -1629,19 +1630,20 @@ def _written(
 
 
 def _capitals(album: Album, folder: Path) -> None:
-    """On a disk that doesn't tell capitals apart, files renamed into a folder of the same name
-    in other capitals stay where they are: the folder gets those asked for, and so do the ones
-    it is in, up to the library's own."""
+    """On a disk that doesn't tell capitals apart, or the two ways an accent is stored, files
+    renamed into a folder of the same name written otherwise stay where they are: the folder gets
+    the one asked for, and so do the ones it is in, up to the library's own."""
     for each in (*reversed(folder.parents), folder):
         if album.root is None or album.root not in each.parents:
             continue
-        other = each.with_name(each.name.swapcase())
-        if not os.path.lexists(other) and other != each:
+        forms = (unicodedata.normalize(form, each.name) for form in ("NFC", "NFD"))
+        others = {each.name.swapcase(), *forms} - {each.name}
+        if others and not any(os.path.lexists(each.with_name(other)) for other in others):
             return  # it tells them apart
         names = os.listdir(each.parent)
         if each.name in names:
             continue
-        was = next((n for n in names if n.casefold() == each.name.casefold()), None)
+        was = next((n for n in names if writing.alike(n) == writing.alike(each.name)), None)
         if was is not None:
             # Not a file's record: the artist's other albums are in the same folder (trail.py).
             record = album.keep("folder", each.with_name(was), each, {"made": False})
@@ -2442,7 +2444,7 @@ def _as_spelt(folder: Path) -> Path:
             names = os.listdir(out)
         except OSError:
             names = [name]
-        alike = (n for n in names if n.casefold() == name.casefold())
+        alike = (n for n in names if writing.alike(n) == writing.alike(name))
         out /= name if name in names else next(alike, name)
     return out
 

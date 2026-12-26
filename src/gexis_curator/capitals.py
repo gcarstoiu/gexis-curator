@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .db import whole
 from .undo import FIRST, LAST
+from .writing import alike
 
 # Every table that knows an album by its folder.
 _TABLES = (
@@ -39,13 +40,14 @@ def _is_one(one: Path, other: Path) -> bool:
 
 
 def changed(known: Iterable[str], found: Iterable[str], root: Path) -> dict[str, str]:
-    """The folders of the index that are listed with other capitals now, and the folders they
-    are in: each with its new name. Asks the disk only where a name went and one came."""
+    """The folders of the index that are listed with other capitals now, or their accents stored
+    the other way, and the folders they are in: each with its new name. Asks the disk only where
+    a name went and one came."""
     there, had = set(found), set(known)
-    came = {folder.casefold(): folder for folder in there - had}
+    came = {alike(folder): folder for folder in there - had}
     out: dict[str, str] = {}
     for old in had - there if came else ():
-        new = came.get(old.casefold())
+        new = came.get(alike(old))
         if new is None or not _is_one(root / old, root / new):
             continue
         olds, news = old.split("/"), new.split("/")
