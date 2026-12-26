@@ -149,7 +149,7 @@
     if (j.kind === 'undo') {
       return {
         lead: 'Albums put back as they were before they were written.',
-        tiles: [{ num: o.undone ?? 0, label: 'put back' }, ...(o['partly undone'] ? [{ num: o['partly undone'], label: 'put back in part', hint: 'a file changed since was left as it is', warn: true }] : []), ...failed],
+        tiles: [{ num: o.undone ?? 0, label: 'put back' }, ...(o['partly undone'] ? [{ num: o['partly undone'], label: 'put back in part', hint: 'a file changed since was left as it is', warn: true }] : []), ...(o['not undone'] ? [{ num: o['not undone'], label: 'not put back', hint: 'they stay as they were written', warn: true }] : []), ...failed],
       };
     }
     if (j.kind === 'artist-files') return { lead: change(j)?.title ?? '', tiles: [{ num: (o.written ?? 0) + (o.removed ?? 0), label: j.params?.action === 'remove' ? 'artists put back' : 'artists written' }, ...(o.refused ? [{ num: o.refused, label: 'refused', warn: true }] : []), ...failed] };
@@ -157,6 +157,9 @@
     if (j.kind === 'models') return { lead: j.units.failed ? 'Some files couldn’t be downloaded.' : 'The mood and style models are downloaded.', tiles: failed };
     return { lead: outcome(j), tiles: failed };
   }
+
+  /** Whether an album it couldn't write couldn't be put back whole either. @param {Job | undefined} j */
+  const halfWritten = (j) => !!j && (units[j.id] ?? []).some((u) => u.result?.part);
 
   /**
    * A group's own report, for a match and the apply of its sure matches (with a watched
@@ -179,7 +182,7 @@
       { num: c.review, label: 'to pick a release', hint: 'no candidate sure enough' },
       ...(!g.watched && c.current ? [{ num: c.current, label: 'already up to date' }] : []),
       ...(c.retry ? [{ num: c.retry, label: 'to try again', hint: 'no answer; tried again in the next match', warn: true }] : []),
-      ...(c.notApplied ? [{ num: c.notApplied, label: 'not written', hint: 'nothing written to them', warn: true }] : []),
+      ...(c.notApplied ? [{ num: c.notApplied, label: 'not written', hint: halfWritten(c.apply) ? 'listed below, with why' : 'nothing written to them', warn: true }] : []),
     ];
     const done = (/** @type {Job | undefined} */ j) => (j ? (units[j.id] ?? []) : []);
     return {
@@ -362,7 +365,7 @@
       <p class="jb-lead">What was checked, written to the files: tags, covers and names. The undo record keeps what each file had.</p>
       {@render tiles([
         { num: count(j.id, 'applied'), label: `${count(j.id, 'applied') === 1 ? 'album' : 'albums'} written`, hint: 'tags, covers and names' },
-        { num: not, label: 'not written', hint: j.params?.tags_only ? 'nothing written to them; they stay in Identify' : 'nothing written to them; they wait on Library', warn: not > 0 },
+        { num: not, label: 'not written', hint: halfWritten(j) ? 'listed below, with why' : j.params?.tags_only ? 'nothing written to them; they stay in Identify' : 'nothing written to them; they wait on Library', warn: not > 0 },
         { num: (units[j.id] ?? []).filter((u) => u.result?.cover).length, label: 'covers saved' },
       ])}
     {/if}
@@ -591,8 +594,8 @@
 {#if back}
   <ConfirmSheet
     title={`Put back ${backHow}?`}
-    lines={[`${back.folder ? 'Its files get' : 'Their files get'} back the tags, covers and names they had before ${backAt(back.job)}.`]}
-    note="A file changed since then is left as it is, and the report says which."
+    lines={[back.job.params?.copies ? `${back.folder ? 'The copy is' : 'The copies are'} deleted from the library. ${back.folder ? 'The original stays where it is' : 'The originals stay where they are'}.` : `${back.folder ? 'Its files get' : 'Their files get'} back the tags, covers and names they had before ${backAt(back.job)}.`]}
+    note={back.job.params?.copies ? 'A copy whose original isn’t there any more stays.' : 'A file changed since then is left as it is, and the report says which.'}
     confirm={`Put back ${backHow}`}
     go={async () => {
       if (back) await undoApply(back.job, back.folder, back.label);

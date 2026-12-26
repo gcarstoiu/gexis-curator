@@ -63,7 +63,8 @@ async function whatWasLeft(job) {
     const lines = units.flatMap((u) => {
       const notes = u.state === 'failed' ? [u.error] : /** @type {string[]} */ (u.result?.left ?? []);
       const text = notes.filter(Boolean).join(' ');
-      return text ? [{ head: `${albumName(u.subject)}, put back in part:`, text }] : [];
+      const whole = u.result?.state === 'not undone';
+      return text ? [{ head: `${albumName(u.subject)}${whole ? ' wasn’t put back' : ', put back in part'}:`, text }] : [];
     });
     if (lines.length) fail(lines);
     return;

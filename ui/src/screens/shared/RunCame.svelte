@@ -7,7 +7,7 @@
 
   /** @typedef {import('../../lib/runs.svelte.js').Run} Run */
   /** @typedef {{ kind: 'failed' | 'kept' | 'without', why: string, n: number, subjects: string[], names: string[] }} Why */
-  /** @typedef {{ written: number, without: number, kept: number, failed: number, left: number, whys: Why[] }} Came */
+  /** @typedef {{ written: number, without: number, kept: number, failed: number, left: number, part?: number, whys: Why[] }} Came */
   /** @type {{ run: Run, busy?: boolean, again?: ((w: Why) => void) | null, show?: ((w: Why) => void) | null, came?: (found: Came) => void }} */
   let { run, busy = false, again = null, show = null, came = () => {} } = $props();
 
@@ -32,14 +32,14 @@
     });
   });
   const tiles = $derived.by(() => {
-    const f = found ?? { ...run, kept: 0, left: run.total - run.done };
+    const f = found ?? { ...run, kept: 0, part: 0, left: run.total - run.done };
     const into = /** @type {Record<string, string>} */ ({ covers: 'embedded, and cover.jpg in the folder', artists: 'into the artist’s folder', lyrics: 'in the files, and beside them', rename: 'folders and files' });
     const none = /** @type {Record<string, string>} */ ({ covers: 'without one', lyrics: 'without new lyrics', rename: 'named so already', clean: 'without those tags', sound: 'with nothing to add', artists: 'nothing found' });
     return [
       { n: f.written, label: run.action === 'rename' ? 'renamed' : 'written', hint: into[run.action] ?? '' },
       ...(f.without ? [{ n: f.without, label: none[run.action] ?? 'with nothing to write', hint: '' }] : []),
       ...(f.kept ? [{ n: f.kept, label: 'kept in the curator', hint: 'they have no folder of their own' }] : []),
-      ...(f.failed ? [{ n: f.failed, label: 'not written', hint: 'nothing of them was changed', warn: true }] : []),
+      ...(f.failed ? [{ n: f.failed, label: 'not written', hint: f.part ? `${f.part === f.failed ? '' : 'nothing of the others was changed; '}${n(f.part)} couldn’t be put back whole` : 'nothing of them was changed', warn: true }] : []),
       ...(run.state === 'going' ? [{ n: f.left, label: 'to come', hint: '' }] : []),
     ];
   });

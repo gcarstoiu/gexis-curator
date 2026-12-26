@@ -89,6 +89,7 @@ export function change(j) {
   }
   if (j.kind === 'undo') {
     const back = (o.undone ?? 0) + (o['partly undone'] ?? 0);
+    if (!back && o['not undone']) return { title: `${albums(o['not undone'])} not put back`, meta: o['not undone'] === 1 ? 'It stays as it was written' : 'They stay as they were written', write: true };
     return { title: `Put back ${albums(back)}`, meta: 'As they were before they were written', write: true };
   }
   if (j.kind === 'artist-files') {

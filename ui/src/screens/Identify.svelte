@@ -621,7 +621,7 @@
     if (x.st === 'stuck') {
       const there = r.stuck?.there;
       const both = there ? ` There: ${count(there.files, 'file')}${there.formats.length ? `, ${there.formats.join(' and ')}` : ''}. This one: ${count(r.files, 'file')}, ${r.formats.join(' and ')}.` : '';
-      note = `${whyNot(r)}.${both} Nothing of it was changed.${r.stuck?.code === 'changed' ? ' Identified again, it is looked at as it is now.' : ''}`;
+      note = `${whyNot(r)}.${both}${r.stuck?.part ? '' : ' Nothing of it was changed.'}${r.stuck?.code === 'changed' ? ' Identified again, it is looked at as it is now.' : ''}`;
       const again = { label: 'Try again', cls: 'cq-btn--primary', go: () => (retrying = [x]) };
       if (r.stuck?.at) acts.push({ label: 'See the one in Library', cls: 'cq-btn--primary', go: () => ((albums.open = r.stuck?.at ?? null), go('library')) }, { label: 'Leave this one here', cls: 'cq-btn--quiet', go: () => stay(r, true) }, { label: `${!source ? 'Write' : copies_ ? 'Copy' : 'Move'} it beside that one`, cls: 'cq-btn--quiet', go: () => tryAgain([r]) }, { ...again, cls: 'cq-btn--ghost' });
       else acts.push(...(r.stuck?.code === 'changed' || r.stuck?.code === 'gone' ? [{ label: 'Identify again', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) }, { ...again, cls: 'cq-btn--quiet' }] : [again]), { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
@@ -932,7 +932,7 @@
         </div>
       {:else if filter === 'stuck'}
         <div class="id-all is-stuck">
-          <p><strong>{shown.length === 1 ? 'One album wasn’t' : `${shown.length.toLocaleString('en-GB')} albums weren’t`} {source ? (copies_ ? 'copied' : 'moved') : 'written'}.</strong> Nothing of {shown.length === 1 ? 'it' : 'them'} was changed. {shown.length === 1 ? 'It says' : 'Each says'} why.</p>
+          <p><strong>{shown.length === 1 ? 'One album wasn’t' : `${shown.length.toLocaleString('en-GB')} albums weren’t`} {source ? (copies_ ? 'copied' : 'moved') : 'written'}.</strong>{shown.some((x) => x.r.stuck?.part) ? '' : ` Nothing of ${shown.length === 1 ? 'it' : 'them'} was changed.`} {shown.length === 1 ? 'It says' : 'Each says'} why.</p>
           <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (retrying = shown)}>Try {shown.length === 1 ? 'it' : `all ${shown.length.toLocaleString('en-GB')}`} again…</button>
         </div>
       {/if}
