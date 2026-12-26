@@ -42,6 +42,9 @@ QUICK = 0.05
 STEP = 2000
 # How long until clearing the records is tried again where it failed (seconds).
 RETRY = 60.0
+# How long an album that is being put back is waited for, on a disk that may not answer
+# (seconds).
+PUT_BACK = 600.0
 # How long the service, as it stops, waits for the thread that clears them (seconds).
 PATIENT = 3.0
 # The tables whose rows can be many: emptied in steps, before the library's row takes the rest.
@@ -196,11 +199,20 @@ class Removals:
         """Its workers stopped, and nothing of it in progress: what a worker hands back
         meanwhile is kept for no one (Scheduler.gone)."""
         scheduler = self.scheduler
+        # An album that a cancelled job was cut off at is put back whole first (letting_go.py).
+        until = time.monotonic() + PUT_BACK
+        while time.monotonic() < until and self._putting_back(all_of):
+            await asyncio.sleep(0.1)
         # The scheduler itself lets go of a worker that stopped (Scheduler._units).
         workers = [w for key, w in scheduler.workers.items() if all_of.has(key.split("#")[0])]
         await asyncio.gather(*(asyncio.to_thread(w.stop) for w in workers))
         while any(all_of.has(queue) for queue in scheduler.running):
             await asyncio.sleep(0.05)
+
+    def _putting_back(self, all_of: Going) -> bool:
+        scheduler = self.scheduler
+        ended = [n for n, on in scheduler.current.items() if on and n not in scheduler.under_way]
+        return any(all_of.has((scheduler.jobs.get(n) or {}).get("library")) for n in ended)
 
     def _held[A, B](self, what: Callable[[A], B], of: A) -> B:
         with self.clearing:
