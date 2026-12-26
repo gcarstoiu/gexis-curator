@@ -42,7 +42,8 @@ LONG = 60.0
 def look_at(root: Path, f: Mapping[str, Any], again: bool, until: float) -> dict[str, Any]:
     """What is wrong with one file: as was found before, where it hasn't changed since, or
     looked at again. kind: "well" where it plays now, "gone", else plays.py's or faults.py's.
-    read: the file as the index is to have it, where it was looked at."""
+    read: the file as the index is to have it, where it was looked at. before: as was found
+    before, though it was to be looked at again: there was no time left for it."""
     path = root / f["folder"] / f["name"]
     known = f.get("wrong")
     try:
@@ -52,9 +53,13 @@ def look_at(root: Path, f: Mapping[str, Any], again: bool, until: float) -> dict
     except OSError:
         stat = None
     same = stat is not None and (stat.st_size, stat.st_mtime_ns) == (f["size"], f["mtime_ns"])
-    if same and not again and known and known["kind"] != "disk":
+    if same and not again and known and known["kind"] != "disk" and f.get("looked", True):
         return {**known, "size": f["size"]}
     size = stat.st_size if stat is not None else f["size"]
+    # Its end is all there is to look at again: what was found there was the curator's mistake.
+    ending = same and not again and not f.get("looked", True)
+    if known and not ending and time.monotonic() >= until:
+        return {**known, "size": size, "before": True}
     try:
         opened: dict[str, Mended | None] = {}
         read = read_file(path, opened)
@@ -62,11 +67,11 @@ def look_at(root: Path, f: Mapping[str, Any], again: bool, until: float) -> dict
             wrong: Mapping[str, Any] | None = faults.why(path, until)
         else:
             how = opened.get(path.name)
-            if time.monotonic() < until:
+            if ending:
+                wrong = plays.ends(path, read["length"]) or plays.begin({path: how})[path]
+            else:
                 wrong = plays.whole(path, read["length"], how)
                 read["played"] = plays.today()
-            else:
-                wrong = plays.ends(path, read["length"]) or plays.begin({path: how})[path]
     except OSError as error:
         why = f"The disk gave an error while it was read ({error.strerror})."
         return {"kind": "disk", "size": size, "why": why}
@@ -78,13 +83,16 @@ def look_at(root: Path, f: Mapping[str, Any], again: bool, until: float) -> dict
 
 def look(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> list[dict[str, Any]]:
     """The question the list asks as it opens: what is wrong with every file that doesn't
-    play; again: each looked at once more, whether it changed or not."""
+    play; again: each looked at once more, whether it changed or not, and those played the
+    longest ago first, as there may not be time for all."""
     root, until = Path(params["root"]), time.monotonic() + LONG
-    return [
-        {"folder": f["folder"], "name": f["name"], "unread": f["unread"]}
-        | look_at(root, f, bool(params.get("again")), until)
-        for f in params["files"]
-    ]
+    again, files = bool(params.get("again")), params["files"]
+    out: list[dict[str, Any]] = [{} for _ in files]
+    for n in sorted(range(len(files)), key=lambda n: files[n].get("played") or ""):
+        f = files[n]
+        out[n] = {"folder": f["folder"], "name": f["name"], "unread": f["unread"]}
+        out[n] |= look_at(root, f, again, until)
+    return out
 
 
 # The service's side ----------------------------------------------------------------
@@ -169,6 +177,10 @@ async def show(request: web.Request) -> web.Response:
         {
             "files": [f for f in looked if f["kind"] not in ("well", "gone")],
             "well": sum(1 for f in looked if f["kind"] == "well"),
+            # Where those are that play now, whose folders are to be identified again.
+            "mended": sorted({f["folder"] for f in looked if f["kind"] == "well"}),
+            # Those there was no time for, which are as they were.
+            "before": sum(1 for f in looked if f.get("before")),
             "to": str(to),
             "how": "copy" if library["mode"] == "copy" else "move",
             "root": library["folder"],

@@ -35,7 +35,7 @@ from . import job_names
 from .answers import worked_out
 from .applying import cover_name, dimensions
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
-from .checks import LOSSLESS
+from .checks import LOSSLESS, TRACKS, disc_of, track_of
 from .deleting import (
     GONE,
     MUSIC,
@@ -495,9 +495,9 @@ class DuplicateService:
             for f in album["files"]:
                 tags = f["tags"]
                 if tags.get("mb_albumid") == release:
-                    if not _int(tags.get("track")):
+                    if not track_of(tags):
                         return None  # without its number, what it is a copy of isn't known
-                    spots[f["name"]] = (_int(tags.get("disc")) or 1, _int(tags["track"]))
+                    spots[f["name"]] = (disc_of(tags) or 1, track_of(tags))
                     recordings[f["name"]] = str(tags.get("mb_trackid") or "")
         rates, depths, bits, formats = [], [], [], []
         for f in album["files"]:
@@ -531,7 +531,7 @@ class DuplicateService:
                 "year": first.get("year"),
                 "said": {
                     d: max(
-                        _int(f["tags"].get("tracktotal"))
+                        min(_int(f["tags"].get("tracktotal")), TRACKS)
                         for f in album["files"]
                         if f["name"] in spots and spots[f["name"]][0] == d
                     )

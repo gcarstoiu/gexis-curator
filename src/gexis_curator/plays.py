@@ -331,7 +331,10 @@ def _wavpack_end(f: BinaryIO, size: int) -> End | None:
             continue
         length = int.from_bytes(head[4:8], "little") + 8
         index = int.from_bytes(head[16:20], "little") | head[10] << 32
-        there = index + int.from_bytes(head[20:24], "little")
+        samples = int.from_bytes(head[20:24], "little")
+        if not samples:
+            continue  # what follows the music: its checksum, or what the WAV held after it
+        there = index + samples
         if there <= total and at + pos + length <= whole:
             return End(share=there / total, zeros=whole < end)
     return End(share=whole / max(1, end), zeros=whole < end)
@@ -367,6 +370,19 @@ def _ogg_end(f: BinaryIO, size: int) -> End | None:
     return End() if cut and not tail[pos + 5] & 4 else None
 
 
+def zeros_at_the_end(path: Path) -> int:
+    """How many zeros a file of a sort that isn't known ends in."""
+    with path.open("rb") as f:
+        size = f.seek(0, 2)
+        return 0 if _silent(f) else size - _zeros_from(f, 0, size)
+
+
+def _silent(f: BinaryIO) -> bool:
+    """Whether zeros are silence in it: a WAV too long for its own kind, as RF64 is."""
+    f.seek(0)
+    return f.read(4) in (b"RF64", b"BW64", b"RIFF", b"FORM", b"DSD ")
+
+
 def end_of(path: Path, sort: bytes) -> End | None:
     """How far a file's music goes, where it doesn't go as far as the file says; None where
     it does, or the file doesn't say."""
@@ -396,7 +412,7 @@ def end_of(path: Path, sort: bytes) -> End | None:
     return None
 
 
-def _sort(path: Path) -> bytes:
+def sort_of(path: Path) -> bytes:
     """What sort of file it is, by how it begins."""
     with path.open("rb") as f:
         head = f.read(16)
@@ -523,7 +539,7 @@ def _at_first(path: Path, heard: _Heard | None) -> dict[str, Any] | None:
         return None  # the disk's fault, which may pass
     if not heard.opened:
         return dict(NOT_OPENED)
-    if heard.fault and _sort(path) != b"mp3":
+    if heard.fault and sort_of(path) != b"mp3":
         why = "Damaged in its first seconds: players skip there, or don’t begin."
         return {"kind": "damaged", "why": why, "at": 0}
     return None
@@ -532,7 +548,7 @@ def _at_first(path: Path, heard: _Heard | None) -> dict[str, Any] | None:
 def ends(path: Path, length: float) -> dict[str, Any] | None:
     """What is wrong with where a file ends."""
     with contextlib.suppress(OSError, struct.error, IndexError):
-        return _early(end_of(path, _sort(path)), length)
+        return _early(end_of(path, sort_of(path)), length)
     return None
 
 
@@ -614,10 +630,13 @@ def _ogg_sum(page: bytes) -> int:
 
 def _pages(data: bytes, length: float) -> tuple[float, bool, bool] | None:
     """An Ogg file's pages from the first to the last: where the first damaged one is, as a
-    share of its time, whether any is, and whether the last is there."""
+    share of its time, whether any is, and whether the last is there. A recording of a station
+    begins with the pages that say what it is, and goes on where the station was: the numbers
+    leap there, and nothing is missing."""
     pos = last = top = 0
     first: int | None = None
     final, numbers = False, dict[bytes, int]()
+    begun: set[bytes] = set()  # the streams whose music has begun
     while pos + 27 <= len(data):
         head = data[pos : pos + 27]
         end = pos + 27 + head[26] + sum(data[pos + 27 : pos + 27 + head[26]])
@@ -627,9 +646,12 @@ def _pages(data: bytes, length: float) -> tuple[float, bool, bool] | None:
             and end <= len(data)
             and _ogg_sum(data[pos:end]) == int.from_bytes(head[22:26], "little")
         )
-        if good and numbers.get(stream, number - 1) == number - 1:
+        before = numbers.get(stream, number - 1)
+        if good and (before == number - 1 or (before < number and stream not in begun)):
             granule = int.from_bytes(head[6:14], "little", signed=True)
-            last = granule if granule > 0 else last
+            if granule > 0:
+                begun.add(stream)
+                last = granule
             top = max(top, last)
         elif first is None:
             first = last
@@ -683,7 +705,7 @@ def whole(path: Path, length: float, mended: Mended | None = None) -> dict[str, 
     """A file played from beginning to end, without a sound: what is wrong with it, or
     nothing. An error of the disk is raised, as it says nothing of the file."""
     with begins_well(path, mended) as playing:
-        sort = _sort(playing)
+        sort = sort_of(playing)
         wait = 120 + length  # far slower than it plays, something else is wrong
         early = _early(end_of(playing, sort), length)
         if sort == b"flac":
@@ -728,10 +750,11 @@ def carried(files: Sequence[Mapping[str, Any]], was: Sequence[Mapping[str, Any]]
     out = []
     for f, mine in zip(files, same, strict=True):
         if "played" in f:  # just played whole
-            out.append(Known(f["wrong"], f["played"], True))
+            out.append(Known(_left_so(f["wrong"], mine), f["played"], True))
         elif "wrong" in f:  # just looked at: what playing it whole came to stays, unchanged
             kept = mine is not None and mine["played"] and _unchanged(f, mine)
-            out.append(_of(mine) if kept and mine is not None else Known(f["wrong"], None, True))
+            looked = Known(_left_so(f["wrong"], mine, f), None, True)
+            out.append(_of(mine) if kept and mine is not None else looked)
         elif mine is not None and _alike(f, mine):
             out.append(_of(mine))
         else:
@@ -740,6 +763,26 @@ def carried(files: Sequence[Mapping[str, Any]], was: Sequence[Mapping[str, Any]]
             one = alike[0] if len(set(map(_told, alike))) == 1 else None
             out.append(_of(one) if one is not None else Known(None, None, False))
     return out
+
+
+def _left_so(
+    wrong: Mapping[str, Any] | None,
+    was: Mapping[str, Any] | None,
+    looked: Mapping[str, Any] | None = None,
+) -> Mapping[str, Any] | None:
+    """What is wrong with a file now, still left alone at the user's word while it is the same
+    as before. looked: the file, of which only the beginning and the end were looked at; what
+    only playing it whole tells, in music as long as before, is kept until it is played again
+    (unheard)."""
+    old = json.loads(was["wrong"]) if was is not None and was["wrong"] else {}
+    if was is None or not old.get("left"):
+        return wrong
+    if wrong:
+        return {**wrong, "left": True} if old.get("why") == wrong["why"] else wrong
+    heard = old.get("kind") in ("damaged", "checksum") and (was["played"] or old.get("unheard"))
+    if looked is None or "error" in looked or not heard or not _alike(looked, was):
+        return wrong
+    return {**old, "unheard": True}
 
 
 @dataclass(frozen=True)

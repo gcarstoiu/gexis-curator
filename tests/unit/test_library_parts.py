@@ -315,6 +315,11 @@ def test_disc_folders_inside_an_album_folder_make_one_album() -> None:
     assert "Band/Box" not in disc_groups(folders, apart=["Band/Box"])
     # Disc folders in the library's own folder stay albums of their own.
     assert disc_groups(["CD1", "CD2"]) == {}
+    # Signs that are digits, but no numbers: letters among others.
+    assert disc_groups(["Box/①", "Box/②", "Ten/CD¹", "Ten/CD²"]) == {}
+    assert disc_groups(["Box/CD1 ①", "Box/CD10", "Box/CD2 ²"]) == {
+        "Box": ["Box/CD1 ①", "Box/CD2 ²", "Box/CD10"]
+    }
 
 
 def test_a_runs_action_comes_from_its_job_else_from_what_waits() -> None:

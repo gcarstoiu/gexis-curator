@@ -124,6 +124,46 @@ def _int(value: Any) -> int:
         return 0
 
 
+# Above these, a track's or a disc's number is none: a date, or what a program writes for none.
+# Listing every number up to one took all the memory there was.
+TRACKS, DISCS = 999, 99
+
+
+def _capped(value: Any, most: int) -> int:
+    number = _int(value)
+    return number if 0 < number <= most else 0
+
+
+def track_of(tags: Mapping[str, Any]) -> int:
+    """A file's track number, 0 where it has none."""
+    return _capped(tags.get("track"), TRACKS)
+
+
+def disc_of(tags: Mapping[str, Any]) -> int:
+    """A file's disc number, 0 where it has none."""
+    return _capped(tags.get("disc"), DISCS)
+
+
+# How many files of an album with a number that can't be one are named.
+_ODD = 5
+
+
+def _odd(album: Album) -> list[Finding]:
+    """The files whose track or disc number can't be one, the first few by name."""
+    said = [
+        (f["name"], f"{f['name']}: its {what} number is {number}.")
+        for f in _readable(album)
+        for what, most in (("track", TRACKS), ("disc", DISCS))
+        if (number := _int(f["tags"].get(what))) and not _capped(number, most)
+    ]
+    if len(said) > _ODD + 1:
+        said[_ODD:] = [("", f"{len(said) - _ODD:,} more files have such a number.")]
+    return [
+        {"album": album["folder"], **({"file": name} if name else {}), "message": message}
+        for name, message in said
+    ]
+
+
 def _listed(numbers: Sequence[int]) -> str:
     """The first five numbers of a report line."""
     return ", ".join(str(n) for n in numbers[:5]) + (" and more" if len(numbers) > 5 else "")
@@ -140,10 +180,11 @@ def tracks(albums: Sequence[Album]) -> list[Finding]:
     Each disc's tracks are reported from 1, also on an album numbered straight through its
     discs, as beets does by default and some programs do, where disc 2 carries on from disc 1
     (rc.9 findings)."""
-    found = []
+    found: list[Finding] = []
     for album in albums:
         files = _readable(album)
-        numbered = [f for f in files if _int(f["tags"].get("track"))]
+        found += _odd(album)
+        numbered = [f for f in files if track_of(f["tags"])]
         if not numbered:
             continue
         # A file without a disc number, of an album in disc folders, is on its folder's.
@@ -153,15 +194,16 @@ def tracks(albums: Sequence[Album]) -> list[Finding]:
         discs: dict[int, list[Mapping[str, Any]]] = {}
         for f in numbered:
             its_folder = by_folder.get(f["name"].split("/")[0], 1)
-            discs.setdefault(_int(f["tags"].get("disc")) or its_folder, []).append(f)
+            discs.setdefault(disc_of(f["tags"]) or its_folder, []).append(f)
         order = sorted(discs)
-        numbers = {d: [_int(f["tags"]["track"]) for f in discs[d]] for d in order}
+        numbers = {d: [track_of(f["tags"]) for f in discs[d]] for d in order}
         here = len({(d, n) for d in order for n in numbers[d]})
-        said = _int(_common([f["tags"].get("tracktotal") for f in numbered]))
+        said = _capped(_common([f["tags"].get("tracktotal") for f in numbered]), TRACKS)
         # Only files that carry disc numbers can say a disc is missing: without them every
         # file counts as disc 1.
-        tagged = any(_int(f["tags"].get("disc")) for f in numbered)
-        disctotal = _int(_common([f["tags"].get("disctotal") for f in numbered])) if tagged else 0
+        tagged = any(disc_of(f["tags"]) for f in numbered)
+        disctotal = _common([f["tags"].get("disctotal") for f in numbered]) if tagged else 0
+        disctotal = _capped(disctotal, DISCS)
         absent = [d for d in range(1, disctotal + 1) if d not in discs]
         several = len(order) > 1 or bool(absent)
         parts = []
@@ -195,7 +237,7 @@ def tracks(albums: Sequence[Album]) -> list[Finding]:
                 groups.append((d, mine, end, why))
         else:
             for d in order:
-                own = _int(_common([f["tags"].get("tracktotal") for f in discs[d]]))
+                own = _capped(_common([f["tags"].get("tracktotal") for f in discs[d]]), TRACKS)
                 end = own if own > max(numbers[d]) and not absent else max(numbers[d])
                 why = (
                     f": the files say {own} tracks, {len(set(numbers[d]))} are here"
@@ -211,7 +253,7 @@ def tracks(albums: Sequence[Album]) -> list[Finding]:
             gaps = [n for n in range(1, end + 1) if n not in counts]
             if gaps:
                 parts.append(_missing("track", gaps) + where + why)
-        unnumbered = len(files) - len(numbered)
+        unnumbered = sum(1 for f in files if not _int(f["tags"].get("track")))
         if unnumbered:
             parts.append(f"{unnumbered} of {len(files)} without a track number")
         if parts:
@@ -243,9 +285,7 @@ def _copies(one: Sequence[Mapping[str, Any]], other: Sequence[Mapping[str, Any]]
 
     def spots(files: Sequence[Mapping[str, Any]]) -> dict[tuple[int, int], Mapping[str, Any]]:
         return {
-            (_int(f["tags"].get("disc")) or 1, _int(f["tags"]["track"])): f
-            for f in files
-            if _int(f["tags"].get("track"))
+            (disc_of(f["tags"]) or 1, track_of(f["tags"])): f for f in files if track_of(f["tags"])
         }
 
     there = spots(other)
@@ -399,6 +439,20 @@ def unplayable(albums: Sequence[Album]) -> list[Finding]:
     return found
 
 
+def in_part(albums: Sequence[Album]) -> list[Finding]:
+    """Files read without a part of them that couldn't be (scan.read_file), and which."""
+    return [
+        {
+            "album": album["folder"],
+            "file": f["name"],
+            "message": f"{f['name']}: {' and '.join(parts)} can’t be read",
+        }
+        for album in albums
+        for f in _readable(album)
+        if (parts := (f.get("extra") or {}).get("unread"))
+    ]
+
+
 # How much shorter than on its release a track is told of: another edition's fades and gaps, and
 # a length MusicBrainz has from a video, are less.
 SHORTER = 20.0
@@ -489,6 +543,13 @@ BUILT_IN = (
         "Files that can’t be opened, stop early or are damaged inside. The Health check in "
         "Library plays every file whole; loading, their beginning and end.",
         unplayable,
+    ),
+    Check(
+        "parts",
+        "Files read without a part of them",
+        "A picture or a tag in the file is damaged, or the lyrics beside it can’t be opened. "
+        "The file plays, and its album shows without that part.",
+        in_part,
     ),
     Check(
         "shorter",

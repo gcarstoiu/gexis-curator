@@ -4,13 +4,18 @@ findings: twelve kinds of made-up files that play were called damaged)."""
 
 import math
 import shutil
+import sys
 import time
 import wave
 from pathlib import Path
 
 import pytest
 
-from gexis_curator import faults
+sys.path.insert(0, str(Path(__file__).parents[1] / "integration"))
+
+import sounds_for_tests as made
+
+from gexis_curator import faults, plays, unread
 
 SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 
@@ -30,6 +35,14 @@ def test_aac_without_a_file_around_it_plays(tmp_path: Path, name: str) -> None:
     (tmp_path / name).write_bytes(adts(40))
     found = said(tmp_path / name)
     assert found["plays"] is True and "AAC sound without an M4A" in str(found["why"])
+    # Such a stream doesn't say how long it is.
+    assert str(found["why"]).startswith("Its beginning plays, but it is AAC sound")
+    (tmp_path / name).write_bytes(adts(200) + bytes(40000))
+    found = said(tmp_path / name)
+    assert (found.get("plays"), found["why"]) == (
+        None,
+        "Stops early: the last 39 KB of 78 KB are zeros.",
+    )
 
 
 def test_flac_in_an_ogg_file_plays(tmp_path: Path) -> None:
@@ -57,3 +70,75 @@ def test_the_decoder_has_the_last_word(tmp_path: Path) -> None:
     (tmp_path / "02.flac").write_bytes(bytes(100) + b"nothing of the sort" * 900)
     assert faults._plays(tmp_path / "01.wav")
     assert not faults._plays(tmp_path / "02.flac")
+
+
+@pytest.mark.parametrize("name", ["01.ogg", "01.opus", "01.oga"])
+def test_an_ogg_file_that_ends_in_zeros_stops_early(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Its beginning plays, and it was said that it can stay."""
+    monkeypatch.setattr(faults, "_plays", lambda _path: True)
+    whole = made.ogg(200)
+    data = whole[: len(whole) * 6 // 10]
+    (tmp_path / name).write_bytes(data + bytes(len(whole) - len(data)))
+    found = said(tmp_path / name)
+    assert "plays" not in found and str(found["why"]).startswith("Stops early: the last ")
+    (tmp_path / name).write_bytes(whole)
+    assert str(said(tmp_path / name)["why"]).startswith("It plays, but the curator can’t")
+
+
+def test_a_kind_whose_length_isnt_known_is_said_to_begin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(faults, "_plays", lambda _path: True)
+    (tmp_path / "01.wav").write_bytes(b"RF64" + bytes(range(1, 250)) * 90 + bytes(1 << 16))
+    found = said(tmp_path / "01.wav")
+    assert found["plays"] is True and str(found["why"]).startswith("Its beginning plays, but")
+
+
+@pytest.mark.parametrize(
+    ("ending", "begins"),
+    [
+        (".mp4", b"\0\0\0\x18ftypM4A \0\0\0\0M4A isom" + (1 << 20).to_bytes(4, "big") + b"moov"),
+        (".aif", b"FORM\0\0\x50\0AIFFCOMM"),
+        (".oga", b"OggS\0\2"),
+    ],
+)
+def test_other_right_endings_of_a_sort(tmp_path: Path, ending: str, begins: bytes) -> None:
+    path = tmp_path / f"01{ending}"
+    path.write_bytes(begins + b"\xfe\x01" * 9000)
+    why = str(said(path)["why"])
+    assert "With the ending" not in why
+    assert why.startswith("It was cut short:" if ending == ".mp4" else "Its beginning is damaged")
+
+
+def test_trying_again_plays_as_many_as_there_is_time_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Those it doesn't come to are as they were, not said to play; and come first next time."""
+    data = bytearray(made.mp3(80))
+    at = len(data) // 2
+    data[at : at + 9000] = bytes(range(1, 251)) * 36
+    files = []
+    for n in range(4):
+        path = tmp_path / f"{n}.mp3"
+        path.write_bytes(data)
+        stat = path.stat()
+        wrong = {"kind": "damaged", "why": "Damaged 0:40 into it: players skip there, or stop."}
+        files.append(
+            {"folder": "", "name": path.name, "unread": False, "size": stat.st_size}
+            | {"mtime_ns": stat.st_mtime_ns, "wrong": wrong, "played": f"2026-12-2{4 - n}"}
+        )
+    clock = iter(range(100))
+    monkeypatch.setattr(time, "monotonic", lambda: float(next(clock)))
+    monkeypatch.setattr(unread, "LONG", 2.5)
+    played: list[str] = []
+    monkeypatch.setattr(plays, "whole", lambda p, _length, _how: played.append(p.name))
+    looked = unread.look("", {"root": str(tmp_path), "files": files, "again": True}, None)  # type: ignore[arg-type]
+    assert played == ["3.mp3", "2.mp3"]
+    assert [(f["name"], f["kind"], f.get("before", False)) for f in looked] == [
+        ("0.mp3", "damaged", True),
+        ("1.mp3", "damaged", True),
+        ("2.mp3", "well", False),
+        ("3.mp3", "well", False),
+    ]
