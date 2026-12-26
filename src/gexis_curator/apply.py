@@ -1419,6 +1419,22 @@ async def _away(service: ApplyService, library: dict[str, Any]) -> str | None:
     return await asyncio.to_thread(service.libraries.why_not_into, library)
 
 
+async def drop_edit(request: web.Request) -> web.Response:
+    """An edit that couldn't be written, given up: the album waits as it did before it."""
+    service = request.app[APPLY_KEY]
+    await read_json(request, {})
+    found = service.proposals.get(int(request.match_info["pid"]))
+    if found is None:
+        return refuse("not found", NO_PROPOSAL, 404)
+    if found["state"] != "edited" or not found["detail"].get("apply_error"):
+        return refuse("state", album_is(found["state"]), 409, state=found["state"])
+    said = ("apply_error", "apply_code", "apply_at")
+    detail = {k: v for k, v in found["detail"].items() if k not in said}
+    restore(service.proposals, {**found, "detail": detail}, None)
+    found_again(service.proposals.conn, found["library"], found["folder"], found["chosen"])
+    return web.json_response({"proposal": service.proposals.get(found["id"])})
+
+
 async def use_release(request: web.Request) -> web.Response:
     """Use (decision 0079): the release an album in Identify is identified as, or another of
     its candidates or a pasted link, its tags written into the files at once."""
@@ -1624,6 +1640,7 @@ async def clear_undo(request: web.Request) -> web.Response:
 def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/libraries/{id:\d+}/apply", apply_preview)
     app.router.add_post(r"/api/proposals/{pid:\d+}/apply", apply_one)
+    app.router.add_post(r"/api/proposals/{pid:\d+}/drop", drop_edit)
     app.router.add_post(r"/api/proposals/{pid:\d+}/use", use_release)
     app.router.add_post(r"/api/libraries/{id:\d+}/use", use_many)
     app.router.add_post(r"/api/proposals/{pid:\d+}/add", add_to_library)

@@ -457,6 +457,12 @@ SCHEMA: list[list[str]] = [
         "UPDATE files SET read_v = MIN(read_v, 5) WHERE error IS NULL AND wrong IS NULL"
         " AND json_extract(extra, '$.lyrics') = 'plain'",
     ],
+    # 35: the jobs that run, those that ended last, and a library's newest check are asked for
+    # every second, and found without reading every job there ever was.
+    [
+        "CREATE INDEX jobs_by_state ON jobs (state, finished)",
+        "CREATE INDEX jobs_by_queue ON jobs (library, kind)",
+    ],
 ]
 
 
@@ -515,17 +521,27 @@ class SharedConnection(sqlite3.Connection):
         try:
             cursor = conn.executemany(sql, parameters)
         except BaseException:
-            conn.execute("ROLLBACK")
+            _undone(conn)
             raise
         conn.execute("COMMIT")
         return cursor
 
     def close(self) -> None:
+        """A thread that is still at work is told to stop, and its connection goes with it:
+        closed under it, the whole service crashed as it stopped."""
         with self._lock:
             others, self._others = self._others, []
         for conn in others:
-            conn.close()
+            with contextlib.suppress(sqlite3.Error):
+                conn.interrupt()
         super().close()
+
+
+def _undone(conn: sqlite3.Connection) -> None:
+    """A transaction that failed, closed. SQLite has done so itself where the disk is full, and
+    an error of its own then stood in place of that one."""
+    with contextlib.suppress(sqlite3.OperationalError):
+        conn.execute("ROLLBACK")
 
 
 @contextlib.contextmanager
@@ -542,10 +558,10 @@ def whole(conn: sqlite3.Connection) -> Iterator[None]:
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield
+        conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        _undone(conn)
         raise
-    conn.execute("COMMIT")
 
 
 @contextlib.contextmanager

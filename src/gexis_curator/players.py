@@ -8,20 +8,30 @@ George's review)."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from aiohttp import web
 
-from . import profiles, several
+from . import job_names, profiles, several
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .library import SERVICE_KEY, Libraries
 from .matching import template_fault
 from .plugins import PluginService
 from .proposals import TEMPLATE, Proposals
+from .settings import Settings
 
 log = logging.getLogger(__name__)
+
+# The libraries whose waiting albums are to be worked out again, kept until they are.
+REWORKING = "players.reworking"
+# How many albums are worked out at a time, and how long a change waits for the answer to say
+# how many there were (seconds).
+STEP = 50
+SOON = 1.0
 
 ID3 = ("2.4", "2.3")
 ID3_DEFAULT = "2.4"
@@ -57,6 +67,11 @@ class PlayerService:
     plugins: PluginService
     libraries: Libraries
     proposals: Proposals
+    settings: Settings | None = None
+    # The libraries whose albums are being worked out again, with how often that was asked for
+    # since; and what does it, which jobs wait for.
+    reworking: dict[int, int] = field(default_factory=dict)
+    task: asyncio.Task[int] | None = None
 
     def every(self) -> dict[str, profiles.Profile]:
         """The player profiles that are on, by id, in the Plugins page's order."""
@@ -164,7 +179,7 @@ class PlayerService:
             "outcomes": outcomes(lead),
         }
 
-    def change(
+    async def change(
         self,
         library: dict[str, Any],
         players: list[str] | None,
@@ -177,13 +192,14 @@ class PlayerService:
             self.libraries.set_players(library["id"], players, favour)
         if id3 is not None:
             self.libraries.set_id3(library["id"], id3)
-        return self.rework(library)
+        return await self.rework(library)
 
-    def rework(self, library: dict[str, Any]) -> int:
+    async def rework(self, library: dict[str, Any]) -> int:
         """The albums not applied yet of this library, of every library that uses its
         profile (decision 0070), and of every library that writes the way one of them does,
-        take the forms and names they now get: no new requests."""
-        reshaped = 0
+        take the forms and names they now get: no new requests. In the background: how many
+        changed, or 0 where that takes longer than an answer should; jobs wait for it, so
+        that none writes by the names from before."""
         everyone = self.libraries.all(counts=False)
         profile = (library.get("profile") or {}).get("id")
         group = {library["id"]} | {
@@ -192,12 +208,66 @@ class PlayerService:
             if profile is not None and (other.get("profile") or {}).get("id") == profile
         }
         for other in everyone:
-            landing = self.libraries.landing(other)
-            if landing["id"] in group or other["id"] in group:
-                forms, v23 = self.forms(other)
-                template = landing.get("template") or TEMPLATE
-                reshaped += self.proposals.reshape(other["id"], forms, v23, template)
-        return reshaped
+            if self.libraries.landing(other)["id"] in group or other["id"] in group:
+                self.reworking[other["id"]] = self.reworking.get(other["id"], 0) + 1
+        self._noted()
+        self.carry_on()
+        assert self.task is not None
+        done, _ = await asyncio.wait({self.task}, timeout=SOON)
+        return self.task.result() if done and not self.task.exception() else 0
+
+    def _noted(self) -> None:
+        """Kept, so that a restart carries on with it."""
+        if self.settings is not None:
+            self.settings.put(REWORKING, sorted(self.reworking))
+
+    def carry_on(self) -> None:
+        """Work out what is still to be, also what a stop left."""
+        if self.task is None or self.task.done():
+            if self.settings is not None:
+                for library in self.settings.get(REWORKING) or []:
+                    self.reworking.setdefault(int(library), 1)
+            if self.reworking:
+                self.task = asyncio.create_task(self._rework())
+
+    def settling(self, job: Mapping[str, Any]) -> asyncio.Task[int] | None:
+        """What a job of a library has to wait for: its albums being worked out again."""
+        library = job["params"].get("library")
+        busy = library is not None and int(library) in self.reworking
+        return self.task if busy and self.task is not None and not self.task.done() else None
+
+    async def _rework(self) -> int:
+        changed = 0
+        while self.reworking:
+            try:
+                changed += await self._reworked(*next(iter(self.reworking.items())))
+            except Exception:
+                # Jobs wait until it is done: none may write by the names from before.
+                log.exception("Albums couldn't be worked out by the new settings; tried again")
+                await asyncio.sleep(5)
+        return changed
+
+    async def _reworked(self, number: int, asked: int) -> int:
+        """One library's, some at a time."""
+        changed, library = 0, self.libraries.found(number)
+        if library is not None:
+            forms, v23 = self.forms(library)
+            template = self.libraries.landing(library).get("template") or TEMPLATE
+            left = await asyncio.to_thread(self.proposals.shaping, number)
+            for at in range(0, len(left), STEP):
+                if self.reworking[number] != asked:
+                    return changed  # changed once more meanwhile: from the first, by those
+                changed += await asyncio.to_thread(
+                    self.proposals.reshape, number, forms, v23, template, left[at : at + STEP]
+                )
+        if self.reworking[number] == asked:
+            del self.reworking[number]
+            self._noted()
+        return changed
+
+    def stop(self) -> None:
+        if self.task is not None:
+            self.task.cancel()
 
 
 PLAYERS_KEY = web.AppKey("players", PlayerService)
@@ -223,7 +293,9 @@ async def set_players(request: web.Request) -> web.Response:
         return refuse("players", "choose at least one player that reads the library.", 422)
     if favour is not None and favour not in players:
         return refuse("favour", UNEXPECTED, 422)
-    reshaped = service.change(library, players, favour, None)
+    if why := busy(request, [library]):
+        return refuse("busy", why, 409)
+    reshaped = await service.change(library, players, favour, None)
     return web.json_response(
         {"library": service.shown(_get(service, library, "players")), "reshaped": reshaped}
     )
@@ -239,7 +311,9 @@ async def set_id3(request: web.Request) -> web.Response:
         return refuse("set by another library", SET_BY, 409)
     if body["id3"] not in ID3:
         return refuse("id3", UNEXPECTED, 422)
-    reshaped = service.change(library, None, None, body["id3"])
+    if why := busy(request, [library]):
+        return refuse("busy", why, 409)
+    reshaped = await service.change(library, None, None, body["id3"])
     return web.json_response(
         {"library": service.shown(_get(service, library, "ID3 version")), "reshaped": reshaped}
     )
@@ -250,10 +324,6 @@ SET_BY = (
     "this library’s copies land in another library’s folder, so they are written as that "
     "library says. Change it there."
 )
-BUSY = (
-    "identifying, a look-up, writing or an undo of this library is under way, and it reads "
-    "these settings as it runs. Change them once it has finished: see Jobs."
-)
 NAMES_SAID = {
     "empty": "the names can’t be empty, start with / or hold //.",
     "unknown": "the names use a field the curator doesn’t fill in.",
@@ -263,15 +333,44 @@ NAMES_SAID = {
 }
 
 
-def busy(request: web.Request, library: dict[str, Any]) -> bool:
-    """A job of the library's is under way: its units read these settings as they run."""
+# Said where moving a library's music has to wait (moving.py).
+BUSY = (
+    "identifying, a look-up, writing or an undo of this library is under way, and it reads "
+    "these settings as it runs. Change them once it has finished: see Jobs."
+)
+# The jobs that name or write files by these settings as they go. A sound analysis takes days,
+# and a health check writes nothing: neither holds them.
+_USES = ("match", "pick", "edit", "apply", "undo")
+
+
+def busy(request: web.Request, libraries: Sequence[Mapping[str, Any]]) -> str | None:
+    """Why the names, players and ID3 version of these libraries can't change now: the job that
+    works by them, one of the libraries' own, or of a folder whose albums go into one. The rest
+    of its albums would be written another way than those before (decision 0037)."""
     service = request.app[SERVICE_KEY]
-    # And of the folders its music comes from, whose albums are written its way (0092).
-    mine = {str(library["id"]), *(str(s["id"]) for s in service.libraries.sources(library["id"]))}
-    return any(
-        j["library"] in mine and j["kind"] in ("match", "pick", "apply", "undo")
-        for j in service.jobs.runnable()
-    )
+    mine = {int(library["id"]) for library in libraries}
+    for other in service.libraries.all(counts=False):
+        if service.libraries.landing(other)["id"] in mine:
+            mine.add(int(other["id"]))
+    for job in service.jobs.unfinished():
+        head = str(job["library"]).split(":")[0]
+        if not head.isdigit() or int(head) not in mine or job["kind"] not in _USES:
+            continue
+        if job["params"].get("find") == "sound":
+            continue
+        name = job_names.said(job["name"])
+        if job["state"] != "paused":
+            return (
+                f"“{name}” is under way, and it names or writes files by these settings. Change "
+                "them once it has finished: see Jobs."
+            )
+        # Paused, one that hasn't begun, or whose finds only wait, follows them as others do.
+        if job["kind"] in ("apply", "edit") and job["units"]["done"]:
+            return (
+                f"“{name}” is paused in Jobs, with part of its albums done by these settings. "
+                "Resume it and let it finish, or cancel it, then change them."
+            )
+    return None
 
 
 async def set_template(request: web.Request) -> web.Response:
@@ -291,10 +390,10 @@ async def set_template(request: web.Request) -> web.Response:
         fault = template_fault(template)
         if fault is not None:
             return refuse(fault, NAMES_SAID[fault], 422)
-    if busy(request, library):
-        return refuse("busy", BUSY, 409)
+    if why := busy(request, [library]):
+        return refuse("busy", why, 409)
     service.libraries.set_template(library["id"], None if template == TEMPLATE else template)
-    reshaped = service.rework(library)
+    reshaped = await service.rework(library)
     return web.json_response(
         {
             "library": service.shown(_get(service, library, "folder and file names")),

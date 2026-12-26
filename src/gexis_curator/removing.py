@@ -11,6 +11,7 @@ and in a thread, since a large library's records take minutes on a slow disk."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 import sqlite3
@@ -39,6 +40,10 @@ WRITES = frozenset({"apply", "undo", "delete-copies", "artist-files", "album-art
 # A change made meanwhile waits for them.
 QUICK = 0.05
 STEP = 2000
+# How long until clearing the records is tried again where it failed (seconds).
+RETRY = 60.0
+# How long the service, as it stops, waits for the thread that clears them (seconds).
+PATIENT = 3.0
 # The tables whose rows can be many: emptied in steps, before the library's row takes the rest.
 LONG = ("files", "folders", "proposals", "undo", "sound", "lyrics")
 _STAGED = re.compile(r"[0-9a-f]{64}\.jpg")
@@ -131,6 +136,8 @@ class Removals:
         self.wake = asyncio.Event()
         # The service is stopping: what is left goes after its next start.
         self.stopping = threading.Event()
+        # Held by the thread that clears them, which ends between two steps.
+        self.clearing = threading.Lock()
 
     @property
     def scheduler(self) -> Scheduler:
@@ -158,8 +165,11 @@ class Removals:
                 try:
                     await self._clear(all_of)
                 except Exception:
-                    # Kept in the settings: tried again at the next removal, or start.
+                    # Kept in the settings: tried again in a while, at the next removal, or start.
                     log.exception("The records of removed libraries couldn't be cleared")
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(self.wake.wait(), timeout=RETRY)
+                    continue
             if not self.wake.is_set():
                 await self.wake.wait()
 
@@ -168,10 +178,10 @@ class Removals:
         await self._stopped(all_of)
         self._cancel(all_of)  # one that was being added as the library went
         await self._stopped(all_of)
-        rows = await asyncio.to_thread(self._emptied, all_of)
+        rows = await asyncio.to_thread(self._held, self._emptied, all_of)
         for each in all_of.ids:
             self.libraries.remove(each)
-        await asyncio.to_thread(_tidied, self.app)
+        await asyncio.to_thread(self._held, _tidied, self.app)
         await asyncio.to_thread(self.app[COVERS_KEY].forget, set(all_of.ids))
         for each in all_of.ids:
             log.info(
@@ -191,6 +201,15 @@ class Removals:
         await asyncio.gather(*(asyncio.to_thread(w.stop) for w in workers))
         while any(all_of.has(queue) for queue in scheduler.running):
             await asyncio.sleep(0.05)
+
+    def _held[A, B](self, what: Callable[[A], B], of: A) -> B:
+        with self.clearing:
+            return what(of)
+
+    def ended(self) -> None:
+        """Waits for the thread to end, before the database is closed."""
+        if self.clearing.acquire(timeout=PATIENT):
+            self.clearing.release()
 
     def _emptied(self, all_of: Going) -> int:
         """The rows of the long tables, and the jobs with what they came to, in a thread: on
@@ -294,6 +313,7 @@ def lifecycle() -> Callable[[web.Application], AsyncIterator[None]]:
         yield
         app[REMOVALS_KEY].stopping.set()
         task.cancel()
+        await asyncio.to_thread(app[REMOVALS_KEY].ended)
 
     return run
 

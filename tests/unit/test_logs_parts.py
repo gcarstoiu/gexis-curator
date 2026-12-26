@@ -306,6 +306,31 @@ def test_the_output_gets_each_entry_even_when_the_file_cant_be_written(
     assert [e["message"] for e in pipeline.entries()[0]] == ["four", "three", "two", "one"]
 
 
+def test_a_day_of_a_hundred_parts_and_more_is_kept_within_bounds(
+    tmp_path: Path, logger: logging.Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """From the hundredth part on, the curator no longer saw the file as its own: it grew
+    without end, and was never cleared."""
+    clock = Clock()
+    before = (clock.now - timedelta(days=1)).date().isoformat()
+    (tmp_path / f"curator-{before}-100.jsonl").write_text('{"seq": 7}\n' * 2000)
+    monkeypatch.setattr(logs, "PART_BYTES", 400)
+    monkeypatch.setattr(logs, "KEEP_BYTES", 4000)
+    pipeline = logs.Pipeline(tmp_path, stream=io.StringIO, clock=clock)
+    assert pipeline.files() == []  # one left over from before is cleared too
+    logger.addHandler(pipeline)
+    for i in range(400):
+        logger.info("entry %d with some words to fill the parts", i)
+    parts = [int(p.stem.rsplit("-", 1)[1]) for p in pipeline.files()]
+    assert parts == sorted(parts) and parts[-1] > 110
+    assert sum(p.stat().st_size for p in tmp_path.iterdir()) <= 4000 + 400
+    assert pipeline.entries(limit=1)[0][0]["message"].startswith("entry 399 ")
+    pipeline.close()
+    # And a start goes on with the last number.
+    again = logs.Pipeline(tmp_path, stream=io.StringIO, clock=clock)
+    assert again.seq == pipeline.seq
+
+
 def test_14_days_at_most_50_mb_in_parts(
     tmp_path: Path, logger: logging.Logger, monkeypatch: pytest.MonkeyPatch
 ) -> None:

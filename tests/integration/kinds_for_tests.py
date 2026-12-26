@@ -40,6 +40,40 @@ def fussy(subject: str, _params: Mapping[str, Any], _slots: SlotClient) -> str:
     return subject
 
 
+def crowded(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """An album written, unless the disk is full: the file `full` says so. Notes the album."""
+    _note(params, subject)
+    if Path(params["full"]).exists():
+        why = "01.mp3: there is no room left on the disk. What was written was put back."
+        return {"state": "failed", "reason": why, "code": "room", "results": []}
+    return {"state": "applied"}
+
+
+def keeps(subject: str, _params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """Hands the service something to keep, as an undo record."""
+    slots.call("keep", subject)
+    return {"state": "applied"}
+
+
+def needs(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """An album (a…) that needs an outside service, whose failure to answer is told as any
+    other; or one (b…) that doesn't."""
+    if subject.startswith("a"):
+        try:
+            slots.slot(params["host"])
+        except Exception as error:
+            raise RuntimeError(f"it couldn't be reached ({type(error).__name__})") from None
+    return {"state": "nothing"}
+
+
+def slow_read(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """A folder read as the scan reads it, in its own time."""
+    from gexis_curator.scan import read_folder
+
+    time.sleep(0.05)
+    return read_folder(subject, params, slots)
+
+
 def leaky(subject: str, params: Mapping[str, Any], slots: SlotClient) -> None:
     """Fails with all the log must never keep: a path, the album's and artist's names, a
     key; and logs some of it from the worker too (the log's leak test, decision 0061)."""

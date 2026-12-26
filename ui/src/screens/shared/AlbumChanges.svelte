@@ -54,7 +54,7 @@
     changes = [];
   });
   // Again as something is written: an action's sheet over it, or one for many albums.
-  const ended = $derived(lib.jobs.filter((j) => ['finished', 'cancelled', 'failed'].includes(j.state)).length);
+  const ended = $derived(lib.facts.ended.finished + lib.facts.ended.cancelled);
   $effect(() => {
     void folder;
     void ended;

@@ -91,7 +91,7 @@
     await lists;
   }
   // Again when another library is shown, or a job ends, also by being cancelled.
-  const jobsEnded = $derived(endedMark());
+  const jobsEnded = $derived(`${lib.facts.ended.finished}|${lib.facts.ended.cancelled}|${endedMark()}`);
   const asked = follower();
   $effect(() => {
     if (asked(library?.id ?? null, lib.jobsLoaded ? jobsEnded : null, null)) untrack(loadAside);

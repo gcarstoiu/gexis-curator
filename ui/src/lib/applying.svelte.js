@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Writing what was checked, and undoing it (Phase 6; decision 0081).
 import { api, isOk } from './api.js';
-import { lib, current } from './library.svelte.js';
+import { lib, current, takeJobs } from './library.svelte.js';
 import { loadProposals } from './matching.svelte.js';
 import { fail } from './toast.svelte.js';
 
@@ -24,9 +24,7 @@ export async function loadUndo() {
 
 async function polled() {
   const { status, data } = await api('/api/jobs');
-  if (isOk(status)) {
-    lib.jobs = data.jobs;
-  }
+  if (isOk(status)) takeJobs(data);
 }
 
 /** Write these albums' waiting changes. @param {number[]} ids */

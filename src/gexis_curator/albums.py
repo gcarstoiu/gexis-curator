@@ -109,6 +109,10 @@ def listed(
                 # One whose last look-up failed keeps its place, and says so.
                 "state": ("failed" if _not_again(brief) else brief["state"]) if brief else None,
                 "proposal": brief["id"] if brief else None,
+                # Why an edit of it couldn't be written, which waits for the user (0107).
+                "unwritten": brief["detail"].get("apply_error")
+                if brief and brief["state"] == "edited"
+                else None,
                 "place": place(brief, releases.get(folder, False)),
                 # Loose tracks kept together, or an artist's (decision 0097).
                 "loose": bool(brief and brief["detail"].get("collection")),

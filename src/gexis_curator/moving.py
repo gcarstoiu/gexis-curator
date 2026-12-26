@@ -523,7 +523,7 @@ async def set_mode(request: web.Request) -> web.Response:
     log.info("Library %d: mode, now %s, changed", now, mode, extra={"library": now})
     shown = libraries.get(now)
     assert shown is not None
-    reshaped = request.app[PLAYERS_KEY].rework(shown)
+    reshaped = await request.app[PLAYERS_KEY].rework(shown)
     return web.json_response(
         {"library": request.app[SERVICE_KEY].shown(shown), "reshaped": reshaped}
     )

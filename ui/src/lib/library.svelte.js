@@ -22,9 +22,9 @@ import { nameOf, startedOf } from './jobNames.js';
  * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null, unopened?: string[] }} Watch
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,
- *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, seconds_left: number | null }[],
+ *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, until?: string | null, seconds_left: number | null }[],
  *   seconds_left?: number | null, params?: Record<string, any>, outcomes?: Record<string, number>,
- *   found?: number, wrong?: number, waiting?: string, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
+ *   found?: number, wrong?: number, waiting?: string, away?: string, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
  * @typedef {{ album: string, message: string, title?: string, artist?: string, file?: string, folders?: string[] }} Finding
  * @typedef {{ section: string, title: string, about: string, source: string, findings: Finding[], error: string | null }} Section
  * @typedef {{ section: string, title: string, about: string, found: { name: string, why: string }[] }} Outside
@@ -50,6 +50,9 @@ export const lib = $state({
   libraries: [],
   /** @type {Job[]} */
   jobs: [],
+  /** What the screens go by of the jobs that aren't sent, which are all but the newest: each library's first check, and how many jobs ended.
+   * @type {{ loaded: Record<string, { id: number, finished: string }>, ended: { finished: number, cancelled: number, covers: number, artists: number } }} */
+  facts: { loaded: {}, ended: { finished: 0, cancelled: 0, covers: 0, artists: 0 } },
   jobsLoaded: false,
   /** The jobs were asked for once, whatever came of it. */
   jobsAsked: false,
@@ -238,7 +241,7 @@ export function loading() {
   const check = latestCheck();
   if (!check?.active) return null;
   const { scan, active } = check;
-  const before = lib.jobs.some((j) => j.library === scan.library && j.kind === 'scan' && j.state === 'finished' && j.id < scan.id);
+  const before = (lib.facts.loaded[scan.library]?.id ?? scan.id) < scan.id;
   if (before && !scan.params?.load) return null;
   const { done, failed: bad, total } = scan.units;
   const finding = !!scan.params?.listing;
@@ -268,7 +271,7 @@ export function stillLoading() {
   if (!now || !library) return null;
   const scan = latestCheck()?.scan;
   if (!scan || scan.library === String(library.id)) return now;
-  const used = lib.jobs.some((j) => j.library === String(library.id) && j.kind === 'scan' && j.state === 'finished' && !!j.finished && j.finished < scan.created);
+  const used = (lib.facts.loaded[String(library.id)]?.finished ?? scan.created) < scan.created;
   return used ? null : now;
 }
 
@@ -311,7 +314,7 @@ export function activity() {
   return {
     state: paused ? 'paused' : 'running', running: !paused, finding: false, pct, bar: paused ? 'cq-bar--idle' : '', chip: paused ? '' : 'cq-chip--ok',
     line: `${nameOf(running)} · ${paused ? 'paused at ' : ''}${done} of ${total}`,
-    sub: `${done} of ${total} ${running.kind === 'delete-copies' ? 'folders' : 'albums'} · ${running.kind === 'match' ? 'nothing is written' : running.kind === 'delete-copies' ? 'it can’t be undone' : 'undo kept for every file'}`,
+    sub: `${done} of ${total} ${running.kind === 'delete-copies' ? 'folders' : 'albums'} · ${running.kind === 'match' ? (running.params?.apply ? 'those sure of their release are written when it ends' : 'nothing is written') : running.kind === 'delete-copies' ? 'it can’t be undone' : 'undo kept for every file'}`,
   };
 }
 
@@ -378,12 +381,18 @@ async function poll() {
   }
 }
 
+/** The jobs as the service sends them: what runs or waits, the newest that ended, and what it says of the rest. @param {any} data */
+export function takeJobs(data) {
+  lib.jobs = data.jobs;
+  lib.facts = { loaded: data.loaded, ended: data.ended };
+}
+
 async function read() {
   const was = latestCheck()?.active;
   const before = new Set(lib.jobs.filter((j) => ['running', 'queued', 'paused'].includes(j.state)).map((j) => j.id));
   const { status, data } = await api('/api/jobs');
   if (isOk(status)) {
-    lib.jobs = data.jobs;
+    takeJobs(data);
     lib.jobsLoaded = true;
   }
   lib.jobsAsked = true;
