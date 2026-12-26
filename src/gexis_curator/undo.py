@@ -219,6 +219,24 @@ class UndoStore:
                         (result["of"], result["id"]),
                     )
 
+    def left_empty(self, records: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, int]]:
+        """The rights of the folders these records' files were in, as the last album to leave
+        each had them kept: another album goes back into it first, perhaps."""
+        folders = {
+            str(folder)
+            for r in records
+            if r["path_before"] and r["action"] != "folder"
+            for folder in Path(r["path_before"]).parents
+        }
+        rows = self.conn.execute(
+            f"SELECT path_before, json_extract(detail, '$.was') FROM undo WHERE {FIRST} IN"  # noqa: S608
+            " (SELECT value FROM json_each(?)) AND action = 'folder' AND path_before IS NOT NULL"
+            " AND state IN ('kept', 'written') AND json_extract(detail, '$.was') IS NOT NULL"
+            " ORDER BY id",
+            (json.dumps(sorted(folders)),),
+        ).fetchall()
+        return {str(folder): json.loads(was) for folder, was in rows}
+
     def given_to(self, records: Mapping[int, tuple[int, str]]) -> None:
         """Records of files that another album took along since, to what was written to that
         one: they go back, or go, with it (by job and folder)."""
@@ -233,8 +251,8 @@ class UndoStore:
                     self._now_of(record, row)
 
     def _made_again(self, record: int) -> None:
-        """A folder a job made, which is gone: where another album had left it empty, that one's
-        Undo makes it again, and has its record to take it away then."""
+        """A folder a job made, which is gone: where another album had left it, that one's Undo
+        makes it again, and has its record to take it away then."""
         first = FIRST.replace("path", "o.path")
         row = self.conn.execute(
             f"SELECT o.job_id, o.library_id, o.folder FROM undo o, undo r WHERE r.id = ?"  # noqa: S608
@@ -246,6 +264,9 @@ class UndoStore:
         ).fetchone()
         if row is not None:
             self._now_of(record, row)
+            return
+        [at] = self.conn.execute("SELECT path_after FROM undo WHERE id = ?", (record,)).fetchone()
+        self._handed_on(record, str(at), by=FIRST)
 
     def _now_of(self, record: int, write: Sequence[Any]) -> None:
         """A record that is another write's from here on: a job, its library and the folder."""

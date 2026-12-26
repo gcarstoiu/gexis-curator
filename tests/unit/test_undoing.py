@@ -86,6 +86,7 @@ class Curator:
         given: dict[str, Any] = {
             "records": records,
             "images": images,
+            "left_empty": self.store.left_empty(records),
             "root": str(self.root),
             "roots": [(root, True) for root in self.roots.values()],
             "home_root": str(self.root),

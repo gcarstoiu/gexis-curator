@@ -331,8 +331,10 @@ def taken_out(
         elif chain.carried:
             along.append(chain)
     first = next((r for r in mine if r["action"] in ("move", "tags")), mine[0])
-    with out.once_more(first):
-        _brought_back(mine, since, call)
+    if all(r["outcome"] != AGAIN for r in out.results):
+        # What of its own is still there isn't what came since.
+        with out.once_more(first):
+            _brought_back(mine, since, call)
     from .applying import _folder_gone, _not_needed
 
     if all(r["outcome"] != AGAIN for r in out.results):
@@ -354,6 +356,7 @@ def taken_out(
             if whole and any(_is_of(r, record) for r in later if undoing.respelt(r)):
                 # A later job's now, which only gave it other capitals.
                 came = {**came, "stays": str(record["path_after"]), "folds": True}
+            whole = whole and came["outcome"] != AGAIN
             out.results.append(came)
         else:
             given = {"handed": True} if record["id"] in passed_on else {}
@@ -367,8 +370,9 @@ def _left_by_later(mine: list[Record], later: list[Record], call: Call) -> set[i
     Which of this job's records are its from here on."""
     made = {_path(r, "after") for r in mine if r["action"] == "folder" and r["detail"].get("made")}
     folders = [r for r in mine if r["action"] == "folder" and not undoing.respelt(r)]
-    gone = [r for r in folders if not r["detail"].get("made") and _path(r, "before")]
-    gone = [r for r in gone if not Path(r["path_before"]).exists()]
+    left = [r for r in folders if not r["detail"].get("made") and _path(r, "before")]
+    gone = [r for r in left if not Path(r["path_before"]).exists()]
+    _never_away([r for r in left if r not in gone], later, call)
     since = [
         r
         for r in sorted(later, key=lambda r: int(r["id"]))
@@ -382,6 +386,25 @@ def _left_by_later(mine: list[Record], later: list[Record], call: Call) -> set[i
         "undo.passed_on", {"records": taken, "to": since[0]["id"], "for": [r["id"] for r in first]}
     )
     return set(taken)
+
+
+def _never_away(left: list[Record], later: list[Record], call: Call) -> None:
+    """A folder this job had left empty, and that a later write made again, wasn't away without
+    this one: it has the rights it had, and isn't the later one's to take away."""
+    from .applying import rights_again
+
+    for record in left:
+        again = [
+            r["id"]
+            for r in later
+            if r["action"] == "folder"
+            and r["detail"].get("made")
+            and _path(r, "after") == _path(record, "before")
+        ]
+        if again:
+            if was := record["detail"].get("was"):
+                rights_again(Path(record["path_before"]), was)
+            call("undo.passed_on", {"records": [], "to": record["id"], "for": again})
 
 
 def _is_of(capitals: Record, made: Record) -> bool:

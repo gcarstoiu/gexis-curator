@@ -1114,11 +1114,15 @@ def _notes(results: Sequence[Mapping[str, Any]]) -> list[str]:
     those it is to try again."""
     said = [r["note"] for r in results if r["outcome"] == "left" and r["note"]]
     again = [r for r in results if r["outcome"] == AGAIN and r["note"]]
+    empty = next((r["note"] for r in again if r.get("empty")), "")
+    again = [r for r in again if not r.get("empty")]
     for why, n in Counter(r["note"] for r in again if not r.get("folder")).items():
         files, them = ("1 file", "it") if n == 1 else (f"{n} files", "them")
         said.append(f"{files} couldn’t be put back: {why}. Undo tries {them} again.")
     if again and all(r.get("folder") for r in again):
         said.append(f"its folder couldn’t be made again: {again[0]['note']}. Undo tries it again.")
+    if empty and not again:
+        said.append(f"an empty folder couldn’t be taken away: {empty}. Undo tries it again.")
     return said
 
 
@@ -1254,6 +1258,7 @@ def undo_hooks(service: ApplyService) -> Hooks:
         given: dict[str, Any] = {
             "records": records,
             "images": images,
+            "left_empty": service.undo.left_empty(records),
             "roots": [],
         }
         if library is not None and landing is not None:

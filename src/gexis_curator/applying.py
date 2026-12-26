@@ -2461,6 +2461,7 @@ def undo_records(
         _not_needed(rest)
     for record in sorted(made, key=lambda r: len(Path(r["path_after"]).parts), reverse=True):
         results.append(_folder_gone(record, whole))
+        whole = whole and results[-1]["outcome"] != AGAIN  # nor is the one it lies in empty
     return results
 
 
@@ -2521,9 +2522,11 @@ def _folder_gone(record: Mapping[str, Any], whole: bool) -> dict[str, Any]:
         folder.rmdir()
     except FileNotFoundError:
         pass
-    except OSError:
+    except OSError as error:
         if not whole:
             return result | {"outcome": AGAIN}
+        if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+            return result | {"outcome": AGAIN, "note": _why_again(error), "empty": True}
         return result | {"stays": str(folder), "folds": _as_spelt(folder) != folder}
     return result | {"went": True}
 
@@ -2677,10 +2680,14 @@ def _folder_again(folder: Path, was: Mapping[str, int] | None) -> list[Path]:
     for each in made:
         writing.make_folder(each)
     if was:
-        writing.own(folder, was["uid"], was["gid"])
-        with contextlib.suppress(PermissionError):
-            os.chmod(folder, was["mode"])
+        rights_again(folder, was)
     return made
+
+
+def rights_again(folder: Path, was: Mapping[str, int]) -> None:
+    writing.own(folder, was["uid"], was["gid"])
+    with contextlib.suppress(PermissionError):
+        os.chmod(folder, was["mode"])
 
 
 def _copy_gone(
@@ -2961,7 +2968,13 @@ def undo_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
     """An undo unit: put one album back as its records say, and read it again; and the
     folder it was put together with, which keeps its own files (Phase 12)."""
     with _back_in_turn(subject, params, slots):
-        return _undone(subject, params, slots)
+        kept = (params.get("left_empty") or {}).items()
+        away = {folder: was for folder, was in kept if not os.path.isdir(folder)}
+        out = _undone(subject, params, slots)
+        for folder, was in away.items():
+            if os.path.isdir(folder):
+                rights_again(Path(folder), was)
+        return out
 
 
 def _undone(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
