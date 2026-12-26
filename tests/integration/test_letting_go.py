@@ -138,8 +138,8 @@ async def test_an_edit_whose_writing_is_cancelled_waits_for_the_user(
 ) -> None:
     proposals = curator.client.app[MATCH_KEY].proposals
     hold(curator, "1")
-    # The library's own queue: the album is on it already.
-    curator.client.app[JOBS_KEY].add("1", "match", [SECOND], {"library": 1})
+    # The library's own queue: the album is on it already, and for more than an Identify.
+    curator.client.app[JOBS_KEY].add("1", "scan", [SECOND], {"library": 1})
     body = {"folders": [SECOND], "album": {"genre": "Folk"}, "write": True}
     await curator.ask("edit", body)
     for _ in range(200):

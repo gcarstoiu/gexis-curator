@@ -233,7 +233,9 @@ class LettingGo:
         found = proposals.find(library, folder)
         if found is None:
             return
-        detail = {k: v for k, v in found["detail"].items() if k not in ("was", "at", HELD_BY)}
+        # What was only emptied as the job took it says nothing.
+        said = {k: v for k, v in found["detail"].items() if v is not None}
+        detail = {k: v for k, v in said.items() if k not in ("was", "at", HELD_BY)}
         now, was = found["state"], found["detail"].get("was") or "sure"
         chosen = found["chosen"] or {}
         if now == "edited" and found_by is None:

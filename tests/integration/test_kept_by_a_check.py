@@ -3,6 +3,7 @@
 listed, and albums that an action moves while the check goes on. With the real workers, on
 made-up music."""
 
+import asyncio
 import os
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 import pytest
 from test_unread import Client, ClientMaker, album, idle, posted, said, service
 
+from gexis_curator import jobs as jobs_module
 from gexis_curator import watch
 from gexis_curator.jobs import plain
 from gexis_curator.library import SERVICE_KEY, Libraries
@@ -66,7 +68,7 @@ def disconnect(root: Path) -> Path:
 
 
 async def test_a_library_whose_disk_isnt_connected_is_kept(
-    aiohttp_client: ClientMaker, tmp_path: Path, old: Path
+    aiohttp_client: ClientMaker, tmp_path: Path, old: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client = await service(aiohttp_client, tmp_path, "inplace")
     learnt(client)
@@ -83,12 +85,15 @@ async def test_a_library_whose_disk_isnt_connected_is_kept(
         "4 albums is kept."
     )
     assert (known(client), (await shown(client))["empty"]) == (before, True)
-    # Identify then forgets nothing either.
-    await posted(client, "/api/libraries/1/match", {})
-    assert proposals.states(1).keys() >= waiting.keys()
-    # Connected again, the next check finds it all as it was.
+    # Identify then forgets nothing either: it waits for the folder.
+    monkeypatch.setattr(jobs_module, "LOOK_AGAIN", 0.1)
+    assert (await client.post("/api/libraries/1/match", json={})).status == 202
+    await asyncio.sleep(0.5)
+    assert proposals.states(1) == waiting
+    # Connected again, it goes on by itself, and the next check finds it all as it was.
     old.rmdir()
     away.rename(old)
+    await idle(client)
     assert (await check(client))["units"]["total"] == 0
     assert (known(client), (await shown(client))["empty"]) == (before, False)
     refused, out = await posted(client, "/api/libraries/1/emptied", {})
