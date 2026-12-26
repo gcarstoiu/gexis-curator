@@ -2115,3 +2115,20 @@ def test_a_record_that_is_of_nothing_there_ends_the_search(curator: Curator) -> 
 
     reads._write = without  # type: ignore[method-assign]
     assert reads.written(1, ["Old"]) is not None
+
+
+def test_a_folder_two_renames_shared_doesnt_come_back_empty(curator: Curator) -> None:
+    """The album had left a version of it in its old folder: what the second Rename left empty
+    was the first one's, and came back with it, and the artist's folder above."""
+    root = curator.root
+    album(root)
+    song(root / "Old" / "MP3" / "1.mp3")
+    before = sorted(str(p) for p in root.rglob("*"))
+    curator.apply("Old", renamed("Old", "Band/Tide", "1.flac", "2.mp3"))
+    curator.apply("Band/Tide", renamed("Band/Tide", "Tide", "1.flac", "2.mp3"))
+    assert (root / "Old").is_dir() and not (root / "Band").exists()
+    assert outcomes(curator.undo(1, "Old", home="Tide")) == {"undone"}
+    curator.store.rehoused(2, "Band/Tide", "Old")
+    curator.results[(2, "Old")] = curator.results.pop((2, "Band/Tide"))
+    assert outcomes(curator.undo(2, "Old")) == {"undone"}
+    assert sorted(str(p) for p in root.rglob("*")) == before

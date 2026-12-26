@@ -1066,3 +1066,23 @@ async def test_what_keeps_a_later_cover_from_going_along_is_passing(
     assert await curator.undo(rename) == {"tide": UNDONE}
     assert await curator.undo(chosen) == {"tide": UNDONE}
     assert snapshot(curator.music) == before and curator.index(1) == ["tide"]
+
+
+async def test_what_changes_nothing_leaves_an_album_as_it_was(curator: Curator) -> None:
+    """The cover it has already: there is nothing to undo, and it stayed one that was written."""
+    data = picture(80, "red")
+    album(curator.music / "tide", "Tide")
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    answer = await curator.client.post(
+        "/api/uploads", data=data, headers={"Content-Type": "image/jpeg"}
+    )
+    upload = (await answer.json())["upload"]
+    first = await curator.write(1, "tide", cover={"upload": upload})
+    stood = known_as(curator, "tide")
+    again = await curator.write(1, "tide", cover={"upload": upload})
+    assert again > first and known_as(curator, "tide") == stood
+    assert [c["job"] for c in await curator.changes(1, "tide")] == [first]
+    assert await curator.undo(first) == {"tide": UNDONE}
+    assert known_as(curator, "tide") is None and snapshot(curator.music) == before

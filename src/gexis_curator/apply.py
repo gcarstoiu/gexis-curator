@@ -774,7 +774,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 **{
                     k: v
                     for k, v in found["detail"].items()
-                    if k not in ("pre_edit", "before_edit", "was", "for_rename", HELD_BY)
+                    if k not in ("pre_edit", "before_edit", "was", "at", "for_rename", HELD_BY)
                 },
                 **({"for_rename": rest} if rest else {}),
                 # What the album was before this was written, for Undo (decision 0082).
@@ -815,6 +815,8 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 )
         if into is None and "files" in detail and detail["to"] != folder:
             service.jobs.follow(library, folder, detail["to"], job["id"])
+        if was == "edited" and not service.undo.can(job["id"], folder):
+            _nothing_written(service, library, folder, job["id"])
         keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note", "pieces")
         # The music left in its old folder, which an Undo finds there again.
         stayed = {"stayed": detail["stayed"]} if "stayed" in detail else {}
@@ -1076,6 +1078,14 @@ def _without_it(
 
     left = applied.get("for_rename") if rest else None
     return standing.undone(found, of, alone, left, moved)
+
+
+def _nothing_written(service: ApplyService, library: int, folder: str, job: int) -> None:
+    """An action that found the files as it would have them, such as the cover an album has
+    already: there is nothing to undo, and the album is what it was before."""
+    found = service.proposals.find(library, folder)
+    if found is not None and found["state"] == "applied":
+        _is_now(service, found, standing.undone(found, job, lambda: False), library, folder, None)
 
 
 def _is_now(

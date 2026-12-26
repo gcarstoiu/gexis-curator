@@ -366,8 +366,10 @@ def taken_out(
 
 def _left_by_later(mine: list[Record], later: list[Record], call: Call) -> set[int]:
     """The folders this job had left empty stay away where a later write took the album on: that
-    one left them then, not those this job had made, and has them back with the rights they had.
-    Which of this job's records are its from here on."""
+    one left them then, not the album's own that this job had made, and has them back with the
+    rights they had. Which of this job's records are its from here on."""
+    after = {r["path_after"] or "" for r in mine if r["action"] in ("move", "tags")}
+    own = {os.path.dirname(p) for p in after if undoing.is_music(Path(p))}
     made = {_path(r, "after") for r in mine if r["action"] == "folder" and r["detail"].get("made")}
     folders = [r for r in mine if r["action"] == "folder" and not undoing.respelt(r)]
     left = [r for r in folders if not r["detail"].get("made") and _path(r, "before")]
@@ -376,9 +378,11 @@ def _left_by_later(mine: list[Record], later: list[Record], call: Call) -> set[i
     since = [
         r
         for r in sorted(later, key=lambda r: int(r["id"]))
-        if r["action"] == "folder" and not r["detail"].get("made") and _path(r, "before") in made
+        if r["action"] == "folder"
+        and not r["detail"].get("made")
+        and _path(r, "before") in made & own
     ]
-    if not gone or not since:
+    if not since:
         return set()
     first = [r for r in since if (r["job"], r["folder"]) == (since[0]["job"], since[0]["folder"])]
     taken = [r["id"] for r in gone]
