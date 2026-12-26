@@ -272,6 +272,7 @@ def test_the_report_names_albums_and_counts_the_tiles() -> None:
         "tracks",
         "split",
         "unmatched",
+        "names",
         "artwork",
         "unreadable",
     ]

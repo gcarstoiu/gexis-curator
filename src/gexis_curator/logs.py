@@ -153,6 +153,15 @@ _FILE_END = re.compile(
     r"|m3u8?|pls|pdf|nfo|jpe?g|png|gif|webp|bmp|tiff?|json|xml|db|zip)(?=[:'\"),;\]]|\s*$)",
     re.IGNORECASE,
 )
+# A music file named in a sentence, with what stands before its name since the last break:
+# "01 Song.mp3 is already in …" kept its name (rc.30 findings).
+_SONG = re.compile(
+    r"(?:(?<=: )|(?<=\()|(?<=“)|^)[^:(“”\n/]*?[^\s:(“”/]"
+    r"\.(?:mp3|flac|og[ga]|opus|m4[ab]|aac|wav|aiff?|wma|ape|wv|mpc|ds[fd])(?!\w)",
+    re.IGNORECASE | re.MULTILINE,
+)
+# What follows a blanked name in a path given from the library's folder: "<name>/2003 - <name>".
+_WITHIN = re.compile(r"(?<=<name>)/[^\n/]*?(?=, so |, else |, and |[.:;)\]”]|\s*$)", re.MULTILINE)
 # What the log held before a path ended where it does now: the rest of a name with an
 # apostrophe in it (rc.27 findings).
 _CUT = re.compile(r"(?<=/…)['\"](?=\w)")
@@ -205,6 +214,8 @@ class Cleaner:
     (a library's, the data folder), longest first."""
 
     roots: list[tuple[str, str]] = field(default_factory=list)
+    # The hosts of the user's own that were asked, such as a message server's.
+    own: Callable[[], Iterable[str]] = tuple
 
     def set_roots(self, roots: Iterable[tuple[str, str]]) -> None:
         kept = [(str(p).rstrip("/"), label) for p, label in roots if str(p).strip("/")]
@@ -220,18 +231,25 @@ class Cleaner:
             text = _paths(text, re.compile(here + "/"), label + "/…")
             # The folder itself, not another whose name starts as its own does.
             text = label.join(re.split(here + r"(?![\w/-]| [^\n]*/)", text))
+        text = _SONG.sub("<file>", text)
         # The names an entry is about: its album's folder, artist and titles; never inside
-        # what is already blanked.
+        # what is already blanked, nor inside a word: a short title was taken out of the
+        # curator's own words, and a name of two letters stood as it was (rc.30 findings).
         wanted = sorted(
-            {n.strip() for n in names if n and len(n.strip()) >= 3}, key=len, reverse=True
+            {n.strip() for n in names if n and len(n.strip()) >= 2}, key=len, reverse=True
         )
         if wanted:
-            pattern = re.compile("|".join(re.escape(n) for n in wanted), re.IGNORECASE)
+            pattern = re.compile(
+                r"(?<!\w)(?:" + "|".join(re.escape(n) for n in wanted) + r")(?!\w)", re.IGNORECASE
+            )
             text = "".join(
                 part if _TOKEN.fullmatch(part) else pattern.sub("<name>", part)
                 for part in _TOKEN_SPLIT.split(text)
             )
+            text = _WITHIN.sub("/…", text)
         text = _URL.sub(lambda m: f"{m.group(1)}://{m.group(2).rsplit('@', 1)[-1]}", text)
+        for host in self.own():
+            text = re.sub(rf"(?<![\w.-]){re.escape(host)}(?::\d+)?(?![\w-])", "<your server>", text)
         text = _EMAIL.sub("<email>", text)
         text = _IPV4.sub("<ip>", text)
         text = _IPV6.sub(_ipv6, text)

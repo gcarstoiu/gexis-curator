@@ -37,7 +37,7 @@ from .jobs import SCHEDULER_KEY, Jobs, Scheduler
 from .keys import KEYS_KEY
 from .library import SERVICE_KEY, Libraries
 from .library_profiles import PROFILES_KEY
-from .limits import Limiter, named, result_of
+from .limits import Limiter, named, own, result_of
 from .plugins import PLUGINS_KEY
 from .settings import Settings
 
@@ -95,7 +95,8 @@ Made by Settings → Diagnostics → Download diagnostics. It holds:
   status.json      the curator's status as Diagnostics shows it, without names
 
 What it doesn't hold: music, album, artist or track names, tags, folders and file names,
-keys, tokens or passwords, IP or email addresses, or what outside services answered.
+keys, tokens or passwords, IP or email addresses, the names of servers of your own, or
+what outside services answered.
 Albums and artists are named by their number in this curator ("album 12"), which only
 this curator can turn back into a name. Before an entry is written, anything that looks
 like a path, a web address past its host, an IP or email address, or quoted text in an
@@ -114,6 +115,9 @@ class Diagnostics:
     started: datetime = field(default_factory=lambda: datetime.now(UTC))
     # When the page last reported its own errors: at most PAGE_ERRORS a minute are logged.
     page_errors: deque[float] = field(default_factory=deque)
+
+    def __post_init__(self) -> None:
+        self.pipeline.cleaner.own = lambda: [host for host in list(self.limiter.lanes) if own(host)]
 
     def until(self) -> datetime | None:
         """Until when debugging is on, if it is: it ends by itself after 24 hours."""
@@ -571,6 +575,8 @@ def _contents(app: web.Application, status: dict[str, Any]) -> dict[str, str]:
         )
     about = {
         "curator": __version__,
+        # Which image: its release, or the commit it was built from.
+        "build": os.environ.get("CURATOR_BUILD") or None,
         "python": platform.python_version(),
         "beets": _version("beets"),
         "essentia": _version("essentia") or _version("essentia-tensorflow"),

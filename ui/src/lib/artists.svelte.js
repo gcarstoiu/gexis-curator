@@ -13,7 +13,9 @@ import { loadProfiles, profileQuery } from './profiles.svelte.js';
  *   has: string[], id: number | null,
  *   state: string | null, detail: { facts?: Record<string, string>, picture?: Found, background?: Found,
  *   bio?: Bio, bios?: Bio[], written?: { name: string }[], skipped?: string[],
- *   write_error?: string | null, changed_since?: string[], waiting?: Topic[] } | null }} Artist
+ *   write_error?: string | null, changed_since?: string[], waiting?: Topic[] } | null,
+ *   ways?: { name: string, albums: number, known: boolean, apart: string }[] }} Artist
+ * @typedef {{ id: string, name: string }} Credited One of an album's artists: its MusicBrainz artist, where its files name one, and its name in them.
  * @typedef {{ release: string, credits: { mbid: string, name: string }[], shown: string, picked: boolean,
  *   written: { name: string, mbid: string }[] }} Shared
  * @typedef {'picture' | 'background' | 'bio'} Topic
@@ -74,16 +76,32 @@ async function act(path, body = {}) {
 export const putBackArtists = (ids) => act(`/api/libraries/${current()?.id}/artists/put-back`, ids ? { artists: ids } : {});
 /** The artist shown with an album credited to several (decision 0080). @param {string} folder @param {string} mbid */
 export const pickAlbumArtist = (folder, mbid) => act(`/api/libraries/${current()?.id}/album/artist`, { folder, mbid });
+/** One way to write an artist's name on all of its albums (rc.30 findings). @param {string} mbid @param {string} name */
+export const writeOneName = (mbid, name) => act(`/api/libraries/${current()?.id}/artists/name`, { mbid, name });
 /** The biography shown for an artist, among those found (decision 0080). @param {string} mbid @param {string} source */
 export const pickBio = (mbid, source) => act(`/api/libraries/${current()?.id}/artists/bio`, { mbid, source });
 
+/** @param {string} name */
+const low = (name) => (name ?? '').toLocaleLowerCase();
+
+/** Who an album credits: by its MusicBrainz artist, which is one whatever its albums' tags
+ *  write (rc.30 findings), else by name, in any of the ways they write it.
+ * @param {Artist[]} rows @returns {(c: Credited) => Artist | null} */
+export function whoIn(rows) {
+  const byId = new Map(rows.map((a) => [a.mbid, a]));
+  /** @type {Map<string, Artist>} */
+  const byName = new Map();
+  for (const a of rows) for (const n of [a.name, ...(a.ways ?? []).map((w) => w.name)]) if (n && !byName.has(low(n))) byName.set(low(n), a);
+  return (c) => byId.get(c.id) ?? byName.get(low(c.name)) ?? null;
+}
+
 /**
- * An artist's picture by name, as Library's filters and actions read it (decisions 0053,
- * 0080): 'saved' in its folder, 'kept' in the curator for one without a folder of its own
- * (0107), or 'none'. @param {Map<string, Artist>} byName
+ * An artist's picture, as Library's filters and actions read it (decisions 0053, 0080):
+ * 'saved' in its folder, 'kept' in the curator for one without a folder of its own (0107), or
+ * 'none'. @param {(c: Credited) => Artist | null} whoOf
  */
-export const pictureIn = (byName) => (/** @type {string} */ name) => {
-  const who = byName.get((name ?? '').toLocaleLowerCase());
+export const pictureIn = (whoOf) => (/** @type {Credited} */ c) => {
+  const who = whoOf(c);
   if (!who) return 'none';
   if (who.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg')) return 'saved';
   return who.detail?.picture && ['kept', 'written', 'writing'].includes(who.state ?? '') ? 'kept' : 'none';
@@ -92,23 +110,31 @@ export const pictureIn = (byName) => (/** @type {string} */ name) => {
 /** The artists an album is credited to, in order, when several (decision 0080). @param {string} folder */
 export const creditsOf = (folder) => artists.albums[folder]?.credits ?? [];
 
-/** The album artists an album is credited to, by name: each, when several (decision 0080),
- * else its album artist. @param {{ artist?: string, albumartists?: string[] }} a @param {string} [none] */
-export const creditedNames = (a, none = '') => ((a.albumartists?.length ?? 0) > 1 ? /** @type {string[]} */ (a.albumartists) : [a.artist || none]);
+/** The album artists an album is credited to: each, when several (decision 0080), else its
+ * album artist. @param {{ artist?: string, albumartists?: string[], mbartist?: string, mbartists?: string[] }} a @param {string} [none] @returns {Credited[]} */
+export function creditedOf(a, none = '') {
+  const names = a.albumartists ?? [];
+  if (names.length < 2) return [{ id: a.mbartist ?? '', name: a.artist || none }];
+  const ids = a.mbartists?.length === names.length ? a.mbartists : [];
+  return names.map((name, i) => ({ id: ids[i] ?? '', name }));
+}
+/** What tells one credited artist from another. @param {Credited} c @param {(c: Credited) => Artist | null} [whoOf] */
+export const keyOf = (c, whoOf) => whoOf?.(c)?.mbid || c.id || `~${low(c.name)}`;
 
 /** Credited to nobody in particular, so to no artist a picture could be found of: MusicBrainz's
  * Various Artists. @param {{ artist?: string, mbartist?: string }} a */
 export const byVarious = (a) => a.mbartist === '89ad4ac3-39f7-470e-963a-56509c546377' || a.artist === 'Various Artists';
 
 /** The artists an album is credited to who have no picture yet: each, when several (decision
- * 0080). @param {{ artist?: string, albumartists?: string[], mbartist?: string }} a @param {(name: string) => string} picture */
-export const unpictured = (a, picture) => (byVarious(a) ? [] : creditedNames(a).filter((n) => !!n && picture(n) === 'none'));
+ * 0080). @param {{ artist?: string, albumartists?: string[], mbartist?: string, mbartists?: string[] }} a @param {(c: Credited) => string} picture */
+export const unpictured = (a, picture) => (byVarious(a) ? [] : creditedOf(a).filter((c) => !!c.name && picture(c) === 'none'));
 
-/** The artists these albums are credited to who have no picture yet, each once.
- * @param {{ artist?: string, albumartists?: string[], mbartist?: string }[]} albums */
+/** The artists these albums are credited to who have no picture yet, each once, by name.
+ * @param {{ artist?: string, albumartists?: string[], mbartist?: string, mbartists?: string[] }[]} albums */
 export function unpicturedOf(albums) {
-  const picture = pictureIn(new Map(list.map((a) => [a.name.toLocaleLowerCase(), a])));
-  return [...new Set(albums.flatMap((a) => unpictured(a, picture)))];
+  const whoOf = whoIn(list);
+  const picture = pictureIn(whoOf);
+  return [...new Map(albums.flatMap((a) => unpictured(a, picture)).map((c) => [keyOf(c, whoOf), whoOf(c)?.name || c.name])).values()];
 }
 
 /** Initials for an artist without a picture (the Artists view, decision 0053). @param {string} name */

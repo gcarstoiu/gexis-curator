@@ -11,16 +11,18 @@
   import ConfirmSheet from '../shared/ConfirmSheet.svelte';
   import ReleaseTypesSheet from '../shared/ReleaseTypesSheet.svelte';
   import FindArtSheet from '../shared/FindArtSheet.svelte';
+  import OneNameSheet from './OneNameSheet.svelte';
   import { go } from '../../lib/router.svelte.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { coverUrl } from '../../lib/albums.svelte.js';
-  import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed, loadArtists, creditedNames, initials, shade } from '../../lib/artists.svelte.js';
+  import { coverShown, coverMissed } from '../../lib/albums.svelte.js';
+  import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed, loadArtists, creditedOf, initials, shade } from '../../lib/artists.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
-  /** @type {{ name: string, albums: Album[], who?: import('../../lib/artists.svelte.js').Artist, from: string,
+  /** id: its MusicBrainz artist, where its albums name one.
+   * @type {{ name: string, id?: string, albums: Album[], who?: import('../../lib/artists.svelte.js').Artist, from: string,
    *   back: () => void, openAlbum: (folder: string) => void, select: (folders: string[]) => void }} */
-  let { name, albums, who, from, back, openAlbum, select } = $props();
+  let { name, id = '', albums, who, from, back, openAlbum, select } = $props();
   let asking = $state(false);
   let singles = $state(false);
   let typesOpen = $state(false);
@@ -38,15 +40,18 @@
     if (seenEnded >= 0 && ended !== seenEnded) untrack(loadArtists);
     seenEnded = ended;
   });
-  /** @type {Record<string, boolean>} */
-  let broken = $state({});
   let picBroken = $state(false);
 
+  // One name for it, where its albums write it in several ways (rc.30 findings).
+  let naming = $state(false);
+  const spelt = $derived(new Set([name, ...(who?.ways ?? []).map((w) => w.name)].map((n) => n.toLocaleLowerCase())));
+  /** Whether a credited artist is this one: by its MusicBrainz artist, else by name. @param {import('../../lib/artists.svelte.js').Credited} c */
+  const isIt = (c) => (c.id && (who?.mbid || id) ? c.id === (who?.mbid || id) : spelt.has(c.name.toLocaleLowerCase()));
   // Its albums, and those credited to it with other artists (decision 0080).
-  const own = $derived(albums.filter((a) => creditedNames(a, 'No artist tag').includes(name)).sort((x, y) => (x.year ?? 9999) - (y.year ?? 9999) || x.title.localeCompare(y.title)));
-  const on = $derived(albums.filter((a) => !creditedNames(a).includes(name) && (a.artists ?? []).includes(name)));
+  const own = $derived(albums.filter((a) => creditedOf(a, 'No artist tag').some(isIt)).sort((x, y) => (x.year ?? 9999) - (y.year ?? 9999) || x.title.localeCompare(y.title)));
+  const on = $derived(albums.filter((a) => !creditedOf(a).some(isIt) && (a.artists ?? []).some((n) => spelt.has(n.toLocaleLowerCase()))));
   /** The other artists an album is credited to. @param {Album} a */
-  const withOthers = (a) => creditedNames(a).filter((n) => n !== name);
+  const withOthers = (a) => creditedOf(a).filter((c) => !isIt(c)).map((c) => c.name);
   /** @param {string[]} items */
   const andList = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : (items[0] ?? ''));
   // The albums shown with it, into whose folders its picture and biography go (0080).
@@ -67,7 +72,7 @@
       ? `Kept in the curator, and written into ${name}’s own folder${shownWith.length ? ` and the folder of ${andList(shownWith)}` : ''}. Put back, on this page, removes it.`
       : `Kept in the curator: ${name} has no folder of its own.${shownWith.length ? ` Also written into the folder of ${andList(shownWith)}, shown with ${name}. Put back, on this page, removes it.` : ` Written into an album’s folder only when the album is shown with ${name}.`}`,
   );
-  const mbid = $derived(who?.mbid || own.map((a) => a.mbartist).find((m) => m) || '');
+  const mbid = $derived(who?.mbid || id || own.map((a) => a.mbartist).find((m) => m) || '');
   const pic = $derived(who && !picBroken ? artistPicture(who) : null);
 
   /** @param {Album} a */
@@ -154,6 +159,12 @@
         {#if chip}<span class="cq-chip {chip.cls}">{chip.text}</span>{/if}
       </div>
       {#if who}<p class="ap-facts">{factsLine(who)}</p>{/if}
+      {#if who?.ways}
+        <div class="ap-ways">
+          <p>Its albums write the name in {who.ways.length} ways, so players show {who.ways.length === 2 ? 'two' : 'several'} artists: {#each who.ways as w, i (w.name)}{i ? ', ' : ''}<strong>{w.name}</strong> on {w.albums}{w.apart ? ` (it differs in ${w.apart})` : ''}{/each}.</p>
+          <button type="button" class="cq-btn cq-btn--primary" onclick={() => (naming = true)}>Use one name…</button>
+        </div>
+      {/if}
       {#if mbid || who?.detail?.bio?.page}
         <div class="ap-links">
           {#if mbid}<a href={`https://musicbrainz.org/artist/${mbid}`} target="_blank" rel="noopener noreferrer">MusicBrainz ↗</a>{/if}
@@ -201,9 +212,9 @@
       <h3 class="cq-h2" style="margin: 0;">In your library · {own.length} {own.length === 1 ? 'album' : 'albums'}</h3>
       <div class="ap-grid">
         {#each own as a (a.folder)}
-          {@const url = broken[a.folder] ? null : coverUrl(a, true)}
+          {@const url = coverShown(a, true)}
           <button type="button" class="ap-card" onclick={() => openAlbum(a.folder)}>
-            {#if url}<img class="ap-cover" src={url} alt="" loading="lazy" onerror={() => (broken = { ...broken, [a.folder]: true })} />{:else}<span class="ap-cover is-none">{code(a.title) || 'No cover'}</span>{/if}
+            {#if url}<img class="ap-cover" src={url} alt="" loading="lazy" onerror={() => coverMissed(a, true)} />{:else}<span class="ap-cover is-none">{code(a.title) || 'No cover'}</span>{/if}
             <span class="ap-t">{a.title}</span>
             <span class="ap-m">{a.year ?? 'No year'}{withOthers(a).length ? ` · with ${withOthers(a).join(' & ')}` : ''}</span>
           </button>
@@ -254,6 +265,10 @@
   {/if}
 </div>
 
+{#if naming && who?.ways}
+  <OneNameSheet {who} close={() => (naming = false)} />
+{/if}
+
 {#if typesOpen}
   <ReleaseTypesSheet groups={others} close={() => (typesOpen = false)} />
 {/if}
@@ -294,6 +309,8 @@
   .ap-big { width: 100%; max-width: 200px; aspect-ratio: 1 / 1; border-radius: 50%; object-fit: cover; }
   .ap-big.is-none { display: grid; place-items: center; border: 1px dashed var(--line-strong); color: var(--ink-quiet); font-weight: 600; box-sizing: border-box; }
   .ap-facts { margin: 0; font-size: 14px; color: var(--ink-muted); }
+  .ap-ways { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid rgba(224, 167, 88, 0.45); background: rgba(224, 167, 88, 0.08); font-size: 15px; }
+  .ap-ways p { flex: 1 1 320px; margin: 0; overflow-wrap: anywhere; }
   .ap-links { display: flex; flex-wrap: wrap; gap: 14px; }
   .ap-links a { color: var(--accent-lms); font-weight: 600; font-size: 14px; }
   .ap-bio { margin: 0; color: var(--ink-body); line-height: 1.5; max-width: 70ch; }

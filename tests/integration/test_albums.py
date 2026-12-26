@@ -107,6 +107,16 @@ async def test_one_album_with_its_tracks(client: Client) -> None:
     assert (await get(client, "/api/libraries/1/album", folder="Nowhere"))[0] == 404
 
 
+async def test_only_lossy_tracks_are_counted_by_bit_rate(client: Client) -> None:
+    """Home's two graphs (rc.30 findings): the bits of a lossless track's samples, and the bit
+    rate of a lossy one, which counted the lossless too."""
+    facts = await (await client.get("/api/libraries/1/facts")).json()
+    formats = {f["format"]: f["n"] for f in facts["formats"]}
+    assert formats["FLAC"] == facts["lossless"] > 0 and formats["MP3"] > 0
+    assert sum(b["n"] for b in facts["bitrates"]) == sum(formats.values()) - formats["FLAC"]
+    assert sum(d["n"] for d in facts["bitdepths"]) == formats["FLAC"]
+
+
 async def test_covers_from_the_folder_or_the_files(client: Client) -> None:
     saved = await client.get("/api/libraries/1/album/cover", params={"folder": "Covered"})
     assert (saved.status, await saved.read()) == (200, b"\xff\xd8 a cover file")

@@ -327,6 +327,8 @@ class Libraries:
         # Told when a library is added, changed or removed, and when a report is kept
         # (events.py).
         self.changed: Callable[[int | None], None] = _quiet
+        # Told of each folder whose files were just read, or written, by its library.
+        self.read_in: Callable[[int, str], None] = lambda _library, _folder: None
         self.reported: Callable[[int | None], None] = _quiet
         # How often each library's folders or their summaries have changed since the start,
         # and what was worked out from them at a count: asked for by every screen, over and
@@ -685,6 +687,7 @@ class Libraries:
                 (json.dumps(describe(album)) if album else None, library, folder),
             )
         self.touched(library)
+        self.read_in(library, folder)
 
     def moved(
         self,

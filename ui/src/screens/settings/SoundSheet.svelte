@@ -7,7 +7,7 @@
   import { isOk } from '../../lib/api.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { sound, saveSound, getModels, removeModels } from '../../lib/sound.svelte.js';
+  import { sound, holds, loadSound, saveSound, getModels, removeModels } from '../../lib/sound.svelte.js';
   import { changeProfile, profileQuery } from '../../lib/profiles.svelte.js';
   import { WHEN, PRIORITY, LEVELS } from './mock.js';
 
@@ -18,7 +18,10 @@
   let busy = $state(false);
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
-  onMount(() => dialog?.focus());
+  onMount(() => {
+    dialog?.focus();
+    if (what === 'at') loadSound();
+  });
 
   let when = $state(sound.settings.when);
   let from = $state(sound.settings.from);
@@ -27,6 +30,9 @@
   const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
   const timesOk = $derived(when !== 'between' || (clock.test(from) && clock.test(until) && from !== until));
   const gb = (/** @type {number} */ bytes) => `${Math.round(bytes / 1e9)} GB`;
+  const tenth = (/** @type {number} */ x) => `${x.toFixed(1)} GB`;
+  const server = $derived(sound.server);
+  const mem = $derived(holds(at));
 
   const TITLES = {
     when: 'When it runs',
@@ -99,14 +105,21 @@
         <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !timesOk} onclick={() => save(when === 'between' ? { when, from, until } : { when }, when === 'paused' ? 'Analysis paused · the album in progress finishes first' : when === 'between' ? `The analysis runs between ${from} and ${until}` : 'The analysis runs any time')}>Save</button>
       </div>
     {:else if what === 'at'}
-      <p class="cq-sub" style="margin: 0;">Each album is analysed on one processor core, so more albums at once finish sooner and use more of the server. This server: {sound.server.cores} {sound.server.cores === 1 ? 'core' : 'cores'}{sound.server.memory ? `, ${gb(sound.server.memory)} of memory` : ''}.</p>
+      <p class="cq-sub" style="margin: 0;">
+        Each album is analysed on one processor core. This server has {server.real} {server.real === 1 ? 'core' : 'cores'}{server.cores > server.real ? `, each running ${Math.round(server.cores / server.real)} threads` : ''}{server.memory ? `, and ${gb(server.memory)} of memory` : ''}.{server.cores > server.real ? ` More than ${server.real} ${server.real === 1 ? 'album' : 'albums'} at once bring little: two then share a core.` : ''}
+      </p>
       <div class="cq-row" style="gap: 8px; align-items: center;">
         <button type="button" class="cq-btn cq-btn--quiet" aria-label="Fewer" disabled={at <= 1} onclick={() => (at = Math.max(1, at - 1))}>−</button>
         <span class="so-n" aria-live="polite">{at}</span>
         <button type="button" class="cq-btn cq-btn--quiet" aria-label="More" disabled={at >= sound.server.cores} onclick={() => (at = Math.min(sound.server.cores, at + 1))}>+</button>
         <span class="cq-hint">up to {sound.server.cores}</span>
       </div>
-      <p class="cq-hint" style="margin: 0;">{at === 1 ? 'One album needs' : `${at} albums need`} up to {(2.4 * at).toFixed(1)} GB of memory on very long tracks{sound.server.memory && 2.4e9 * at > sound.server.memory ? ': more than this server has' : ''}.</p>
+      <!-- As measured, not each at the most a track can take (rc.30 findings; R30-sound.dc.html). -->
+      <div class="so-mem">
+        <div><b>{tenth(mem.all)}</b><span>of memory for {at === 1 ? 'one album' : `${at} albums`}</span><small>{tenth(mem.each)} each, as measured{server.memory && mem.all * 1e9 > server.memory ? ' · more than this server has' : ''}</small></div>
+        <div><b>{tenth(mem.long)}</b><span>for one track of 40 minutes</span><small>the longest analysed</small></div>
+        {#if server.held}<div><b>{tenth(server.held.bytes / 1e9)}</b><span>held now</span><small>by the {server.held.albums === 1 ? 'one' : server.held.albums} at work</small></div>{/if}
+      </div>
       <div class="cq-row">
         <button type="button" class="cq-btn cq-btn--primary" disabled={busy} onclick={() => save({ at }, `${at} ${at === 1 ? 'album' : 'albums'} at the same time · from the next album`)}>Save</button>
       </div>
@@ -154,6 +167,11 @@
   .so-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: 14px; color: var(--ink-body); }
   .so-facts dt { color: var(--ink-quiet); }
   .so-facts dd { margin: 0; }
+  .so-mem { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .so-mem div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--r-md); background: var(--fill); }
+  .so-mem b { font: 700 20px var(--font-mono); }
+  .so-mem span { font-size: 14px; color: var(--ink-body); }
+  .so-mem small { font-size: 13px; color: var(--ink-quiet); }
   /* The number between − and +, centred in a box as tall as they are (rc.6 findings). */
   .so-n { min-width: 4em; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; border: 1px solid var(--line-strong); font: 600 16px var(--font-mono); color: var(--ink-body); }
 </style>

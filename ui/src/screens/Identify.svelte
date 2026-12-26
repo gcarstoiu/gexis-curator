@@ -26,6 +26,7 @@
   import SortSheet from './identify/SortSheet.svelte';
   import FindSheet from './identify/FindSheet.svelte';
   import UnreadList from './identify/UnreadList.svelte';
+  import OtherSource from './identify/OtherSource.svelte';
   import { albums } from '../lib/albums.svelte.js';
   import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts, grouped } from '../lib/folders.svelte.js';
   import { match, loadDetail, loadProposals, region, differs, score, needed } from '../lib/matching.svelte.js';
@@ -879,6 +880,8 @@
         </div>
       </div>
     {/if}
+
+    {#if ['pick', 'none'].includes(filter) && shown.length}<OtherSource />{/if}
 
     {#if filter === 'dupes'}
       <IdentifyCopies />

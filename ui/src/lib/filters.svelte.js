@@ -4,7 +4,7 @@
 // values takes any of them. Saved filters are kept by the service, for every library.
 import { textOrder } from './sorting.js';
 import { api, isOk } from './api.js';
-import { creditedNames, unpictured } from './artists.svelte.js';
+import { creditedOf, unpictured } from './artists.svelte.js';
 
 /** @typedef {import('./albums.svelte.js').Album} Album */
 /**
@@ -13,7 +13,7 @@ import { creditedNames, unpictured } from './artists.svelte.js';
  *   amount?: number, unit?: 'minutes' | 'hours' | 'days' | 'weeks' }} Cond
  * @typedef {{ name: string, conds: Cond[] }} Saved
  * @typedef {{ sections: Map<string, Set<string>>, titles: Map<string, string>,
- *   picture: (name: string) => string, now: number }} Context
+ *   picture: (c: import('./artists.svelte.js').Credited) => string, now: number }} Context
  * @typedef {{ id: string, label: string, kind: 'text' | 'chips' | 'range' | 'folders' | 'since', note: string,
  *   options?: (albums: Album[], ctx: Context) => { value: string, label: string, n: number }[],
  *   test: (a: Album, c: Cond, ctx: Context) => boolean, files?: boolean, keepCase?: boolean }} Field
@@ -259,8 +259,8 @@ export const FIELDS = [
     note: 'The album artist’s picture, in its own folder; kept in the curator for an artist without one.',
     ...chips([
       // Each artist an album is credited to, when several (decision 0080; rc.20 findings).
-      ['saved', 'Saved', (a, ctx) => creditedNames(a).some((n) => ctx.picture(n) === 'saved')],
-      ['kept', 'Kept in the curator', (a, ctx) => creditedNames(a).some((n) => ctx.picture(n) === 'kept')],
+      ['saved', 'Saved', (a, ctx) => creditedOf(a).some((c) => ctx.picture(c) === 'saved')],
+      ['kept', 'Kept in the curator', (a, ctx) => creditedOf(a).some((c) => ctx.picture(c) === 'kept')],
       ['none', 'None', (a, ctx) => unpictured(a, ctx.picture).length > 0],
     ]),
   },

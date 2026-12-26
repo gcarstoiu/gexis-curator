@@ -57,5 +57,8 @@ EXPOSE 8484
 VOLUME ["/config"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/api/health' % os.environ['CURATOR_PORT'], timeout=4)"]
+# The release or the commit it was built from, for the diagnostics.
+ARG CURATOR_BUILD=
+ENV CURATOR_BUILD=$CURATOR_BUILD
 ENTRYPOINT ["curator-entrypoint"]
 CMD ["python", "-m", "gexis_curator"]

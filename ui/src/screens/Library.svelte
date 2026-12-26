@@ -26,7 +26,7 @@
   import MovingCard from './library/MovingCard.svelte';
   import { sources } from '../lib/moving.svelte.js';
   import { match, region } from '../lib/matching.svelte.js';
-  import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, status } from '../lib/albums.svelte.js';
+  import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, coverShown, coverMissed, status } from '../lib/albums.svelte.js';
   import { releaseFacts, LABELS, audioLine, loudnessLine, showDate } from '../lib/tags.js';
   import { shownLyrics } from '../lib/lyrics.svelte.js';
   import FilterBar from './library/FilterBar.svelte';
@@ -43,7 +43,7 @@
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import ArtistGrid from './library/ArtistGrid.svelte';
   import ArtistPage from './library/ArtistPage.svelte';
-  import { artists as artistInfo, loadArtists, creditsOf, pictureIn, byVarious } from '../lib/artists.svelte.js';
+  import { artists as artistInfo, loadArtists, creditsOf, creditedOf, keyOf, pictureIn, whoIn, byVarious } from '../lib/artists.svelte.js';
   import { filter, applied } from '../lib/filters.svelte.js';
 
   /** @typedef {import('../lib/albums.svelte.js').Album} Album */
@@ -82,8 +82,6 @@
   let editing = $state(null);
   /** @type {string[] | null} */
   let together = $state(null);
-  /** @type {Record<string, boolean>} */
-  let broken = $state({});
 
   onMount(() => {
     loadLyrics();
@@ -201,7 +199,7 @@
       titles.set(s.section, s.title);
       sections.set(s.section, new Set(s.findings.map((/** @type {{ album: string }} */ f) => f.album)));
     }
-    return { sections, titles, picture: pictureIn(byName), now: clock };
+    return { sections, titles, picture: pictureIn(whoOf), now: clock };
   });
   // What Library's actions read of each album: the library's names, whether lyrics are on,
   // each artist's picture (decision 0079).
@@ -233,7 +231,7 @@
     void library?.id;
     untrack(loadArtists);
   });
-  const byName = $derived(new Map(artistInfo.list.map((a) => [a.name.toLocaleLowerCase(), a])));
+  const whoOf = $derived(whoIn(artistInfo.list));
   // The groups, cut to what shows before "Show more".
   const groups = $derived.by(() => {
     /** @type {{ head: string, items: Album[] }[]} */
@@ -275,7 +273,7 @@
   function meta(a) {
     return [a.artist || 'No artist tag', a.year].filter(Boolean).join(' · ');
   }
-  const artists = $derived(new Set(identified.filter((a) => a.artist && a.artist !== 'Various Artists').map((a) => a.artist)).size);
+  const artists = $derived(new Set(identified.filter((a) => a.artist && !byVarious(a)).flatMap((a) => creditedOf(a).map((c) => keyOf(c, whoOf)))).size);
   const checkedAt = $derived(check?.finished ?? lib.report?.created ?? null);
   const unchecked = $derived(here && albums.list.length === 0 && !checkedAt);
   // Where its albums come from another folder (decision 0092).
@@ -482,7 +480,7 @@
     // shown with it (decision 0080), never the credit as a whole (rc.20 findings).
     const shared = artistInfo.albums[a.folder];
     const name = (shared && shared.credits.find((c) => c.mbid === shared.shown)?.name) || a.artist || '';
-    const who = name ? byName.get(name.toLocaleLowerCase()) : null;
+    const who = name ? whoOf({ id: (shared && shared.shown) || a.mbartist || '', name }) : null;
     const mbid = (shared && shared.shown) || who?.mbid || a.mbartist || '';
     const pictured = !!who && (who.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg') || !!who.detail?.picture);
     return ACTIONS.map(([id, label]) => {
@@ -513,16 +511,20 @@
       return { id, label, says, done: !miss || go === null, btn, go, off: busy || coming };
     });
   });
-  const NAMES = /** @type {Record<string, string>} */ ({ ...Object.fromEntries(ACTIONS.map(([id, label]) => [id, label])), edit: 'Edit together' });
+  const NAMES = /** @type {Record<string, string>} */ ({ ...Object.fromEntries(ACTIONS.map(([id, label]) => [id, label])), edit: 'Edit together', names: 'One name' });
 
   /** The artist's page: the album's, or one of those it is credited to (decision 0080). @param {string} [name] */
   function byArtist(name) {
-    if (album) openHere({ artist: name ?? album.artist, from: album.title });
+    if (!album) return;
+    const c = creditedOf(album).find((x) => !name || x.name === name) ?? { id: '', name: name ?? album.artist };
+    openHere({ artist: whoOf(c)?.name || c.name, id: c.id, from: album.title });
   }
   const credited = $derived(album ? creditsOf(album.folder) : []);
+  const artist = $derived(artistOpen ? whoOf({ id: route.opened?.id ?? '', name: artistOpen }) : null);
   /** Select an artist's albums, from its page. @param {string[]} folders */
   function selectThese(folders) {
-    q = artistOpen ?? '';
+    // Its albums, under whatever name of its they are, and nothing else in the way.
+    q = artist?.ways ? '' : (artistOpen ?? '');
     view = 'albums';
     picking = true;
     picked = [...folders];
@@ -565,9 +567,9 @@
   {#if list.length}<span class="lb-needs">{#each list as [id, label, lacks] (id)}<span class="lb-need" style="background: {COLOR[id]}26;" title="{label}: {lacks}">{@html icon(id)}<span class="cq-visually-hidden">{label}: {lacks}</span></span>{/each}</span>{/if}
 {/snippet}
 {#snippet cover(/** @type {Album} */ a, /** @type {string} */ none)}
-  {@const url = broken[a.folder] ? null : coverUrl(a, true)}
+  {@const url = coverShown(a, true)}
   <span class="lb-cover {url ? '' : 'is-none'}"
-    >{#if url}<img src={url} alt="" loading="lazy" onerror={() => (broken = { ...broken, [a.folder]: true })} />{:else}{none}{/if}{#if picking}<span
+    >{#if url}<img src={url} alt="" loading="lazy" onerror={() => coverMissed(a, true)} />{:else}{none}{/if}{#if picking}<span
         class="lb-pick {picked.includes(a.folder) ? 'is-on' : ''}"
         aria-hidden="true"><span class="cq-check__box"></span></span
       >{:else if doubled.has(a.folder)}<span class="lb-twice" title={doubled.get(a.folder)}>{@html icon('dupes')}<span class="cq-visually-hidden">{doubled.get(a.folder)}</span></span>{/if}</span
@@ -580,7 +582,8 @@
       <ArtistPage
         name={artistOpen}
         albums={albums.list}
-        who={byName.get(artistOpen.toLocaleLowerCase())}
+        id={route.opened?.id}
+        who={artist ?? undefined}
         from={route.opened?.from ?? 'Library'}
         back={goBack}
         openAlbum={(folder) => openHere({ album: folder, from: artistOpen ?? 'Library' })}
@@ -593,11 +596,11 @@
 {:else if sel !== null && !album}
   <div class="cq-page" style="max-width: none;"><ListWait what="list of albums" covers failed={albums.failed} again={loadAlbums} /></div>
 {:else if album}
-  {@const url = broken[album.folder] ? null : coverUrl(album)}
+  {@const url = coverShown(album)}
   <div class="cq-page" style="max-width: none;">
     <button type="button" class="lb-goback" onclick={goBack}>‹ {route.opened?.from ?? 'Library'}</button>
     <article class="rl" aria-label={album.title}>
-      <div class="lb-big {url ? '' : 'is-none'}">{#if url}<img src={url} alt="" />{:else}No cover{/if}</div>
+      <div class="lb-big {url ? '' : 'is-none'}">{#if url}<img src={url} alt="" onerror={() => album && coverMissed(album)} />{:else}No cover{/if}</div>
       <div class="rl-main">
         <div class="cq-stack" style="gap: 6px;">
           <h1 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{titled(album)}</h1>
@@ -814,7 +817,7 @@
         {/if}
 
         {#if view === 'artists' && shown.length}
-          <ArtistGrid albums={shown} {byName} open={(name) => openHere({ artist: name, from: 'Library' })} />
+          <ArtistGrid albums={shown} {whoOf} open={(name, id) => openHere({ artist: name, id, from: 'Library' })} />
         {/if}
 
         {#each groups as g (g.head)}
