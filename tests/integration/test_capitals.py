@@ -123,6 +123,24 @@ def renamed(root: Path, to: str, **more: Any) -> dict[str, Any]:
     }
 
 
+def test_a_list_is_corrected_once_and_by_the_name_it_has(folding: Path) -> None:
+    """Found under both ways to write its folder, it was corrected by its old one, or twice: what
+    was written to it later wasn't known for the same file's, and Undo left it as it was."""
+    old = folding / "the band" / "2001 - tide"
+    album(old)
+    (old / "all.m3u").write_text("01 song 1.mp3\n02 song 2.mp3\n")
+    slots = Slots()
+    given = renamed(folding, "The Band/2001 - Tide")
+    done = applying.apply_album("the band/2001 - tide", given, slots)  # type: ignore[arg-type]
+    assert done["state"] == "applied" and done["lists"] == 1, done
+    [record] = [r for r in slots.records if r["action"] == "file"]
+    new = folding / "The Band" / "2001 - Tide" / "all.m3u"
+    assert record["path_before"] == record["path_after"] == str(new)
+    assert new.read_text() == "01 Song 1.mp3\n02 Song 2.mp3\n"
+    assert not slots.undone()
+    assert (old / "all.m3u").read_text() == "01 song 1.mp3\n02 song 2.mp3\n"
+
+
 def test_capitals_are_corrected_and_come_back(folding: Path) -> None:
     album(folding / "the band" / "2001 - tide")
     (folding / "the band" / "artist.jpg").write_bytes(b"picture")

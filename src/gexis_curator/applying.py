@@ -2302,8 +2302,12 @@ def _lists_renamed(
     # One left in another library's folder stays as it is: the two may be mounted apart.
     for folder in (here, *pieces) if album.root is not None else ():
         for name in sorted(os.listdir(folder)) if folder.is_dir() and folder != root else ():
-            if Path(name).suffix.lower() in lists.ENDINGS:
-                found.setdefault(folder / name, folder / name)
+            # By one name each, also where the folder only got other capitals: its record is
+            # found by the name it has now.
+            if Path(name).suffix.lower() in lists.ENDINGS and not any(
+                writing.itself(folder / name, path) for path in found
+            ):
+                found[folder / name] = folder / name
     moved = lists.Moved(went, str(root))
     corrected, unread = 0, []
     for path, was in sorted(found.items()):
