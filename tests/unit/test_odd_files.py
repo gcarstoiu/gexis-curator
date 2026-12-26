@@ -239,6 +239,20 @@ def test_a_link_to_another_albums_track_is_left_alone(tmp_path: Path) -> None:
     assert undone(slots) == [] and mine.read_bytes() == before and link.is_symlink()
 
 
+def test_a_clean_copy_has_what_a_link_points_to(tmp_path: Path) -> None:
+    other = song(tmp_path / "library" / "Other", name="9")
+    root, copies = tmp_path / "library", tmp_path / "copies"
+    copies.mkdir()
+    song(root)
+    link = root / "Old" / "2.flac"
+    link.symlink_to(other)
+    given = params(root, ["1.flac", "2.flac"], mode="copy", place="copy", target=str(copies))
+    assert apply(given)["state"] == "applied"
+    copy = copies / "Old" / "2.flac"
+    assert not copy.is_symlink() and copy.read_bytes() == other.read_bytes()
+    assert link.is_symlink()
+
+
 def test_the_audio_is_found_past_a_damaged_tag(tmp_path: Path) -> None:
     path = song(tmp_path, "mp3")
     end = path.stat().st_size
