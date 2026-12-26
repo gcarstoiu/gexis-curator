@@ -2,13 +2,16 @@
 """What the scan reads of a file beyond the kept tags, for the Library's filters (decision
 0053): its rate and depth, and whether it has lyrics, a tempo, a key and moods."""
 
+import os
 import shutil
 from pathlib import Path
 
+import mutagen
+import pytest
 from mediafile import MediaFile
 
-from gexis_curator import several
-from gexis_curator.scan import READ_VERSION, read_file
+from gexis_curator import scan, several
+from gexis_curator.scan import READ_VERSION, read_file, read_folder
 
 AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 
@@ -63,3 +66,41 @@ def test_the_album_artists_a_file_credits(tmp_path: Path) -> None:
     shutil.copyfile(AUDIO / "silence.flac", several_values)
     several.write(several_values, {"albumartist": ["Tin Roof", "Kite Season"]}, False)
     assert read_file(several_values)["tags"]["albumartists"] == ["Tin Roof", "Kite Season"]
+
+
+def test_a_part_that_cant_be_read_is_left_out_and_named(tmp_path: Path) -> None:
+    """A damaged picture, or lyrics no one may open: the file's album failed whole, and was
+    neither in the library nor listed."""
+    for name in ("01.ogg", "02.ogg", "03.mp3"):
+        shutil.copyfile(AUDIO / f"silence{Path(name).suffix}", tmp_path / name)
+    song = mutagen.File(tmp_path / "02.ogg")
+    song["title"], song["metadata_block_picture"] = "Song", "not a picture at all"
+    song.save()
+    words = tmp_path / "03.lrc"
+    words.write_text("[00:00.10] la\n")
+    os.chmod(words, 0)
+    found = read_folder("", {"root": str(tmp_path), "known": {}, "stale": []}, None)["files"]  # type: ignore[arg-type]
+    assert [f.get("error") for f in found] == [None] * 3
+    assert [f["extra"].get("unread") for f in found] == [
+        None,
+        ["a picture"],
+        ["the lyrics beside it"],
+    ]
+    assert (found[1]["tags"]["title"], found[1]["images"]) == ("Song", 0)
+
+
+def test_a_file_the_tag_layer_stumbles_over_is_one_that_cant_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("01.mp3", "02.mp3"):
+        shutil.copyfile(AUDIO / "silence.mp3", tmp_path / name)
+    real = MediaFile
+
+    def stumbles(path: str) -> MediaFile:
+        if path.endswith("02.mp3"):
+            raise IndexError("list index out of range")
+        return real(path)
+
+    monkeypatch.setattr(scan, "MediaFile", stumbles)
+    found = read_folder("", {"root": str(tmp_path), "known": {}, "stale": []}, None)["files"]  # type: ignore[arg-type]
+    assert [f.get("error") for f in found] == [None, "IndexError: list index out of range"]

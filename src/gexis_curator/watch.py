@@ -28,11 +28,12 @@ from .jobs import SCHEDULER_KEY, Jobs, Scheduler
 from .library import (
     FOLDER_TAKEN,
     SERVICE_KEY,
+    Compared,
     Libraries,
     library_fault,
     resolve,
 )
-from .listing import Listing, walk
+from .listing import Listing, Passed, walking
 from .proposals import MatchService
 from .undo import UndoStore
 
@@ -61,11 +62,14 @@ class WatchService:
     # Each watched library's last look, for the diagnostics (decision 0061): when (seconds
     # since the epoch), and how many album folders were there.
     looked: dict[int, tuple[float, int]] = field(default_factory=dict)
+    # Why each watched library's albums can't go into theirs now, by the last look.
+    held: dict[int, str | None] = field(default_factory=dict)
 
     def forget(self, library: int) -> None:
         """A library that is gone: nothing of its looks is kept."""
         self.due.pop(library, None)
         self.looked.pop(library, None)
+        self.held.pop(library, None)
         for key in [k for k in self.seen if k[0] == library]:
             del self.seen[key]
 
@@ -85,6 +89,8 @@ class WatchService:
             fault = "The folder can’t be found. Check that it is still mounted."
         elif not os.access(folder, os.W_OK):
             fault = "The folder can’t be written to, so new albums can’t be moved out of it."
+        elif why := self.held.get(linked["id"]):
+            fault = f"New albums wait: {why}"
         return {
             "folder": linked["folder"],
             "every": int(linked["every"] or DEFAULT_EVERY),
@@ -143,11 +149,14 @@ def queue_match(
 
 
 def look(
-    service: WatchService, library: dict[str, Any], found: dict[str, Listing]
+    service: WatchService,
+    library: dict[str, Any],
+    found: dict[str, Listing],
+    compared: Compared | None = None,
 ) -> tuple[int | None, bool]:
     """Look at one watched folder, as walked: check the albums whose files have settled,
     or, with nothing new to read, match what the last check found. The job queued, if any,
-    and whether an album was still changing."""
+    and whether an album was still changing. compared: the index beside it, if worked out."""
     # Settled: its files' times are older than SETTLE, and its listing (names, sizes, times)
     # has looked the same for as long; a copy that keeps the files' own times passes the
     # first but not the second while it is still under way.
@@ -167,7 +176,9 @@ def look(
         and now - service.seen[(library["id"], folder)][1] >= SETTLE
     }
     changing = len(settled) < len(found)
-    read = [f for f in service.libraries.plan(library["id"], found) if f in settled]
+    read = [f for f in service.libraries.plan(library["id"], found, compared) if f in settled]
+    known = service.libraries.folders(library["id"])
+    service.libraries.arriving[library["id"]] = found.keys() - set(known)
     if read:
         params = {"library": library["id"], "root": library["folder"]}
         return service.jobs.add(str(library["id"]), "scan", read, params), changing
@@ -175,12 +186,15 @@ def look(
 
 
 def finished(service: WatchService) -> Callable[[Scheduler, dict[str, Any]], None]:
-    """Told of each finished job: a watched folder's check is followed by its match."""
+    """Told of each finished job: a watched folder's check is followed by its match; and one
+    of a library that the user said is empty, by forgetting what waits for its albums."""
 
     def done(scheduler: Scheduler, job: dict[str, Any]) -> None:
         if job["kind"] != "scan":
             return
         library = service.libraries.get(int(job["params"]["library"]))
+        if library is not None and job["params"].get("emptied"):
+            service.matches.settle(library["id"])
         if library is None or not library.get("watched_for"):
             return
         if queue_match(service, library, group=int(job["id"])) is not None:
@@ -189,17 +203,26 @@ def finished(service: WatchService) -> Callable[[Scheduler, dict[str, Any]], Non
     return done
 
 
+def _seen(libraries: Libraries, library: dict[str, Any]) -> tuple[dict[str, Listing], Compared]:
+    """A watched folder walked, and the index beside it."""
+    passed = Passed()
+    found = dict(walking(Path(library["folder"]), passed=passed))
+    return found, libraries.compared(library["id"], found, passed)
+
+
 async def _round(app: web.Application) -> None:
     service = app[WATCH_KEY]
     now = time.monotonic()
     for library in service.watched():
         if service.due.get(library["id"], 0.0) > now or service.busy(library["id"]):
             continue
-        if not Path(library["folder"]).is_dir():
+        why = await asyncio.to_thread(service.libraries.why_not_into, library, False)
+        service.held[library["id"]] = why
+        if why or not Path(library["folder"]).is_dir():
             service.due[library["id"]] = now + 60 * int(library["every"] or DEFAULT_EVERY)
             continue
-        found = await asyncio.to_thread(walk, Path(library["folder"]))
-        job, changing = look(service, library, found)
+        found, compared = await asyncio.to_thread(_seen, service.libraries, library)
+        job, changing = look(service, library, found, compared)
         service.looked[library["id"]] = (time.time(), len(found))
         every = 60.0 * int(library["every"] or DEFAULT_EVERY)
         # An album still arriving is looked at again once it may have settled.

@@ -1170,6 +1170,8 @@ class MatchService:
                 "applied",
             ):
                 continue
+            if self.libraries.may_come_back(library, found["folder"]):
+                continue
             self.proposals.forget(found["id"])
 
     def chosen(self, library: dict[str, Any], folders: Sequence[str]) -> dict[str, str]:

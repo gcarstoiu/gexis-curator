@@ -32,6 +32,7 @@ import mutagen
 from mediafile import Image, ImageType, MediaFile, UnreadableFileError
 
 from . import beside, copying, credits, in_place, matching, mend, several, writing
+from .away import away, says
 from .listing import COVER_NAMES as PLAYED_COVERS
 from .listing import IMAGES, cover_file
 from .scan import read_file
@@ -625,6 +626,8 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         _taken_back(params["begun"], params.get("images") or {}, slots)
     if params.get("quarantine"):
         return quarantine(subject, params, slots)
+    if (home := params.get("home")) and (gone := away(home, bool(params.get("had")))):
+        return _refused(Refused(f"It stays where it is: {says(gone)}", "disk"))
     if params.get("loose"):
         return _apply_loose(subject, params, slots)
     root, target = Path(params["root"]), Path(params["target"])

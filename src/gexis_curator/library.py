@@ -21,8 +21,8 @@ import os
 import re
 import sqlite3
 import threading
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -31,11 +31,12 @@ from aiohttp import web
 
 from . import plays
 from .answers import worked_out
+from .away import away, says
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import BUILT_IN, describe
 from .db import relaxed, whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
-from .listing import Listing
+from .listing import Listing, Passed, Unlisted, still_there
 from .loose import plain
 from .plugins import PluginService
 from .scan import READ_VERSION, TRIED
@@ -221,7 +222,7 @@ _DISC = tuple(
 
 def _natural(name: str) -> list[Any]:
     """A name's sort key with its numbers as numbers: Disc 2 before Disc 10."""
-    return [int(t) if t.isdigit() else t.casefold() for t in re.split(r"(\d+)", name)]
+    return [int(t) if t.isdecimal() else t.casefold() for t in re.split(r"(\d+)", name)]
 
 
 def disc_groups(folders: Iterable[str], apart: Iterable[str] = ()) -> dict[str, list[str]]:
@@ -357,6 +358,10 @@ class Libraries:
         self._credited: dict[int, tuple[int, list[dict[str, Any]]]] = {}
         self._counts: dict[int, tuple[int, dict[str, int]]] = {}
         self._summing = threading.RLock()
+        # The albums a job is on now, by library and folder: the scheduler's own list.
+        self.on: Mapping[tuple[str, str], int] = {}
+        # The folders a look at a watched folder found that aren't read yet (watch.look).
+        self.arriving: dict[int, set[str]] = {}
 
     def touched(self, library: int, shape: bool = True) -> None:
         """A library's folders, their summaries or the hints about them changed; shape: more
@@ -407,7 +412,7 @@ class Libraries:
         " CASE WHEN p.id IS NULL THEN l.template ELSE p.template END,"
         " CASE WHEN p.id IS NULL THEN l.id3 ELSE p.id3 END,"
         " CASE WHEN p.id IS NULL THEN l.favour ELSE p.favour END,"
-        " l.watched_for, l.every, l.source_for, l.loose, l.loose_ask, p.id, p.name"
+        " l.watched_for, l.every, l.source_for, l.loose, l.loose_ask, l.empty, p.id, p.name"
         " FROM libraries l LEFT JOIN library_profiles p ON p.id = l.profile_id"
     )
 
@@ -495,6 +500,7 @@ class Libraries:
                     "source_for",
                     "loose",
                     "loose_ask",
+                    "empty",
                     "profile_id",
                     "profile_name",
                 ),
@@ -506,6 +512,9 @@ class Libraries:
         # What becomes of a folder of loose tracks, and whether to ask for each (0097).
         library["loose"] = library["loose"] or "together"
         library["loose_ask"] = library["loose_ask"] != 0
+        # Its last check found nothing where it had albums: they are kept, and nothing goes
+        # into it, until one finds its music again or the user says that it is empty.
+        library["empty"] = bool(library["empty"])
         profile_id, profile_name = library.pop("profile_id"), library.pop("profile_name")
         library["profile"] = (
             {"id": profile_id, "name": profile_name} if profile_id is not None else None
@@ -581,9 +590,12 @@ class Libraries:
         ).fetchall()
         return {name: (size, mtime) for name, size, mtime in rows}
 
-    def compared(self, library: int, found: Mapping[str, Listing]) -> Compared:
-        """The index beside a walk. Only reads, so any thread can run it: a library of
-        100,000 files takes a while (rc.23 findings)."""
+    def compared(
+        self, library: int, found: Mapping[str, Listing], passed: Passed | None = None
+    ) -> Compared:
+        """The index beside a walk, and what the walk had to leave out. Only reads, so any
+        thread can run it: a library of 100,000 files takes a while (rc.23 findings)."""
+        passed = passed or Passed()
         known: dict[str, dict[str, tuple[int, int]]] = {}
         stale = set()
         for folder, name, size, mtime, old in self.conn.execute(
@@ -600,14 +612,20 @@ class Libraries:
                 "SELECT folder, cover FROM folders WHERE library_id = ?", (library,)
             ).fetchall()
         )
+        missed = {
+            folder: [n for n in names if folder not in found or n not in found[folder].files]
+            for folder, names in known.items()
+        }
+        missed = {folder: names for folder, names in missed.items() if names}
+        left = [folder for folder in covers if folder not in found]
+        there = self._there(library, {*missed, *left}, passed)
+        gone = []
+        for folder, names in missed.items():
+            stay = there.get(folder, ())
+            gone += [(folder, name) for name in names if stay is not None and name not in stay]
         return Compared(
-            gone=[
-                (folder, name)
-                for folder, names in known.items()
-                for name in names
-                if folder not in found or name not in found[folder].files
-            ],
-            left=[folder for folder in covers if folder not in found],
+            gone=gone,
+            left=[f for f in left if (stay := there.get(f, ())) is not None and not stay],
             covers=[
                 (folder, listing.cover)
                 for folder, listing in found.items()
@@ -618,8 +636,35 @@ class Libraries:
                 for folder, listing in found.items()
                 if folder in stale
                 or any(known.get(folder, nothing).get(n) != v for n, v in listing.files.items())
+            ]
+            # A folder with albums that couldn't be listed is tried once more, and says why.
+            + [
+                folder
+                for folder in (*passed.shut, *passed.unsaid)
+                if folder not in found
+                and any(k == folder or k.startswith(f"{folder}/") for k in known)
             ],
         )
+
+    def _there(
+        self, library: int, missed: set[str], passed: Passed
+    ) -> dict[str, Collection[str] | None]:
+        """Of the folders that a walk didn't find, or not whole, those that aren't gone all the
+        same, with the files still in them; None for all it had. An album renamed or moved in
+        since the walk went by is there, and was forgotten with all that was known of it."""
+        if not missed:
+            return {}
+        row = self.conn.execute("SELECT folder FROM libraries WHERE id = ?", (library,)).fetchone()
+        skip = self.nested({"id": library, "folder": row[0]})
+        there = still_there(Path(row[0]), missed, skip)
+        # Asked after the disk: one a job is on is on its way, and its end tells where it is.
+        on = [folder for _, folder in list(self.on)]
+        for folder in missed:
+            if passed.keeps(folder) or any(
+                folder == at or folder.startswith(f"{at}/") for at in on
+            ):
+                there[folder] = None
+        return there
 
     def _brought(self, library: int, step: Compared) -> None:
         """One step of bringing the index in line with a walk."""
@@ -644,23 +689,98 @@ class Libraries:
             )
         self.touched(library)
 
-    def plan(self, library: int, found: Mapping[str, Listing]) -> list[str]:
+    def plan(
+        self, library: int, found: Mapping[str, Listing], compared: Compared | None = None
+    ) -> list[str]:
         """Bring the index in line with a walk: forget what is gone, keep each folder's
         cover file, and return the folders with files to read."""
-        compared = self.compared(library, found)
+        compared = compared or self.compared(library, found)
         self._brought(library, compared)
         return compared.read
 
-    async def planned(self, library: int, found: Mapping[str, Listing]) -> list[str]:
+    async def planned(
+        self,
+        library: int,
+        found: Mapping[str, Listing],
+        passed: Passed | None = None,
+        emptied: bool = False,
+    ) -> list[str]:
         """plan(), for a check: compared in a thread, and kept a step at a time, with room
-        between them for what the screens ask."""
-        compared = await asyncio.to_thread(self.compared, library, found)
+        between them for what the screens ask. A walk that found nothing where there were
+        albums changes nothing, unless the user said that it is empty (emptied)."""
+        passed = passed or Passed()
+        had = [] if found or emptied else self.folders(library)
+        # A watched folder is empty whenever its albums went into the library.
+        watched = (self.found(library) or {}).get("watched_for")
+        if had and not watched and not any(map(passed.keeps, had)):
+            albums = len(self.albums_in(library))
+            self.looked(library, passed, empty=True)
+            raise Unlisted(
+                "The library’s folder is empty. Is its disk or share connected? Everything known "
+                f"of its {albums:,} {'album' if albums == 1 else 'albums'} is kept."
+            )
+        compared = await asyncio.to_thread(self.compared, library, found, passed)
         most = max(len(compared.gone), len(compared.left), len(compared.covers))
         for at in range(0, most, STEP):
             with relaxed(self.conn):
                 self._brought(library, compared.step(at, at + STEP))
             await asyncio.sleep(0)
+        self.looked(library, passed)
         return compared.read
+
+    def looked(self, library: int, passed: Passed, empty: bool = False) -> None:
+        """What a walk of the library came to, but for what it found."""
+        said = json.dumps(asdict(passed)) if passed != Passed() else None
+        before = self.conn.execute(
+            "SELECT empty, passed FROM libraries WHERE id = ?", (library,)
+        ).fetchone()
+        if before is None or (bool(before[0]), before[1]) == (empty, said):
+            return
+        self.conn.execute(
+            "UPDATE libraries SET empty = ?, passed = ? WHERE id = ?", (int(empty), said, library)
+        )
+        self.changed(library)
+
+    def passed(self, library: int) -> Passed:
+        """What the library's last check had to leave out."""
+        row = self.conn.execute("SELECT passed FROM libraries WHERE id = ?", (library,)).fetchone()
+        return Passed(**json.loads(row[0])) if row and row[0] else Passed()
+
+    def may_come_back(self, library: int, folder: str) -> bool:
+        """Whether what waits for an album that the index doesn't have is to be kept: a watched
+        folder is also empty while its disk isn't connected, and then its albums come back one
+        by one. Until another is read there, or while this one is on its way."""
+        if not (self.found(library) or {}).get("watched_for"):
+            return False
+        coming = self.arriving.get(library, set())
+        return not self.holds(library) or any(
+            c == folder or c.startswith(f"{folder}/") for c in coming
+        )
+
+    def why_not_into(self, library: dict[str, Any], out: bool = True) -> str | None:
+        """Why nothing can go into the library an album of this one lands in, or out of this
+        one (out), as the rest of a sentence. Asks the disk: not on the service's loop."""
+        home = self.landing(library)
+        for one in (home, *([library] if out and library["id"] != home["id"] else [])):
+            why = away(one["folder"], self.holds(one["id"]))
+            if why or one["empty"]:
+                said = (
+                    says(why)
+                    if why
+                    else "the last check found the library’s folder empty. Check it again first."
+                )
+                # Where its music comes from isn't what the user knows as the library.
+                mine = "the library’s folder" if one is home else "the folder its music comes from"
+                return said.replace("the library’s folder", mine)
+        return None
+
+    def holds(self, library: int) -> bool:
+        """Whether the index has any file of a library."""
+        return bool(
+            self.conn.execute(
+                "SELECT EXISTS (SELECT 1 FROM files WHERE library_id = ?)", (library,)
+            ).fetchone()[0]
+        )
 
     def stale(self, library: int, folder: str | None = None) -> set[str]:
         """Folders with files read before the scan's READ_VERSION, or that the disk failed
@@ -754,7 +874,31 @@ class Libraries:
                     for f, known in zip(files, plays.carried(files, was), strict=True)
                 ],
             )
+            self._mended(library, folder, files, was)
             self._summed_one(library, folder)
+
+    def _mended(
+        self,
+        library: int,
+        folder: str,
+        files: Sequence[Mapping[str, Any]],
+        was: Sequence[Mapping[str, Any]],
+    ) -> None:
+        """Files left out of their album at the user's word, with another in their place since
+        that nothing is wrong with, are the album's again."""
+        before = {w["name"]: (w["size"], w["mtime_ns"]) for w in was if w["folder"] == folder}
+        well = [
+            (library, folder, f["name"])
+            for f in files
+            # Just looked at, not only written by the curator.
+            if "wrong" in f
+            and not f["wrong"]
+            and "error" not in f
+            and before.get(f["name"]) != (f["size"], f["mtime_ns"])
+        ]
+        self.conn.executemany(
+            "DELETE FROM ignored WHERE library_id = ? AND folder = ? AND name = ?", well
+        )
 
     def _summed_one(self, library: int, folder: str) -> None:
         """One folder's summary, made from its files as the index has them."""
@@ -879,10 +1023,11 @@ class Libraries:
         """Every file that doesn't play, or couldn't be read when it was last checked, with what
         is wrong with it as far as that is known; or those of some folders."""
         rows = self.conn.execute(
-            "SELECT folder, name, size, mtime_ns, length, error, wrong FROM files"
+            "SELECT folder, name, size, mtime_ns, length, error, wrong, played,"
+            " error IS NOT NULL OR read_v >= ? FROM files"
             " WHERE library_id = ? AND (error IS NOT NULL OR wrong IS NOT NULL)"
             " ORDER BY folder, name",
-            (library,),
+            (HEARD, library),
         )
         only = None if folders is None else set(folders)
         return [
@@ -895,8 +1040,11 @@ class Libraries:
                 "error": error,
                 "unread": error is not None,
                 "wrong": json.loads(wrong) if wrong else None,
+                "played": played,
+                # Not so where what was found is to be looked at again.
+                "looked": bool(looked),
             }
-            for folder, name, size, mtime, length, error, wrong in rows
+            for folder, name, size, mtime, length, error, wrong, played, looked in rows
             if only is None or folder in only
         ]
 
@@ -1170,9 +1318,9 @@ class Libraries:
             )
             rows = self.conn.execute(
                 "SELECT folder, name, format, length, tags, images, front, error, extra, wrong,"
-                " played FROM files"
+                " played, read_v >= ? FROM files"
                 " WHERE library_id = ? ORDER BY folder, name",
-                (library,),
+                (HEARD, library),
             )
         else:
             covers = dict(
@@ -1183,12 +1331,13 @@ class Libraries:
             )
             rows = self.conn.execute(
                 "SELECT folder, name, format, length, tags, images, front, error, extra, wrong,"
-                " played FROM files"
+                " played, read_v >= ? FROM files"
                 " WHERE library_id = ? AND folder = ? ORDER BY name",
-                (library, only),
+                (HEARD, library, only),
             )
         albums: dict[str, dict[str, Any]] = {}
-        for folder, name, fmt, length, tags, images, front, error, extra, wrong, played in rows:
+        for folder, name, fmt, length, tags, images, front, error, extra, *known in rows:
+            wrong, played, looked = known
             album = albums.setdefault(
                 folder, {"folder": folder, "cover": covers.get(folder), "files": []}
             )
@@ -1204,6 +1353,8 @@ class Libraries:
                     "extra": json.loads(extra) if extra else None,
                     "wrong": json.loads(wrong) if wrong else None,
                     "played": played,
+                    # Not so where what is wrong with it is to be looked at again.
+                    "looked": bool(looked),
                 }
             )
         return list(albums.values())
@@ -1555,8 +1706,11 @@ def scan_hooks(libraries: Libraries) -> Hooks:
     """A check first lists the library's folders, in its worker, which gives it its units;
     then each unit reads one folder's new or changed files, which join the index."""
 
-    async def listed(job: dict[str, Any], found: Mapping[str, Listing]) -> list[str]:
-        return await libraries.planned(job["params"]["library"], found)
+    async def listed(job: dict[str, Any], found: Mapping[str, Listing], said: Any) -> list[str]:
+        params = job["params"]
+        return await libraries.planned(
+            params["library"], found, said["passed"], bool(params.get("emptied"))
+        )
 
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = job["params"]["library"]
@@ -1889,6 +2043,22 @@ async def start_scan(request: web.Request) -> web.Response:
     return web.json_response({"job": service.jobs.get(job)}, status=202)
 
 
+async def emptied(request: web.Request) -> web.Response:
+    """The user says that a library whose last check found nothing really is empty: checked
+    once more, and what was known of its albums forgotten if there is still nothing."""
+    service = request.app[SERVICE_KEY]
+    await read_json(request, {})
+    library = service.libraries.found(int(request.match_info["id"]))
+    if library is None:
+        return refuse("not found", NO_LIBRARY, 404)
+    if not library["empty"]:
+        return refuse("changed", "a check found its music again. Reload the page.", 409)
+    job = queue_check(service, library, {"emptied": True})
+    if SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
+    return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
 def _listing(report: dict[str, Any]) -> dict[str, Any]:
     """A report with only the albums it lists something about, by what the screens call
     them: every album of a large library made it several times as long."""
@@ -1986,4 +2156,5 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/libraries", list_libraries)
     app.router.add_post("/api/libraries", add_library)
     app.router.add_post(r"/api/libraries/{id:\d+}/scan", start_scan)
+    app.router.add_post(r"/api/libraries/{id:\d+}/emptied", emptied)
     app.router.add_get(r"/api/libraries/{id:\d+}/report", show_report)

@@ -443,6 +443,17 @@ SCHEMA: list[list[str]] = [
         "ALTER TABLE files ADD COLUMN played TEXT",
         "ALTER TABLE folders ADD COLUMN lengths TEXT",
     ],
+    # The library slice of the fixes after release candidate 31: whether a library's last check
+    # found nothing where it had albums, which waits for the user's word; and what it had to
+    # leave out, in JSON. And the WavPack files said to stop early, as whole ones were (plays.py):
+    # each is looked at again by the next check, and no other file is.
+    [
+        "ALTER TABLE libraries ADD COLUMN empty INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE libraries ADD COLUMN passed TEXT",
+        "UPDATE files SET read_v = MIN(read_v, 5), played = NULL"
+        " WHERE wrong IS NOT NULL AND name LIKE '%.wv'"
+        " AND json_extract(wrong, '$.kind') = 'short'",
+    ],
 ]
 
 
