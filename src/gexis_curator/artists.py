@@ -5,7 +5,10 @@ An album artist's picture and biography are looked up by its MusicBrainz artist,
 in the preview until they are written into the artist's own folder in the library, where
 Lyrion, Gexis Player, Jellyfin and Plex look for them (S7 research, 16 December 2026):
 `folder.jpg` and `artist.jpg` (the same picture), `fanart.jpg` (a background, from fanart.tv
-only) and `artist.nfo` (Kodi's format: the facts, the biography and its credits).
+only) and `artist.nfo` (Kodi's format: the facts, the biography and its credits). Beside
+tracks a `folder.jpg` is their album's cover, so there only `artist.jpg` is written; and beside
+a picture of the user's own, under such a name in any capitals or format, none is. Only a
+picture chosen by hand takes its place, where the user says so, and Put back brings it back.
 
 Sources, each with its licence kept and shown:
 - MusicBrainz, the user's mirror when one is set: the facts (CC0), and the artist's links;
@@ -31,7 +34,7 @@ import os
 import re
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -70,13 +73,34 @@ FILES = (*PICTURES, BACKGROUND, NFO)
 ALBUM_FILES = ("artist.jpg", NFO)
 
 
+IMAGES = (".jpg", ".jpeg", ".png", ".webp", ".gif")
+
+
+def stands_for(name: str) -> str | None:
+    """The artist file another file is to a player, whatever its capitals and its picture's
+    format, as Folder.PNG is folder.jpg; None for any other file."""
+    stem, ext = os.path.splitext(name.lower())
+    as_written = f"{stem}.jpg" if ext in IMAGES else name.lower()
+    return as_written if as_written in FILES else None
+
+
+def standing(here: Path, names: Sequence[str] = FILES) -> list[str]:
+    """The files in a folder that stand for these."""
+    try:
+        with os.scandir(here) as entries:
+            return sorted(e.name for e in entries if stands_for(e.name) in names and e.is_file())
+    except OSError:
+        return []
+
+
 def _has(root: Path, entries: list[tuple[str, dict[str, Any]]]) -> dict[str, list[str]]:
     """Which of the artist files each artist's folder has now."""
-    return {
-        folder: [f for f in FILES if (root / folder / f).is_file()]
-        for _, entry in entries
-        if (folder := entry["folder"])
-    }
+    out = {}
+    for _, entry in entries:
+        if folder := entry["folder"]:
+            there = {stands_for(name) for name in standing(root / folder)}
+            out[folder] = [f for f in FILES if f in there]
+    return out
 
 
 def looked(detail: Mapping[str, Any] | None) -> bool:
@@ -117,8 +141,15 @@ KEPT = (
     "It shows in the curator."
 )
 NOTHING = "None of your sources has a picture or a biography."
+OWN = "Its folder has files of your own, which stay. What was found shows in the curator."
 # The files each topic writes into an artist's folder.
 TOPIC_FILES = {"picture": PICTURES, "background": (BACKGROUND,), "bio": (NFO,)}
+
+
+def files_of(topic: str, tracks: bool) -> tuple[str, ...]:
+    """Those of a topic, for a folder that holds tracks itself or not: to them, a folder.jpg
+    is their album's cover."""
+    return PICTURES[1:] if topic == "picture" and tracks else TOPIC_FILES[topic]
 
 
 def written_topics(detail: Mapping[str, Any]) -> list[str]:
@@ -534,50 +565,73 @@ def _new_file(target: Path, data: bytes) -> str | None:
 
 def artist_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """An artist-files unit: write an artist's files into its folder, or remove those the
-    curator wrote there, each only while it is still what was written."""
+    curator wrote there, each only while it is still what was written, and bring back the
+    user's own that gave way to them."""
     # An artist with no folder of its own (decision 0080): its picture and biography are kept
     # in the curator, and written only into the albums shown with it (album_files).
     root = Path(params["root"])
+    earlier = list(params.get("written") or [])
+    staging = Path(params.get("staging") or "")
     if params["action"] == "remove":
-        folders = list(params.get("folders") or [])
-        there = [root / str(folder) for folder in folders if (root / str(folder)).is_dir()]
-        if folders and not there:
-            return {"state": "refused", "reason": f"{folders[0]} isn't there any more."}
+        # Where they are, and what was written into each place: a folder the artist had before
+        # may hold some still.
+        places = {str(folder): list(earlier) for folder in params.get("folders") or []}
+        for file in params.get("former") or []:
+            places.setdefault(str(file["folder"]), []).append(file)
+        there = [folder for folder in places if (root / folder).is_dir()]
+        if places and not there:
+            return {"state": "refused", "reason": f"{next(iter(places))} isn't there any more."}
+        # The user's own go back where they were, else, a folder renamed since, to the files
+        # that took their place.
+        own = list(params.get("replaced") or [])
+        holds = [f for f in there if any((root / f / str(w["name"])).is_file() for w in places[f])]
         removed: list[str] = []
         kept: list[str] = []
-        for here in there:
-            gone, stay = _removed(here, params.get("written") or [])
+        for folder in there:
+            gone, stay = _removed(root / folder, places[folder])
             removed, kept = [*removed, *gone], [*kept, *stay]
+        left = []
+        for file in own:
+            folder = file["folder"] if file["folder"] in there else [*holds, *there][0]
+            if not _brought_back(root / folder, staging, file):
+                left.append(file)
+        for folder in there:
             with contextlib.suppress(OSError):  # only when nothing else is in it
-                here.rmdir()
+                (root / folder).rmdir()
         kept = [name for name in dict.fromkeys(kept) if name not in removed]
-        return {"state": "removed", "removed": removed, "kept": kept}
+        return {"state": "removed", "removed": removed, "kept": kept, "replaced": left}
     if not str(params.get("folder") or ""):
         return {"state": "written", "written": [], "skipped": []}
     here = root / str(params["folder"])
     if not here.is_dir():
         return {"state": "refused", "reason": f"{params['folder']} isn't there any more."}
-    staging = Path(params["staging"])
-    plan: list[tuple[str, bytes]] = []
-    for name, staged in (
+    tracks = bool(params.get("tracks"))
+    plan: list[tuple[tuple[str, ...], bytes]] = []
+    for topic, picture in (
         ("picture", params.get("picture")),
         ("background", params.get("background")),
     ):
-        if not staged:
+        if not picture:
             continue
         try:
-            data = (staging / staged).read_bytes()
+            data = (staging / picture).read_bytes()
         except OSError:
             return {
                 "state": "refused",
-                "reason": f"The {name} found is gone; look the artist up again.",
+                "reason": f"The {topic} found is gone; look the artist up again.",
             }
-        plan += [(f, data) for f in PICTURES] if name == "picture" else [(BACKGROUND, data)]
+        plan.append((files_of(topic, tracks), data))
     if params.get("nfo"):
-        plan.append((NFO, str(params["nfo"]).encode()))
-    written, skipped = _write_plan(here, plan, params.get("written") or [])
-    folder = str(params["folder"])
-    return {"state": "written", "written": written, "skipped": skipped, "folder": folder}
+        plan.append(((NFO,), str(params["nfo"]).encode()))
+    written, skipped = _write_plan(here, plan, earlier, params.get("replaced") or [])
+    removed = []
+    if tracks and "artist.jpg" in {w["name"] for w in written}:
+        # From a version that wrote folder.jpg there too: it would show the former picture.
+        removed, _ = _removed(here, [w for w in earlier if w["name"] == "folder.jpg"])
+    done = {"written": written, "skipped": skipped, "removed": removed, "folder": params["folder"]}
+    if not written:
+        return {"state": "kept", "reason": OWN, **done}
+    return {"state": "written", **done}
 
 
 def _same(path: Path, sha256: str) -> bool:
@@ -587,43 +641,120 @@ def _same(path: Path, sha256: str) -> bool:
         return False
 
 
+def own_files(here: Path, names: Sequence[str], earlier: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The user's own among the files in a folder that stand for these: all but those that are
+    still as the curator wrote them."""
+    return [
+        name
+        for name in standing(here, names)
+        if not any(w["name"] == name and _same(here / name, str(w["sha256"])) for w in earlier)
+    ]
+
+
+def own_of(
+    service: ArtistService, library: Mapping[str, Any], entry: Mapping[str, Any], topic: str
+) -> list[str]:
+    """The user's own files for a topic in an artist's folder, as the disk has them now."""
+    if not entry["folder"]:
+        return []
+    kept = (service.artists.all(library["id"]).get(entry["mbid"]) or {}).get("detail") or {}
+    names = files_of(topic, bool(entry.get("tracks")))
+    return own_files(Path(library["folder"]) / entry["folder"], names, kept.get("written") or [])
+
+
+def keep_own(root: Path, folder: str, names: Sequence[str], staging: Path) -> list[dict[str, Any]]:
+    """The user's own files kept in the curator, before a picture chosen by hand takes their
+    place: Put back brings each back as it was."""
+    out = []
+    for name in names:
+        path = root / folder / name
+        data, at = path.read_bytes(), path.stat().st_mtime_ns
+        kept = keep_picture(staging, data, ".own")
+        with (staging / kept).open("rb") as f:
+            os.fsync(f.fileno())
+        digest = kept.split(".")[0]
+        out.append({"name": name, "sha256": digest, "mtime_ns": at, "folder": folder})
+    return out
+
+
+def _brought_back(here: Path, staging: Path, file: Mapping[str, Any]) -> bool:
+    """One of the user's own files back in its folder; False where it can't be: another file
+    has its name by now, or the one kept can't be read."""
+    target, kept, digest = here / file["name"], staging / f"{file['sha256']}.own", file["sha256"]
+    if _same(target, digest):
+        return True
+    if not _same(kept, digest) or not _new_file(target, kept.read_bytes()):
+        return False
+    os.utime(target, ns=(file["mtime_ns"], file["mtime_ns"]))
+    return True
+
+
 def _write_plan(
-    here: Path, plan: list[tuple[str, bytes]], earlier: list[Mapping[str, Any]]
+    here: Path,
+    plan: Sequence[tuple[tuple[str, ...], bytes]],
+    earlier: Sequence[Mapping[str, Any]],
+    given: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[list[dict[str, str]], list[str]]:
-    """Write each planned file into a folder. A file the curator wrote before, still as it
-    wrote it, gives way to a new choice (decision 0063); any other file there, the user's
-    own, is never replaced."""
-    ours = {str(w["name"]): str(w["sha256"]) for w in earlier}
+    """Write each planned content into a folder, under each of its names. A file the curator
+    wrote before, still as it wrote it, gives way to a new choice (decision 0063); any other
+    file there, the user's own, is never replaced, and none is written beside it: a player
+    would show the one or the other. Only those the user said may go (given), kept already,
+    make room."""
     written, skipped = [], []
-    for name, data in plan:
-        target = here / name
+    for names, data in plan:
         digest = hashlib.sha256(data).hexdigest()
-        if name in ours and target.is_file() and _same(target, ours[name]):
-            if digest == ours[name]:
-                # Already what is to be written: it stays, and is written for this choice.
-                written.append({"name": name, "sha256": digest})
-                continue
-            target.unlink()
-        made = _new_file(target, data)
-        if made:
-            written.append({"name": name, "sha256": made})
-        else:
-            skipped.append(name)
+        own = own_files(here, names, earlier)
+        may_go = [n for n in own for g in given if g["name"] == n and _same(here / n, g["sha256"])]
+        with _aside(here, own if own == may_go else []):
+            for name in names:
+                target = here / name
+                ours = [w for w in earlier if w["name"] == name and _same(target, w["sha256"])]
+                if not ours and own != may_go:
+                    skipped.append(name)
+                    continue
+                if ours and digest == ours[0]["sha256"]:
+                    # Already what is to be written: it stays, and is written for this choice.
+                    written.append({"name": name, "sha256": digest})
+                    continue
+                if ours:
+                    target.unlink()
+                made = _new_file(target, data)
+                if made:
+                    written.append({"name": name, "sha256": made})
+                else:
+                    skipped.append(name)
     return written, skipped
 
 
-def _removed(here: Path, earlier: list[Mapping[str, Any]]) -> tuple[list[str], list[str]]:
+@contextlib.contextmanager
+def _aside(here: Path, names: Sequence[str]) -> Iterator[None]:
+    """These files out of the way while others are written in their place: gone after it, and
+    back where the writing fails, as on a full disk."""
+    moved = [(here / name, here / f".own-{name}.curator-new") for name in names]
+    for path, hidden in moved:
+        path.replace(hidden)
+    try:
+        yield
+    except BaseException:
+        for path, hidden in moved:
+            hidden.replace(path)
+        raise
+    for _, hidden in moved:
+        hidden.unlink()
+
+
+def _removed(here: Path, earlier: Sequence[Mapping[str, Any]]) -> tuple[list[str], list[str]]:
     """Remove the files the curator wrote into a folder, each only while still as written."""
     removed, kept = [], []
-    for file in earlier:
-        path = here / str(file["name"])
+    for name in dict.fromkeys(str(file["name"]) for file in earlier):
+        path = here / name
         if not path.is_file():
             continue
-        if _same(path, str(file["sha256"])):
+        if any(_same(path, str(w["sha256"])) for w in earlier if w["name"] == name):
             path.unlink()
-            removed.append(str(file["name"]))
+            removed.append(name)
         else:
-            kept.append(str(file["name"]))
+            kept.append(name)
     return removed, kept
 
 
@@ -639,16 +770,17 @@ def album_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
     if params["action"] == "remove":
         removed, kept = _removed(here, earlier)
         return {"state": "removed", "removed": removed, "kept": kept}
-    plan: list[tuple[str, bytes]] = []
+    plan: list[tuple[tuple[str, ...], bytes]] = []
     if params.get("picture"):
         try:
-            plan.append(("artist.jpg", (Path(params["staging"]) / params["picture"]).read_bytes()))
+            data = (Path(params["staging"]) / params["picture"]).read_bytes()
+            plan.append((files_of("picture", True), data))
         except OSError:
             return {"state": "refused", "reason": "The picture found is gone; look it up again."}
     if params.get("nfo"):
-        plan.append((NFO, str(params["nfo"]).encode()))
+        plan.append(((NFO,), str(params["nfo"]).encode()))
     # What the curator wrote there for another artist, with nothing to take its place, goes.
-    planned = {name for name, _ in plan}
+    planned = {name for names, _ in plan for name in names}
     removed, _ = _removed(here, [w for w in earlier if w["name"] not in planned])
     written, skipped = _write_plan(here, plan, earlier)
     return {"state": "written", "written": written, "skipped": skipped, "removed": removed}
@@ -915,6 +1047,9 @@ def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, An
             entry["folder"] = min(mine, key=lambda p: (-parents[p], p))
         else:
             entry["folder"] = only if only and by_parent[only] == {mbid} else None
+            if entry["folder"] in music:
+                # Tracks lie beside its albums there, whose cover a folder.jpg would be.
+                entry["tracks"] = True
         # Without a name of its own, by its album's, which is of all that are on it.
         entry["name"] = best(alone(entry["spelt"])) or entry.pop("with_others", "")
         entry.pop("with_others", None)
@@ -1143,7 +1278,10 @@ def artist_hooks(service: ArtistService) -> Hooks:
             bio, listed = prior["bio"], kept.get("bios") or prior.get("bios") or []
             same = [bio if b.get("source") == bio.get("source") else b for b in listed]
             kept["bios"] = same if bio in same else [*same, bio]
-        for carried in ("written", "written_in", "written_by", "skipped", "by_hand"):
+        for carried in (
+            *("written", "written_in", "written_by", "skipped", "by_hand"),
+            *("former", "replaced"),
+        ):
             if prior.get(carried):
                 kept[carried] = prior[carried]
         kept["waiting"] = [t for t in TOPICS if kept.get(t) and t not in mine]
@@ -1191,7 +1329,8 @@ def _planned(params: Mapping[str, Any], album: bool = False) -> dict[str, str]:
     """The files a unit is to write and their checksums: a picture waits by its own."""
     out: dict[str, str] = {}
     if picture := str(params.get("picture") or ""):
-        out |= dict.fromkeys(PICTURES[1:] if album else PICTURES, picture.split(".")[0])
+        names = files_of("picture", album or bool(params.get("tracks")))
+        out |= dict.fromkeys(names, picture.split(".")[0])
     if background := str(params.get("background") or ""):
         out[BACKGROUND] = background.split(".")[0]
     if text := params.get("nfo"):
@@ -1200,17 +1339,36 @@ def _planned(params: Mapping[str, Any], album: bool = False) -> dict[str, str]:
 
 
 def _meant(
-    here: Path, planned: Mapping[str, str], known: Sequence[Mapping[str, Any]]
+    here: Path,
+    planned: Mapping[str, str],
+    known: Sequence[Mapping[str, Any]],
+    given: Sequence[Mapping[str, Any]] = (),
 ) -> list[dict[str, str]]:
     """Which of these are the curator's from here on: noted before they are written, so that
     a stop just after leaves none that looks like the user's own (0107). A file there already
-    is the user's."""
-    names = {str(w["name"]) for w in known}
+    is the user's, and stays so but for one that gives way (given)."""
+    names, going = {str(w["name"]) for w in known}, {str(g["name"]) for g in given}
     return [
         {"name": name, "sha256": digest}
         for name, digest in planned.items()
-        if name not in names and not os.path.lexists(here / name)
+        if name not in names and (name in going or not os.path.lexists(here / name))
     ]
+
+
+def _as_credited(
+    here: Path, detail: Mapping[str, Any], topics: Sequence[str], tracks: bool, replace: bool
+) -> dict[str, Any]:
+    """An artist's detail as its artist.nfo credits it: without a picture that is neither in
+    the folder nor about to be, as where the user's own stays."""
+    written = detail.get("written") or []
+    names, mine = {w["name"] for w in written}, {w["sha256"] for w in written}
+    out = dict(detail)
+    for topic in ("picture", "background"):
+        staged = str((detail.get(topic) or {}).get("staged") or "")
+        own = any(name not in names for name in standing(here, files_of(topic, tracks)))
+        if staged.split(".")[0] not in mine and (topic not in topics or (own and not replace)):
+            out.pop(topic, None)
+    return out
 
 
 def _settled(root: Path, detail: Mapping[str, Any]) -> dict[str, Any]:
@@ -1240,22 +1398,38 @@ def file_hooks(service: ArtistService) -> Hooks:
         picture = (detail.get("picture") or {}).get("staged")
         background = (detail.get("background") or {}).get("staged")
         folder = entry.get("folder") or ""
+        here = Path(library["folder"]) / folder
+        writing, replace = job["params"]["action"] == "write", bool(job["params"].get("replace"))
+        tracks = bool(entry.get("tracks"))
+        # The biography's file credits the pictures: with a new one it is written again.
+        with_bio = "bio" in topics or (
+            "bio" in written_topics(detail) and bool({"picture", "background"} & set(topics))
+        )
+        credited = _as_credited(here, detail, topics, tracks, replace) if folder else detail
         params = {
             "root": library["folder"],
             "folder": folder,
+            "tracks": tracks,
             # Where they were written, whatever folder the artist has by now: its albums may
             # have been renamed since, which takes them along, or a rename undone.
             "folders": list(dict.fromkeys(f for f in (detail.get("written_in"), folder) if f)),
             "staging": str(service.staging),
             "picture": picture if "picture" in topics else None,
             "background": background if "background" in topics else None,
-            "nfo": nfo(detail, found["mbid"]) if detail.get("bio") and "bio" in topics else None,
+            "nfo": nfo(credited, found["mbid"]) if detail.get("bio") and with_bio else None,
             "written": detail.get("written") or [],
+            "former": detail.get("former") or [],
+            # The user's own that gave way: brought back, or, as the user said so, to give way.
+            "replaced": (detail.get("replaced") or []) if replace or not writing else [],
         }
-        if job["params"]["action"] == "write" and params["folder"]:
-            here = Path(library["folder"]) / folder
+        if writing and folder:
             meant = detail.get("meant") or []
-            meant += _meant(here, _planned(params), [*params["written"], *meant])
+            given = params["replaced"]
+            meant += _meant(here, _planned(params), [*params["written"], *meant], given)
+            if (was := detail.get("written_in")) and was != folder:
+                # What is in the folder it had before stays the curator's to put back.
+                known = [{**w, "folder": was} for w in params["written"]]
+                detail = {**detail, "former": [*params["former"], *known]}
             detail = {**detail, "meant": meant, "written_in": folder}
             service.artists.set(found["id"], found["state"], detail)
             params["written"] = [*params["written"], *meant]
@@ -1269,7 +1443,7 @@ def file_hooks(service: ArtistService) -> Hooks:
         meant = kept.pop("meant", None)
         writing = job["params"]["action"] == "write"
         topics = _topics(job, kept) if writing else []
-        if outcome != "done" or detail.get("state") not in ("written", "removed"):
+        if outcome != "done" or detail.get("state") not in ("written", "kept", "removed"):
             why = detail.get("reason") if isinstance(detail, dict) else plain(str(detail))
             # Not written: it says why, and is looked up again the next time. What was before
             # it failed is the curator's.
@@ -1281,11 +1455,13 @@ def file_hooks(service: ArtistService) -> Hooks:
             # What it wrote before and didn't write again stays the curator's, to put back.
             earlier = {str(w["name"]): w for w in kept.get("written") or []}
             earlier.update({str(w["name"]): w for w in detail["written"]})
+            for name in detail.get("removed") or []:
+                earlier.pop(name, None)
             left = [t for t in waiting(kept, "found") if t not in topics]
             kept.update(
                 written=list(earlier.values()),
                 skipped=detail["skipped"],
-                written_in=detail.get("folder"),
+                written_in=detail.get("folder") or kept.get("written_in"),
                 written_by=job["id"],
                 write_error=None,
                 waiting=left,
@@ -1305,6 +1481,8 @@ def file_hooks(service: ArtistService) -> Hooks:
                 changed_since=detail["kept"],
                 waiting=[],
                 by_hand=[],
+                former=[],
+                replaced=detail["replaced"],
             )
             service.artists.set(found["id"], "undone", kept)
         return detail
@@ -1313,10 +1491,10 @@ def file_hooks(service: ArtistService) -> Hooks:
         """The albums shown with the artist get its picture and biography too, or lose them
         with it (decision 0080)."""
         found = service.artists.get(int(subject))
-        if found is None or detail.get("state") not in ("written", "removed"):
+        if found is None or detail.get("state") not in ("written", "kept", "removed"):
             return []
         library, mbid = int(job["params"]["library"]), found["mbid"]
-        action = "write" if detail["state"] == "written" else "remove"
+        action = "remove" if detail["state"] == "removed" else "write"
         params = {"library": library, "action": action}
         return [
             Step({**job, "kind": "album-artist", "params": params}, folder, beside=True)
@@ -1421,9 +1599,10 @@ def queue_files(
     ids: list[int],
     action: str,
     topics: list[str] | None = None,
+    replace: bool = False,
 ) -> int:
     """A job writing these artists' files (only the topics named, when named), or putting
-    them back."""
+    them back. replace: over the user's own, kept already, as the user said."""
     return service.jobs.add(
         f"{library['id']}:you",
         "artist-files",
@@ -1433,6 +1612,7 @@ def queue_files(
             "action": action,
             "artists": len(ids),
             **({"topics": topics} if topics is not None else {}),
+            **({"replace": True} if replace else {}),
         },
     )
 
@@ -1531,40 +1711,22 @@ async def pick_bio(request: web.Request) -> web.Response:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     kept = service.artists.all(library["id"]).get(body["mbid"])
-    bios = ((kept or {}).get("detail") or {}).get("bios") or []
-    if "as" in body:
-        # Of another artist looked for in this one's place (decision 0112).
-        bios = service.of_others(body["as"])
-        if bios and kept is None:
-            entry = album_artists(service.credited(library["id"])).get(body["mbid"])
-            if entry is None:
-                return refuse("not found", NO_ARTIST, 404)
-            service.artists.keep(
-                library["id"], body["mbid"], "kept", {"name": entry["name"], "waiting": []}
-            )
-            kept = service.artists.all(library["id"]).get(body["mbid"])
-    chosen = next((b for b in bios if b.get("source") == body["source"]), None)
-    if kept is None or chosen is None:
-        return refuse("not found", "that biography isn’t among those found.", 404)
-    if kept["state"] == "writing":
-        return refuse(
-            "state", "that artist’s files are being written now: wait for it to finish.", 409
+    detail = with_bio(service, (kept or {}).get("detail") or {}, body["source"], body.get("as"))
+    if kept is None and detail is not None:
+        # Never looked up, with a biography of another looked for in its place.
+        entry = album_artists(service.credited(library["id"])).get(body["mbid"])
+        if entry is None:
+            return refuse("not found", NO_ARTIST, 404)
+        service.artists.keep(
+            library["id"], body["mbid"], "kept", {"name": entry["name"], "waiting": []}
         )
-    detail = {**kept["detail"], "bio": chosen, "write_error": None}
-    if "as" in body:
-        # Listed with its own from now on, and the user's choice: a look-up leaves it.
-        own = [b for b in detail.get("bios") or [] if b.get("source") != chosen["source"]]
-        detail["bios"] = [*own, chosen]
-    # Written already, into its folder or an album's: written again at once. Waiting to be
-    # written, or never written anywhere: it is what will be written.
-    in_albums = any(
-        any(w.get("mbid") == body["mbid"] and w.get("name") == NFO for w in a["written"])
-        for a in service.shown(library["id"]).values()
-    )
-    if "as" not in body and (
-        "bio" in waiting(detail, kept["state"])
-        or not ("bio" in written_topics(detail) or in_albums)
-    ):
+        kept = service.artists.all(library["id"]).get(body["mbid"])
+        detail = {**detail, "name": entry["name"], "waiting": []}
+    if kept is None or detail is None:
+        return refuse("not found", NO_BIO, 404)
+    if kept["state"] == "writing":
+        return refuse("state", BEING_WRITTEN, 409)
+    if "as" not in body and not bio_written(service, library["id"], body["mbid"], kept):
         service.artists.set(kept["id"], kept["state"], detail)
         return web.json_response({"job": None})
     service.artists.set(kept["id"], "writing", detail)
@@ -1572,6 +1734,41 @@ async def pick_bio(request: web.Request) -> web.Response:
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
     return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+NO_BIO = "that biography isn’t among those found."
+BEING_WRITTEN = "that artist’s files are being written now: wait for it to finish."
+
+
+def with_bio(
+    service: ArtistService, detail: Mapping[str, Any], source: str, other: str | None
+) -> dict[str, Any] | None:
+    """An artist's detail with the biography the user chose, from those found for it, or for
+    another looked for in its place (decision 0112); None when it isn't among them."""
+    own = detail.get("bios") or []
+    bios = service.of_others(other) if other else own
+    chosen = next((b for b in bios if b.get("source") == source), None)
+    if chosen is None:
+        return None
+    out = {**detail, "bio": chosen, "write_error": None}
+    if other:
+        # Listed with its own from now on, and the user's choice: a look-up leaves it.
+        out["bios"] = [*(b for b in own if b.get("source") != chosen["source"]), chosen]
+    return out
+
+
+def bio_written(service: ArtistService, library: int, mbid: str, kept: Mapping[str, Any]) -> bool:
+    """Whether an artist's biography was written, into its folder or an album's: another one
+    chosen is written again at once. Waiting to be written, or never written anywhere, it is
+    what will be written."""
+    detail = kept["detail"]
+    return "bio" not in waiting(detail, kept["state"]) and (
+        "bio" in written_topics(detail)
+        or any(
+            any(w.get("mbid") == mbid and w.get("name") == NFO for w in a["written"])
+            for a in service.shown(library).values()
+        )
+    )
 
 
 async def one_name(request: web.Request) -> web.Response:

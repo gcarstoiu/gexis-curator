@@ -3,7 +3,9 @@
 look-up job, what it keeps, and the order of sources; a stand-in for the worker."""
 
 import asyncio
+import hashlib
 import io
+import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -17,7 +19,15 @@ from PIL import Image
 
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
-from gexis_curator.artists import ARTISTS_KEY, artist_files, artist_hooks, file_hooks, wanted_of
+from gexis_curator.artists import (
+    ARTISTS_KEY,
+    artist_files,
+    artist_hooks,
+    file_hooks,
+    keep_own,
+    keep_picture,
+    wanted_of,
+)
 from gexis_curator.config import Config
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.keys import KEYS_KEY
@@ -175,9 +185,9 @@ async def test_found_artists_are_written_never_over_a_file_and_put_back(
     await idle(client)
     after = (await listed(client))[BAND]
     assert after["state"] == "written"
-    assert [f["name"] for f in after["detail"]["written"]] == ["folder.jpg", "artist.nfo"]
-    assert after["detail"]["skipped"] == ["artist.jpg"]
-    assert (band / "folder.jpg").read_bytes() == b"\xff\xd8\xff\xe0 picture"
+    assert [f["name"] for f in after["detail"]["written"]] == ["artist.nfo"]
+    # No second picture beside the user's: a player might show the one or the other.
+    assert after["detail"]["skipped"] == ["folder.jpg", "artist.jpg"]
     assert (band / "artist.jpg").read_bytes() == b"the user's own"
     info = (band / "artist.nfo").read_text()
     assert (
@@ -185,13 +195,12 @@ async def test_found_artists_are_written_never_over_a_file_and_put_back(
     )
     assert "<formed>2001</formed>" in info and "made up &amp; &lt;tested&gt;." in info
     assert "Biography: Wikipedia, https://en.wikipedia.org/wiki/Band, CC BY-SA 4.0" in info
-    assert "Picture: A, CC0, Wikimedia Commons" in info
+    assert "Picture:" not in info
     # Put back: a file changed since is kept.
     (band / "artist.nfo").write_text("edited by the user")
     back = await client.post("/api/libraries/1/artists/put-back", json={})
     assert back.status == 202
     await idle(client)
-    assert not (band / "folder.jpg").exists()
     assert (band / "artist.nfo").read_text() == "edited by the user"
     assert (band / "artist.jpg").read_bytes() == b"the user's own"
     again = (await listed(client))[BAND]
@@ -288,14 +297,15 @@ def drawn(shade: int) -> bytes:
     return out.getvalue()
 
 
-async def uploaded(client: Client, mbid: str, data: bytes) -> None:
+async def uploaded(client: Client, mbid: str, data: bytes, more: str = "") -> dict[str, Any]:
     sent = await client.post(
-        f"/api/libraries/1/artists/art/upload?mbid={mbid}&topic=picture",
+        f"/api/libraries/1/artists/art/upload?mbid={mbid}&topic=picture{more}",
         data=data,
         headers={"Content-Type": "image/jpeg"},
     )
     assert sent.status == 202
     await idle(client)
+    return dict(await sent.json())
 
 
 async def test_a_look_up_leaves_what_an_artist_has(client: Client, tmp_path: Path) -> None:
@@ -349,3 +359,164 @@ async def test_a_picture_kept_is_written_once_the_artist_has_a_folder(
     assert (where / "folder.jpg").read_bytes() == drawn(10)
     detail = client.app[ARTISTS_KEY].artists.all(1)[SPREAD]["detail"]
     assert detail["picture"]["source"] == "Uploaded" and detail["waiting"] == []
+
+
+def files_in(folder: Path) -> dict[str, tuple[bytes, int]]:
+    return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in folder.iterdir() if p.is_file()}
+
+
+async def own_there(client: Client) -> list[str]:
+    where = {"mbid": BAND, "topic": "picture"}
+    found = await client.get("/api/libraries/1/artists/art/sources", params=where)
+    return list((await found.json())["own"])
+
+
+@pytest.mark.parametrize("names", [("Folder.jpg",), ("folder.png", "artist.JPEG"), ("folder.jpg",)])
+async def test_the_users_own_pictures_stay_unless_said_otherwise(
+    client: Client, tmp_path: Path, names: tuple[str, ...]
+) -> None:
+    band = tmp_path / "music" / "Band"
+    for n, name in enumerate(names):
+        (band / name).write_bytes(b"the user's own " + bytes([n]))
+        os.utime(band / name, ns=(10**18 + n, 10**18 + n))
+    before = files_in(band)
+    # A look-up writes no second picture beside them, whatever their capitals or format.
+    await client.post("/api/libraries/1/artists/look-up", json={})
+    await idle(client)
+    assert set(files_in(band)) == {*names, "artist.nfo"}
+    has = (await listed(client))[BAND]["has"]
+    assert "folder.jpg" in has or "artist.jpg" in has
+    assert await own_there(client) == sorted(names)
+
+    # One chosen by hand is kept in the curator, and said not to be written.
+    said = await uploaded(client, BAND, drawn(10))
+    assert (said["job"], said["own"]) == (None, sorted(names))
+    after = client.app[ARTISTS_KEY].artists.all(1)[BAND]
+    assert after["state"] == "written" and after["detail"]["picture"]["source"] == "Uploaded"
+    assert {k: v for k, v in files_in(band).items() if k != "artist.nfo"} == before
+
+    # In their place, as the user says; and another one after it.
+    said = await uploaded(client, BAND, drawn(20), "&replace=1")
+    assert said["job"] is not None and said["own"] == []
+    assert set(files_in(band)) == {"folder.jpg", "artist.jpg", "artist.nfo"}
+    assert files_in(band)["folder.jpg"][0] == files_in(band)["artist.jpg"][0] == drawn(20)
+    assert await own_there(client) == []
+    await uploaded(client, BAND, drawn(30))
+    assert files_in(band)["folder.jpg"][0] == drawn(30)
+    assert len(list(client.app[ARTISTS_KEY].staging.glob("*.own"))) == len(names)
+
+    # Put back brings each back as it was, to the byte, its time too.
+    number = client.app[ARTISTS_KEY].artists.all(1)[BAND]["id"]
+    await client.post("/api/libraries/1/artists/put-back", json={"artists": [number]})
+    await idle(client)
+    assert files_in(band) == before
+    assert client.app[ARTISTS_KEY].artists.all(1)[BAND]["detail"]["replaced"] == []
+
+
+async def test_the_users_own_picture_is_never_lost_where_writing_fails(
+    client: Client, tmp_path: Path
+) -> None:
+    band, service = tmp_path / "music" / "Band", client.app[ARTISTS_KEY]
+    (band / "folder.jpg").write_bytes(b"the user's own")
+    staging = service.staging
+    given = keep_own(tmp_path / "music", "Band", ["folder.jpg"], staging)
+    chosen = keep_picture(staging, drawn(10))
+    params: dict[str, Any] = {
+        "root": str(tmp_path / "music"),
+        "folder": "Band",
+        "action": "write",
+        "staging": str(staging),
+        "picture": chosen,
+        "replaced": given,
+    }
+    with pytest.MonkeyPatch.context() as patched:
+
+        def full(*_: Any) -> None:
+            raise OSError(28, "No space left on device")
+
+        patched.setattr("gexis_curator.artists._new_file", full)
+        with pytest.raises(OSError, match="No space"):
+            artist_files("1", params, None)  # type: ignore[arg-type]
+    assert files_in(band)["folder.jpg"][0] == b"the user's own" and len(files_in(band)) == 1
+    # Changed since it was kept, it is the user's anew, and stays.
+    (band / "folder.jpg").write_bytes(b"another of the user's")
+    done = artist_files("1", params, None)  # type: ignore[arg-type]
+    assert (done["state"], done["written"]) == ("kept", [])
+    assert files_in(band)["folder.jpg"][0] == b"another of the user's"
+    # Put back never over a file that has the name by now; the one kept stays kept.
+    back = {**params, "action": "remove", "folders": ["Band"], "written": []}
+    done = artist_files("1", back, None)  # type: ignore[arg-type]
+    assert done["replaced"] == given
+    assert files_in(band)["folder.jpg"][0] == b"another of the user's"
+
+
+async def test_picture_and_biography_are_saved_in_one_go(client: Client, tmp_path: Path) -> None:
+    band = tmp_path / "music" / "Band"
+    await client.post("/api/libraries/1/artists/look-up", json={})
+    await idle(client)
+    assert "Picture: A, CC0" in (band / "artist.nfo").read_text()
+    said = await uploaded(client, BAND, drawn(10), "&bio=TheAudioDB")
+    assert said["job"]["params"]["topics"] == ["picture", "bio"]
+    text = (band / "artist.nfo").read_text()
+    assert (band / "artist.jpg").read_bytes() == drawn(10) and "Another made-up life." in text
+    # The file credits the picture that is there now, whichever was changed.
+    assert "Picture: Uploaded" in text
+    await client.post("/api/libraries/1/artists/bio", json={"mbid": BAND, "source": "Wikipedia"})
+    await idle(client)
+    await uploaded(client, BAND, drawn(20))
+    text = (band / "artist.nfo").read_text()
+    assert "Picture: Uploaded" in text and "CC0" not in text and "made up &amp;" in text
+    # Not one the user changed.
+    (band / "artist.nfo").write_text("the user's by now")
+    await uploaded(client, BAND, drawn(30))
+    assert (band / "artist.nfo").read_text() == "the user's by now"
+    assert (band / "artist.jpg").read_bytes() == drawn(30)
+    missing = await client.post(
+        f"/api/libraries/1/artists/art/upload?mbid={BAND}&topic=picture&bio=Nowhere",
+        data=drawn(40),
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert missing.status == 404
+
+
+async def test_beside_loose_tracks_only_artist_jpg_is_written(
+    client: Client, tmp_path: Path
+) -> None:
+    """Loose tracks in the artist's folder: a folder.jpg would be their album's cover."""
+    band = tmp_path / "music" / "Band"
+    service = client.app[ARTISTS_KEY]
+    # A version before this one wrote it there.
+    make(band / "loose.mp3", title="loose")
+    (band / "folder.jpg").write_bytes(b"written before")
+    before = {"name": "folder.jpg", "sha256": hashlib.sha256(b"written before").hexdigest()}
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    row = (await listed(client))[BAND]
+    assert row["folder"] == "Band" and row["tracks"]
+    detail = {"facts": {}, "written": [before], "written_in": "Band"}
+    service.artists.keep(1, BAND, "written", detail)
+    await uploaded(client, BAND, drawn(10))
+    assert set(files_in(band)) == {"loose.mp3", "artist.jpg"}
+    assert [w["name"] for w in service.artists.all(1)[BAND]["detail"]["written"]] == ["artist.jpg"]
+    await client.post("/api/libraries/1/artists/put-back", json={})
+    await idle(client)
+    assert set(files_in(band)) == {"loose.mp3"}
+
+
+async def test_files_left_in_a_former_folder_are_put_back_too(
+    client: Client, tmp_path: Path
+) -> None:
+    music = tmp_path / "music"
+    await uploaded(client, BAND, drawn(10))
+    for name in ("2001 - One", "2003 - Two"):
+        (music / "The Band").mkdir(exist_ok=True)
+        (music / "Band" / name).rename(music / "The Band" / name)
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    assert (await listed(client))[BAND]["folder"] == "The Band"
+    await uploaded(client, BAND, drawn(20))
+    assert (music / "Band" / "folder.jpg").read_bytes() == drawn(10)
+    assert (music / "The Band" / "folder.jpg").read_bytes() == drawn(20)
+    await client.post("/api/libraries/1/artists/put-back", json={})
+    await idle(client)
+    assert not (music / "Band").exists() and files_in(music / "The Band") == {}

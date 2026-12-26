@@ -24,7 +24,8 @@ A cover chosen from the album's panel, or uploaded there, is written at once by 
 that writes only the cover, its undo record kept (decision 0064); opened from Edit, it is
 handed back for Edit to save with its other changes. An artist's picture or background chosen
 or uploaded is staged as a look-up's is, and written at once into the artist's folder by the
-artist-files job, Commons' licence and author kept with it.
+artist-files job, Commons' licence and author kept with it; where the folder has pictures of
+the user's own, only if they may give way, else it is kept in the curator.
 """
 
 from __future__ import annotations
@@ -49,18 +50,28 @@ from .apply import APPLY_KEY, queue_cover
 from .applying import dimensions
 from .artists import (
     ARTISTS_KEY,
+    BEING_WRITTEN,
     COMMONS,
     IMAGE_HOSTS,
     LARGEST,
+    NO_BIO,
     WIDTH,
     WIKIDATA,
     _musicbrainz,
     _text,
     album_artists,
+    bio_written,
+    files_of,
+    keep_own,
     keep_picture,
     listed_in,
+    own_files,
+    own_of,
+    queue_albums,
     queue_files,
+    standing,
     waiting,
+    with_bio,
 )
 from .body import NO_ALBUM, NO_ARTIST, NO_LIBRARY, UNEXPECTED, album_is, read_json, refuse
 from .checks import describe
@@ -1019,7 +1030,11 @@ async def artist_sources(request: web.Request) -> web.Response:
     request.app[ART_KEY].prune()
     who, _ = _looked_for(request, found["entry"]["mbid"])
     sources = _artist_sources(request, found["library"]["id"], topic, bool(who))
-    return web.json_response({"sources": sources})
+    entry = found["entry"]
+    writes = list(files_of(topic, bool(entry.get("tracks")))) if entry["folder"] else []
+    # The user's own in the artist's folder, which a choice doesn't replace unasked.
+    own = await asyncio.to_thread(own_of, request.app[ARTISTS_KEY], found["library"], entry, topic)
+    return web.json_response({"sources": sources, "writes": writes, "own": own})
 
 
 async def artist_art(request: web.Request) -> web.Response:
@@ -1047,47 +1062,99 @@ async def artist_art(request: web.Request) -> web.Response:
     return web.json_response({"candidates": got if source == "web" else _largest(got)})
 
 
-def _keep_artist(
-    request: web.Request, found: dict[str, Any], topic: str, picture: dict[str, Any]
+async def _keep_artist(
+    request: web.Request,
+    found: dict[str, Any],
+    topic: str,
+    picture: dict[str, Any],
+    asked: Mapping[str, Any],
 ) -> web.Response:
     """The picture chosen or uploaded, written at once into the artist's folder by the
     artist-files job, recorded for Put back (decision 0064); whatever else of the artist
-    waits in the preview stays waiting."""
+    waits in the preview stays waiting. asked: with it, the biography chosen in the same go
+    (bio, as), and whether the user's own pictures there give way (replace), kept for Put back;
+    otherwise they stay, and the one chosen is kept in the curator."""
     service = request.app[ARTISTS_KEY]
     library, entry = found["library"], found["entry"]
-    kept = service.artists.all(library["id"]).get(entry["mbid"])
+    mbid, folder = entry["mbid"], str(entry["folder"] or "")
+    replace = bool(asked.get("replace"))
+
+    def beside() -> tuple[bool, list[str], list[dict[str, Any]]]:
+        """Whether the curator's own is there to be written anew, and the user's."""
+        root, names = Path(library["folder"]), files_of(topic, bool(entry.get("tracks")))
+        if not folder:
+            return False, [], []
+        kept = (service.artists.all(library["id"]).get(mbid) or {}).get("detail") or {}
+        own = own_files(root / folder, names, kept.get("written") or [])
+        ours = set(own) != set(standing(root / folder, names))
+        return ours, own, keep_own(root, folder, own, service.staging) if replace else []
+
+    try:
+        ours, own, given = await asyncio.to_thread(beside)
+    except OSError:
+        return refuse("own", "your own pictures there couldn’t be read, so they stay.", 409)
+    kept = service.artists.all(library["id"]).get(mbid)
     if kept and kept["state"] == "writing":
-        return refuse(
-            "state", "that artist’s files are being written now: wait for it to finish.", 409
-        )
+        return refuse("state", BEING_WRITTEN, 409)
     detail = dict(kept["detail"]) if kept else {}
     detail["name"] = detail.get("name") or entry["name"]
+    topics = [topic]
+    if source := asked.get("bio"):
+        other = asked.get("as")
+        with_it = with_bio(service, detail, str(source), str(other) if other else None)
+        if with_it is None:
+            return refuse("not found", NO_BIO, 404)
+        if other or (kept and bio_written(service, library["id"], mbid, kept)):
+            topics.append("bio")
+        detail = with_it
     # What the look-up found for this topic gives way to the choice; the rest still waits.
     detail["waiting"] = [t for t in waiting(detail, kept["state"] if kept else None) if t != topic]
     detail[topic] = picture
     # Chosen by hand: put back, it is gone rather than offered again in the preview.
     detail["by_hand"] = sorted({*(detail.get("by_hand") or []), topic})
     detail["write_error"] = None
-    service.artists.keep(library["id"], entry["mbid"], "writing", detail)
-    now = service.artists.all(library["id"]).get(entry["mbid"]) or {}
-    job = queue_files(service, library, [int(now["id"])], "write", [topic])
+    if given:
+        now_kept = {g["name"] for g in given}
+        before = [g for g in detail.get("replaced") or [] if g["name"] not in now_kept]
+        detail["replaced"] = [*before, *given]
+    stays = own if not (ours or replace) else []
+    if stays:
+        topics.remove(topic)
+    service.artists.keep(library["id"], mbid, "writing" if topics else "written", detail)
+    now = service.artists.all(library["id"]).get(mbid) or {}
+    if topics:
+        job: int | None = queue_files(service, library, [int(now["id"])], "write", topics, replace)
+    else:
+        shown = service.shown(library["id"]).items()
+        albums = [f for f, a in shown if a["shown"] == mbid and a["in_library"]]
+        job = queue_albums(service, library["id"], albums, "write")
     log.info(
-        "A %s from %s chosen for artist %s is being written",
+        "A %s from %s chosen for artist %s is %s",
         topic,
         picture.get("source") or "a service",
         now.get("id"),
+        "kept, beside the user's own in the folder" if stays else "being written",
         extra={"library": library["id"], "artist": now.get("id"), "job": job},
     )
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
     return web.json_response(
-        {"job": service.jobs.get(job), "artist": {"id": now.get("id"), "state": "writing"}},
+        {
+            "job": service.jobs.get(job) if job is not None else None,
+            "artist": {"id": now.get("id"), "state": now.get("state")},
+            # The user's own pictures that stay in the folder: nothing was written there.
+            "own": stays,
+        },
         status=202,
     )
 
 
 async def choose_artist(request: web.Request) -> web.Response:
-    body = await read_json(request, {"mbid": str, "topic": str, "id": str})
+    body = await read_json(
+        request,
+        {"mbid": str, "topic": str, "id": str, "replace": bool, "bio": str, "as": str},
+        optional=("replace", "bio", "as"),
+    )
     found = _artist(request, body["mbid"])
     if isinstance(found, web.Response):
         return found
@@ -1114,7 +1181,7 @@ async def choose_artist(request: web.Request) -> web.Response:
         "width": size[0],
         "height": size[1],
     }
-    return _keep_artist(request, found, body["topic"], picture)
+    return await _keep_artist(request, found, body["topic"], picture, body)
 
 
 async def upload_artist(request: web.Request) -> web.Response:
@@ -1150,7 +1217,7 @@ async def upload_artist(request: web.Request) -> web.Response:
         "width": size[0],
         "height": size[1],
     }
-    return _keep_artist(request, found, topic, picture)
+    return await _keep_artist(request, found, topic, picture, request.query)
 
 
 async def fetched(request: web.Request) -> web.StreamResponse:

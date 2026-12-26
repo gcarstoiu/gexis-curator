@@ -7,6 +7,7 @@ rename are known as its own again. Nothing in a library's folder is written or r
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 import time
@@ -102,17 +103,24 @@ async def once(app: web.Application) -> None:
 
 def daily(soon: float = SOON) -> Callable[[web.Application], AsyncIterator[None]]:
     async def run(app: web.Application) -> AsyncIterator[None]:
+        stopping = asyncio.Event()
+
         async def loop() -> None:
-            await asyncio.sleep(soon)
+            wait = soon
             while True:
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stopping.wait(), wait)
+                    return
                 try:
                     await once(app)
                 except Exception:  # what is left over goes another day
                     log.exception("What is no longer used couldn't be cleared")
-                await asyncio.sleep(DAILY)
+                wait = DAILY
 
         task = asyncio.create_task(loop())
         yield
-        task.cancel()
+        # Not cut short: a thread of its would go on with a database that is closed.
+        stopping.set()
+        await task
 
     return run

@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What is no longer used is cleared from the data folder, and never what was just chosen."""
 
+import asyncio
 import os
 from pathlib import Path
 from typing import Any
 
 import pytest
+from aiohttp import web
 from test_artists import BAND, SPREAD, client, drawn, idle, uploaded
 
 from gexis_curator import covers, tidying
@@ -72,3 +74,22 @@ async def test_small_covers_of_former_folders_go(
     await tidying.once(client.app)
     assert {p.name for p in there.iterdir()} == set(one._known().values())
     assert len(list(there.iterdir())) == 2
+
+
+async def test_it_runs_soon_after_the_start_and_ends_with_the_service(tmp_path: Path) -> None:
+    ran: list[int] = []
+
+    async def once(_app: Any) -> None:
+        ran.append(1)
+        await asyncio.sleep(0.05)
+        ran.append(2)
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(tidying, "once", once)
+        life = tidying.daily(0.0)(web.Application())
+        await anext(life)
+        while not ran:
+            await asyncio.sleep(0.01)
+        with pytest.raises(StopAsyncIteration):
+            await anext(life)
+    assert ran == [1, 2]
