@@ -21,7 +21,7 @@ import struct
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable, Container, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from functools import partial
@@ -382,7 +382,7 @@ def _plan(
         raise Refused("The naming template puts the album’s files in several folders.")
     # Names without a folder put the files in the library's own, which is there.
     parents = [p for p in dict.fromkeys(d.parent for d in dests) if p != target] if apart else []
-    for parent in [p for p in parents if os.path.lexists(p)]:
+    for parent in [p for p in parents if os.path.lexists(p) and not _only_leftovers(p)]:
         # Each album of a folder holding two by itself (0077). One whose files would go into
         # several folders has no one folder to put beside.
         alone = several or len(parents) == 1
@@ -787,6 +787,8 @@ def why_not(error: Exception) -> str:
         why = "writing its tags would have changed its audio"
     elif isinstance(error, writing.NotKept):
         why = "it doesn’t keep the tags written to it"
+    elif isinstance(error, writing.NotTheSame):
+        why = "another program changed it at the same moment, so it was left as it is"
     elif isinstance(error, copying.NotWhole):
         why = "what was read back from the disk isn’t what was copied"
     elif isinstance(error, FileExistsError):
@@ -821,6 +823,8 @@ def _code(error: Exception) -> str:
         return error.code
     if isinstance(error, matching.Failed):
         return "service"
+    if isinstance(error, writing.NotTheSame):
+        return "changed"
     if isinstance(error, FileExistsError):
         return "there"
     if isinstance(error, OSError) and not isinstance(error, UnreadableFileError):
@@ -1202,6 +1206,10 @@ def _into_the_files(
         errors = _side_by_side(write, fits)
         album.spent("disk", began)
         album.written_all([r for r, error in zip(records, errors, strict=True) if error is None])
+        # One that another program changed meanwhile was left: nothing of it is put back.
+        left = [isinstance(error, writing.NotTheSame) for error in errors]
+        if any(left):
+            album.not_made([r for r, is_left in zip(records, left, strict=True) if is_left])
         if failed := next((error for error in errors if error is not None), None):
             raise failed
         done |= {p["source"]: record for (p, _), record in zip(fits, records, strict=True)}
@@ -1338,7 +1346,11 @@ def _file(p: dict[str, Any], album: Album, cover: bytes | None, v23: bool) -> No
             packed, pieces = writing.pack(head, tail, images, before.layout.ogg)
             detail = {"digest": before.digest, "sha_before": before.sha256, "to": str(dest)}
             record = album.keep("tags", source, None, detail, packed, pieces)
-            after = writing.write_copy(source, source, edit, before)
+            try:
+                after = writing.write_copy(source, source, edit, before)
+            except writing.NotTheSame:
+                album.not_made([record])
+                raise
             album.written(record, source, {"sha_after": after.sha256})
             album.spent("whole_time", began)
             album.took["whole"] += 1
@@ -1359,14 +1371,8 @@ def _new_file(album: Album, path: Path, data: bytes) -> None:
     if os.path.lexists(path):
         return
     record = album.keep("file", None, path, {})
-    temp = path.with_name(f".{path.name}.curator-new")
-    with temp.open("wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    writing.like_its_neighbours(temp, _first_audio(path.parent))
-    os.link(temp, path)  # fails, rather than replace, if a file of that name appeared
-    temp.unlink()
+    # Fails, rather than replace, if a file of that name appeared.
+    writing.write_new(path, data, _first_audio(path.parent))
     album.written(record, path, {"sha_after": hashlib.sha256(data).hexdigest()})
 
 
@@ -1594,14 +1600,8 @@ def _cover_file(album: Album, path: Path, data: bytes) -> str | None:
         record = album.keep("cover", path, path, {"replaced": old}, pieces={old: current})
     else:
         record = album.keep("cover", None, path, {})
-    temp = path.with_name(f".{path.name}.curator-new")
-    with temp.open("wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
     # Readable as the album's files are, not only by the service (George, 16 December 2026).
-    writing.like_its_neighbours(temp, path if old else _first_audio(path.parent))
-    os.replace(temp, path)
+    writing.write_new(path, data, path if old else _first_audio(path.parent), over=True)
     album.written(record, path, {"sha_after": digest})
     _one_cover_file(album, path)
     return path.name
@@ -1632,13 +1632,33 @@ def _tidy(album: Album, here: Path, root: Path) -> None:
     """Remove the album's old folder once empty, and its parents up to the library's
     own folder, which is never removed."""
     folder = here
+    moved = [Path(r["path_before"]) for r in album.done if r["path_before"]]
     while (
-        folder != root and root in folder.parents and folder.is_dir() and not any(folder.iterdir())
+        folder != root
+        and root in folder.parents
+        and _only_leftovers(folder, moved)
+        and not any(folder.iterdir())
     ):
         album.keep("folder", folder, None, {"made": False})
         folder.rmdir()
         album.written(album.done[-1], folder, {})
         folder = folder.parent
+
+
+def _only_leftovers(folder: Path, moved: Iterable[Path] = ()) -> bool:
+    """Whether a folder holds nothing but what the curator's own writing left hidden there when
+    it broke off, if anything; that goes, but for hidden music, which may be a track's only
+    copy: only one of a file that was moved from here."""
+    if not folder.is_dir():
+        return False
+    there = list(folder.iterdir())
+    if not all(writing.is_temp(path.name) and path.is_file() for path in there):
+        return False
+    known = {name for path in moved for name in writing.hidden_names(path)} if there else set()
+    for path in there:
+        if writing.ending_of_temp(path.name) not in matching.AUDIO or path in known:
+            writing.gone(path)
+    return True
 
 
 def _taken_back(

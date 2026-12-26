@@ -251,4 +251,4 @@ class Copier:
         self._failed.set()
         if not hasattr(error, "curator_file"):
             error.curator_file = source.name  # type: ignore[attr-defined]
-        temp.unlink(missing_ok=True)
+        writing.gone(temp)

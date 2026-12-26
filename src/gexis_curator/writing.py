@@ -55,6 +55,10 @@ class AudioChanged(Exception):
     """Writing would have changed the audio; nothing was replaced."""
 
 
+class NotTheSame(Exception):
+    """The file isn't the one the change was worked out for; nothing was written."""
+
+
 class NotKept(Exception):
     """The tags written aren't found when the file is read again; nothing was replaced."""
 
@@ -85,6 +89,8 @@ class Examined:
     digest: str  # the audio's SHA-256, as compared before and after a write
     sha256: str  # the whole file's
     size: int
+    # When it was looked at, to know whether anything changed it since.
+    stamp: tuple[int, int] = (0, 0)
 
 
 def layout(path: Path) -> Layout:
@@ -331,6 +337,7 @@ def _ogg_checksum(page: bytes) -> bytes:
 
 def examine(path: Path, found: Layout | None = None) -> Examined:
     """The file's layout, its audio's digest and its own checksum."""
+    stamp = _stamp(path)
     where = found or layout(path)
     whole, audio = hashlib.sha256(), hashlib.sha256()
     size = path.stat().st_size
@@ -347,7 +354,12 @@ def examine(path: Path, found: Layout | None = None) -> Examined:
             for _, header, table, length in _ogg_pages(f, where.start, size):
                 # Everything but the page's number and checksum.
                 audio.update(header[4:18] + header[26:27] + table + f.read(length))
-    return Examined(where, audio.hexdigest(), whole.hexdigest(), size)
+    return Examined(where, audio.hexdigest(), whole.hexdigest(), size, stamp)
+
+
+def _stamp(path: Path) -> tuple[int, int]:
+    there = path.stat()
+    return there.st_size, there.st_mtime_ns
 
 
 def envelope(path: Path, where: Layout) -> tuple[bytes, bytes]:
@@ -563,6 +575,11 @@ def is_temp(name: str) -> bool:
     return name.startswith(".") and (name.endswith(_TEMP) or Path(name).stem.endswith(_TEMP))
 
 
+def ending_of_temp(name: str) -> str:
+    """The ending of the file such a name is of."""
+    return Path(name.removesuffix(_TEMP)).suffix.lower()
+
+
 def write_copy(
     source: Path, target: Path, edit: Callable[[Path], None], before: Examined
 ) -> Examined:
@@ -570,20 +587,22 @@ def write_copy(
     the original's, and put the copy at target in one step (target may be source).
     Nothing at target is touched unless every check passes."""
     temp = beside(target)
-    if before.layout.mended is not None:
-        mend.write(source, temp, before.layout.mended)
-    else:
-        shutil.copyfile(source, temp)
     try:
+        if before.layout.mended is not None:
+            mend.write(source, temp, before.layout.mended)
+        else:
+            shutil.copyfile(source, temp)
         same_owner(source, temp)
         edit(temp)
         after = examine(temp)
         if after.digest != before.digest:
             raise AudioChanged("writing the tags would have changed the audio")
         settled(temp)
+        if _stamp(source) != before.stamp:
+            raise NotTheSame(f"{source.name} changed while it was being written.")
         os.replace(temp, target)
     except BaseException:
-        temp.unlink(missing_ok=True)
+        gone(temp)
         raise
     settled(target.parent)
     return after
@@ -601,10 +620,65 @@ def copy_as_it_is(source: Path, target: Path) -> str:
         settled(temp)
         os.replace(temp, target)
     except BaseException:
-        temp.unlink(missing_ok=True)
+        gone(temp)
         raise
     settled(target.parent)
     return digest
+
+
+def gone(temp: Path) -> None:
+    """A hidden file whose writing failed, removed, so that it takes no room and is in no
+    one's way; that it can't be hides nothing of why."""
+    with contextlib.suppress(OSError):
+        temp.unlink(missing_ok=True)
+
+
+# What a disk or a share answers where a file can't have two names, or not this way.
+_NO_LINKS = (
+    errno.EPERM,
+    errno.EOPNOTSUPP,
+    errno.ENOTSUP,
+    errno.ENOSYS,
+    errno.EMLINK,
+    errno.EXDEV,
+    errno.EINVAL,
+)
+
+
+def named(temp: Path, target: Path) -> None:
+    """Give a file another name on the same disk, never over a file there. Where a link can't
+    be made, as on some disks and shares, by a rename once the name is seen to be free."""
+    try:
+        os.link(temp, target, follow_symlinks=False)
+    except FileExistsError:
+        raise
+    except OSError as error:
+        if error.errno not in _NO_LINKS:
+            raise
+        if os.path.lexists(target):
+            raise FileExistsError(errno.EEXIST, "taken") from error
+        os.rename(temp, target)
+        return
+    temp.unlink()
+
+
+def write_new(path: Path, data: bytes, like: Path | None, over: bool = False) -> None:
+    """A small file, such as a cover, written whole under its hidden name first, with the
+    rights of the file given (like_its_neighbours): over the one there, or never over one."""
+    temp = beside(path)
+    try:
+        with temp.open("wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        like_its_neighbours(temp, like)
+        if over:
+            os.replace(temp, path)
+        else:
+            named(temp, path)
+    except BaseException:
+        gone(temp)
+        raise
 
 
 def move(source: Path, target: Path) -> list[Path]:
@@ -648,8 +722,7 @@ def _across(source: Path, target: Path) -> None:
             raise FileExistsError(f"{target.name} is already there")
         os.replace(temp, target)
     except BaseException:
-        with contextlib.suppress(OSError):
-            temp.unlink()
+        gone(temp)
         raise
     try:
         settled(target.parent)
@@ -666,10 +739,11 @@ def _across(source: Path, target: Path) -> None:
 def hidden(path: Path) -> Path | None:
     """What a stop left of a file under the hidden name it had on its way to this one, by the
     names this version and earlier ones gave."""
-    for name in (beside(path), path.with_name(f".{path.name}{_TEMP}")):
-        if os.path.lexists(name):
-            return name
-    return None
+    return next((name for name in hidden_names(path) if os.path.lexists(name)), None)
+
+
+def hidden_names(path: Path) -> tuple[Path, Path]:
+    return beside(path), path.with_name(f".{path.name}{_TEMP}")
 
 
 def _digest_of(path: Path) -> str:
@@ -709,7 +783,7 @@ def rebuild(current: Path, head: bytes, tail: bytes, digest: str) -> Examined:
         settled(temp)
         os.replace(temp, current)
     except BaseException:
-        temp.unlink(missing_ok=True)
+        gone(temp)
         raise
     settled(current.parent)
     return restored
