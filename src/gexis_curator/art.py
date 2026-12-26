@@ -10,6 +10,11 @@ keys → Sources, or the Cover Art Archive's plugin switched off, is said so and
 Discogs isn't asked: its plugin is a metadata source, and the plugin contract gives outside
 plugins no way to offer pictures (artwork sources are the curator's own kind).
 
+An artist is looked for under another name too (decision 0112): one of the names a compound
+one is made of, or any typed, as another of MusicBrainz's artists, or by the name alone in
+Wikimedia Commons, TheAudioDB and the web search the user has set (pictures.py). What is found
+is the artist's the sheet was opened for. A picture's address can be pasted.
+
 The screens ask for the services first, then each one's pictures on its own, so each says
 when it has answered. Every picture offered is fetched once, through the limiter, from its
 service's own image hosts, measured, and kept a day in /config/find-art; the screens see it
@@ -35,7 +40,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
@@ -52,16 +57,22 @@ from .artists import (
     _musicbrainz,
     _text,
     album_artists,
+    listed_in,
     queue_files,
     waiting,
 )
 from .body import NO_ALBUM, NO_ARTIST, NO_LIBRARY, UNEXPECTED, album_is, read_json, refuse
+from .checks import describe
 from .editing import UPLOADS_KEY
 from .editing import _cover as editing_cover
 from .folders import COVER_IMAGES
 from .jobs import SCHEDULER_KEY
 from .library import SERVICE_KEY
-from .outside import CLIENT_KEY
+from .loose import plain as letters
+from .outside import CLIENT_KEY, OPEN_KEY
+from .pictures import THUMBNAIL, WEB_KEY, Found, NotPublic, Unanswered, as_jpeg
+from .pictures import chosen as chosen_search
+from .pictures import fetched as fetched_from
 from .plugins import PLUGINS_KEY
 from .proposals import MATCH_KEY
 from .sources import SOURCES_KEY, order
@@ -78,6 +89,7 @@ NAMES = {
     "theaudiodb": "TheAudioDB",
     "commons": "Wikimedia Commons",
     "here": "In the album",
+    "web": "The web",
 }
 KEYED = {"fanart": "fanart", "theaudiodb": "theaudiodb"}
 # How many pictures a service offers at most, and how long a fetched one is kept.
@@ -87,11 +99,6 @@ _KEY = re.compile(r"^[0-9a-f]{32}$")
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _QID = re.compile(r"^Q\d+$")
 TOPICS = ("picture", "background")
-
-
-class Unanswered(Exception):
-    """A service couldn't be asked, or refused: its message is the rest of a sentence the
-    screens begin with the service's name (decision 0061)."""
 
 
 @dataclass
@@ -104,8 +111,22 @@ class ArtService:
     commons: str = COMMONS
     wikidata: str = WIKIDATA
     hosts: tuple[str, ...] = HOSTS
+    # Whether a picture's address may be on this machine: a test's stand-in.
+    anywhere: bool = False
     # What each picture offered was, by its key: its service, kind and credit.
     offered: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # The biographies found for other artists the user looked for, by MusicBrainz artist.
+    bios: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+
+    def keep(self, key: str, data: bytes) -> Path:
+        """A picture kept a day, under its key."""
+        ext = "png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "jpg"
+        self.cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = self.cache / f"{key}.{ext}"
+        part = path.with_suffix(".part")
+        part.write_bytes(data)
+        part.replace(path)
+        return path
 
     def allowed(self, url: str) -> bool:
         if not url.startswith(("https://", "http://")):
@@ -187,12 +208,7 @@ async def _picture(service: ArtService, client: ClientSession, url: str) -> dict
             return None
         if dimensions(bytes(data)) is None:
             return None
-        ext = "png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "jpg"
-        service.cache.mkdir(mode=0o700, parents=True, exist_ok=True)
-        path = service.cache / f"{key}.{ext}"
-        part = path.with_suffix(".part")
-        part.write_bytes(bytes(data))
-        part.replace(path)
+        path = service.keep(key, bytes(data))
     data_now = path.read_bytes()
     size = dimensions(data_now)
     if size is None:
@@ -233,6 +249,121 @@ async def _offer(
         }
         out.append(entry)
     return out
+
+
+# ── The web, and an address pasted ────────────────────────────────────────────────────
+
+
+def _key(url: str) -> str:
+    return hashlib.sha256(url.encode()).hexdigest()[:32]
+
+
+async def _web_offers(request: web.Request, words: str, topic: str) -> list[dict[str, Any]]:
+    """What the user's web search has for these words: each as a small picture, with the size
+    its page says; the whole one is fetched once it is chosen."""
+    service, search = request.app[ART_KEY], request.app[WEB_KEY]
+    found = await search.ask(request.app[CLIENT_KEY], words)
+    own = urlsplit(str(chosen_search(search.settings)["url"] or "")).netloc
+
+    async def small(one: Found) -> dict[str, Any] | None:
+        key = _key(f"small {one.small}")
+        if service.cached(key) is None:
+            # A search server of the user's own may give the small ones itself.
+            theirs = bool(own) and urlsplit(one.small).netloc == own
+            client = request.app[CLIENT_KEY if theirs else OPEN_KEY]
+            try:
+                data = await fetched_from(
+                    client, one.small, THUMBNAIL, anywhere=theirs or service.anywhere
+                )
+            except NotPublic:
+                return None
+            if data is None or (made := await asyncio.to_thread(as_jpeg, data)) is None:
+                return None
+            service.keep(key, made[0])
+        full = _key(one.full)
+        credit = {"source": f"The web, {one.site}", "page": one.page}
+        service.offered[full] = {"source": "web", "kind": topic, "credit": credit, "at": one.full}
+        return {
+            "id": full,
+            "width": one.width,
+            "height": one.height,
+            "bytes": 0,
+            "png": False,
+            "url": f"/api/find-art/{key}",
+            "source": "web",
+            "kind": topic,
+            "note": one.site,
+            "credit": credit,
+        }
+
+    return [one for one in await asyncio.gather(*(small(f) for f in found)) if one is not None]
+
+
+async def _whole(request: web.Request, key: str) -> Path | None:
+    """A picture offered, whole: one the web search gave as a small one is fetched now."""
+    service = request.app[ART_KEY]
+    if not _KEY.match(key):
+        return None
+    path = service.cached(key)
+    at = (service.offered.get(key) or {}).get("at")
+    if path is None and at:
+        try:
+            data = await fetched_from(request.app[OPEN_KEY], str(at), anywhere=service.anywhere)
+        except NotPublic:
+            return None
+        if data is not None and (made := await asyncio.to_thread(as_jpeg, data)) is not None:
+            path = service.keep(key, made[0])
+    return path
+
+
+# Said of a picture that is chosen and can't be had.
+GONE = "that picture isn’t kept any more. Look again."
+NOT_GIVEN = "its page doesn’t give that picture to the curator. Choose another, or upload it."
+
+
+def _missing(request: web.Request, key: str) -> web.Response:
+    offered = request.app[ART_KEY].offered.get(key) or {}
+    return refuse("gone", NOT_GIVEN if offered.get("at") else GONE, 409)
+
+
+async def fetch_address(request: web.Request) -> web.Response:
+    """A picture at an address the user pasted, offered with the others."""
+    service = request.app[ART_KEY]
+    url = (await read_json(request, {"url": str}))["url"].strip()
+    if not url.startswith(("https://", "http://")) or len(url) > 4000:
+        return refuse("address", "that isn’t an address: it begins with https://.", 422)
+    try:
+        data = await fetched_from(request.app[OPEN_KEY], url, anywhere=service.anywhere)
+    except NotPublic:
+        return refuse(
+            "address", "that address isn’t on the public internet. Upload the picture.", 422
+        )
+    made = await asyncio.to_thread(as_jpeg, data) if data is not None else None
+    if made is None:
+        return refuse(
+            "picture",
+            "no picture is given at that address, or it is larger than 12 MB. Copy the picture’s "
+            "own address, not its page’s, or upload it.",
+            422,
+        )
+    key = _key(url)
+    service.keep(key, made[0])
+    site = (urlsplit(url).hostname or "").removeprefix("www.")
+    credit = {"source": f"The web, {site}", "page": url}
+    entry = {
+        "id": key,
+        "width": made[1],
+        "height": made[2],
+        "bytes": len(made[0]),
+        "png": False,
+        "url": f"/api/find-art/{key}",
+        "source": "web",
+        "kind": "front",
+        "note": site,
+        "credit": credit,
+    }
+    service.offered[key] = {"source": "web", "kind": "front", "credit": credit}
+    return web.json_response({"candidate": entry})
 
 
 # ── Covers ────────────────────────────────────────────────────────────────────────────
@@ -302,7 +433,14 @@ def _cover_sources(
             note = "the album has no MusicBrainz release group yet: identify it first"
         out.append({"id": sid, "name": NAMES[sid], "state": state, "note": note})
     out.append({"id": "here", "name": NAMES["here"], "state": "ready", "note": ""})
-    return out
+    return [*out, _web_source(request)]
+
+
+def _web_source(request: web.Request) -> dict[str, Any]:
+    """The web search as the sheets list it: whether it is set."""
+    ready = request.app[WEB_KEY].ready()
+    note = "" if ready else "no search is set for it: Settings → Services and keys"
+    return {"id": "web", "name": NAMES["web"], "state": "ready" if ready else "off", "note": note}
 
 
 async def _caa(
@@ -434,6 +572,12 @@ async def cover_sources(request: web.Request) -> web.Response:
     )
 
 
+def _album_words(album: Mapping[str, Any]) -> str:
+    """What the web is searched for a cover by: the album's artist and title, as tagged."""
+    named = describe(album)
+    return f"{named['artist']} {named['title']} album cover".strip()
+
+
 async def cover_art(request: web.Request) -> web.Response:
     """One service's covers for an album."""
     found = _album(request, request.query.get("folder", ""))
@@ -458,6 +602,9 @@ async def cover_art(request: web.Request) -> web.Response:
     keys = request.app[ARTISTS_KEY].keys.keys
     release, group = _release(request, library["id"], album)
     try:
+        if source == "web":
+            found_there = await _web_offers(request, _album_words(album), "front")
+            return web.json_response({"candidates": found_there})
         if source == "caa":
             got = await _caa(service, client, release, group)
         elif source == "fanart":
@@ -504,9 +651,9 @@ async def _chosen_cover(
                 }
         return refuse("gone", "that picture isn’t in the album’s folder any more. Look again.", 409)
     service = request.app[ART_KEY]
-    path = service.cached(chosen) if _KEY.match(chosen) else None
+    path = await _whole(request, chosen)
     if path is None:
-        return refuse("gone", "that picture isn’t kept any more. Look again.", 409)
+        return _missing(request, chosen)
     data = path.read_bytes()
     size = dimensions(data)
     if size is None:
@@ -618,7 +765,11 @@ def _artist(request: web.Request, mbid: str) -> dict[str, Any] | web.Response:
     return {"library": library, "entry": entry}
 
 
-def _artist_sources(request: web.Request, library: int, topic: str) -> list[dict[str, Any]]:
+def _artist_sources(
+    request: web.Request, library: int, topic: str, known: bool = True
+) -> list[dict[str, Any]]:
+    """Each service for an artist's pictures, with whether it can be asked. known: which of
+    MusicBrainz's artists is looked for; else the name alone."""
     keys = request.app[ARTISTS_KEY].keys.keys
     out = []
     for source in order(request.app[SOURCES_KEY].of_library(library))[topic]:
@@ -628,8 +779,10 @@ def _artist_sources(request: web.Request, library: int, topic: str) -> list[dict
             state, note = "off", "switched off in the library’s profile, in Settings → Profiles"
         elif sid in KEYED and not keys.get(KEYED[sid]):
             state, note = "no key", "no key: add one in Settings → Services and keys"
+        elif sid == "fanart" and not known:
+            state, note = "no id", "it knows artists by MusicBrainz only, not by a name alone"
         out.append({"id": sid, "name": NAMES[sid], "state": state, "note": note})
-    return out
+    return [*out, _web_source(request)]
 
 
 async def _commons_files(
@@ -661,39 +814,65 @@ async def _commons_files(
 
 
 async def _commons_pictures(
-    service: ArtService, client: ClientSession, base: str, mbid: str
+    service: ArtService, client: ClientSession, base: str, mbid: str, name: str
 ) -> list[dict[str, Any]]:
+    """The artist's pictures on Commons, as MusicBrainz and Wikidata name them; then those its
+    search has for the name, where the user looks for one."""
     wanted: list[tuple[str, str, str, dict[str, Any] | None]] = []
-    for file in await _commons_files(service, client, base, mbid):
+    asked: list[dict[str, str]] = [
+        {"titles": f"File:{file}"}
+        for file in (await _commons_files(service, client, base, mbid) if mbid else [])
+    ]
+    if name:
+        phrase = " ".join(name.replace('"', " ").split())
+        asked.append(
+            {
+                "generator": "search",
+                "gsrsearch": f'"{phrase}" filetype:bitmap',
+                "gsrnamespace": "6",
+                "gsrlimit": str(MOST),
+            }
+        )
+    for more in asked:
         answer = await _json(
             client,
             service.commons,
             "commons",
+            None,
             action="query",
-            titles=f"File:{file}",
             prop="imageinfo",
             iiprop="url|size|mime|extmetadata",
             iiurlwidth=str(WIDTH),
             format="json",
+            **more,
         )
+        if (answer or {}).get("error") and not wanted:
+            # Its search says it is too busy in an answer like any other (seen on 26 December
+            # 2026); the pictures MusicBrainz and Wikidata name are had without it.
+            raise Unanswered("is too busy to search just now. Try again in a moment.")
         pages = list(((answer or {}).get("query") or {}).get("pages", {}).values())
-        info = (pages[0].get("imageinfo") or [None])[0] if pages else None
-        if not info or info.get("mime") != "image/jpeg":
-            continue
-        meta = info.get("extmetadata") or {}
-        credit = {
-            "source": "Wikimedia Commons",
-            "page": info.get("descriptionurl") or "",
-            "author": _text((meta.get("Artist") or {}).get("value")),
-            "licence": _text((meta.get("LicenseShortName") or {}).get("value"), 80),
-        }
-        wanted.append((str(info.get("thumburl") or info.get("url") or ""), "picture", "", credit))
+        # A search's pages come by their number; its own order is in "index".
+        for page in sorted(pages, key=lambda p: int(p.get("index") or 0)):
+            info = (page.get("imageinfo") or [None])[0]
+            if not info or info.get("mime") != "image/jpeg":
+                continue
+            meta = info.get("extmetadata") or {}
+            credit = {
+                "source": "Wikimedia Commons",
+                "page": info.get("descriptionurl") or "",
+                "author": _text((meta.get("Artist") or {}).get("value")),
+                "licence": _text((meta.get("LicenseShortName") or {}).get("value"), 80),
+            }
+            at = str(info.get("thumburl") or info.get("url") or "")
+            wanted.append((at, "picture", "", credit))
     return await _offer(service, client, "commons", wanted)
 
 
 async def _artist_art(
-    request: web.Request, source: str, topic: str, mbid: str
+    request: web.Request, source: str, topic: str, mbid: str, name: str
 ) -> list[dict[str, Any]]:
+    """mbid: the MusicBrainz artist looked for, or "" for the name alone. name: the one typed,
+    or "" while the sheet's own artist is looked for."""
     service, client = request.app[ART_KEY], request.app[CLIENT_KEY]
     keys = request.app[ARTISTS_KEY].keys.keys
     if source == "fanart":
@@ -708,15 +887,21 @@ async def _artist_art(
         credit = {"source": "fanart.tv", "page": f"https://fanart.tv/artist/{mbid}"}
         wanted = [(str(i.get("url") or ""), topic, "", credit) for i in images]
         return await _offer(service, client, "fanart", wanted)
+    if source == "web":
+        entry = _artist(request, request.query.get("mbid", ""))
+        own = entry["entry"]["name"] if isinstance(entry, dict) else ""
+        # A name alone as it was typed, which may say more than a name.
+        more = "musician" if topic == "picture" else "live concert"
+        return await _web_offers(request, f"{name or own} {more}" if mbid else name, topic)
     if source == "theaudiodb":
+        there = f"lookup/artist_mb/{mbid}" if mbid else f"search/artist/{quote(name, safe='')}"
         answer = await _json(
             client,
-            f"{service.audiodb}lookup/artist_mb/{mbid}",
+            f"{service.audiodb}{there}",
             "theaudiodb",
             headers={"X-API-KEY": str(keys.get("theaudiodb"))},
         )
-        listed = (answer or {}).get("lookup") or []
-        artist = listed[0] if listed and isinstance(listed[0], dict) else {}
+        artist = next(iter(listed_in(answer)), {})
         page = (
             f"https://www.theaudiodb.com/artist/{artist['idArtist']}"
             if artist.get("idArtist")
@@ -731,7 +916,97 @@ async def _artist_art(
         wanted = [(str(artist.get(f) or ""), topic, "", credit) for f in fields]
         return await _offer(service, client, "theaudiodb", wanted)
     base = _musicbrainz(request.app[ARTISTS_KEY].server())
-    return await _commons_pictures(service, client, base, mbid)
+    return await _commons_pictures(service, client, base, mbid, name)
+
+
+def _looked_for(request: web.Request, own: str) -> tuple[str, str]:
+    """Whom the sheet looks for: the artist it was opened for, or, once a name was typed, the
+    MusicBrainz artist picked for it ("as") or that name alone."""
+    name = " ".join(request.query.get("name", "").split())[:200]
+    if not name:
+        return own, ""
+    other = request.query.get("as", "")
+    return other if _UUID.match(other) else "", name
+
+
+# What joins the names of a compound artist: each is offered to look for by itself.
+_JOINED = re.compile(
+    r"\s*[,;&]\s*|\s+(?:/|\+|feat\.?|featuring|ft\.?|with|vs\.?|and)\s+", re.IGNORECASE
+)
+
+
+def names_in(name: str) -> list[str]:
+    """The names a compound artist's is made of; none for a name of one."""
+    parts = [p for p in dict.fromkeys(x.strip() for x in _JOINED.split(name)) if len(p) > 1]
+    return parts if len(parts) > 1 else []
+
+
+async def artist_names(request: web.Request) -> web.Response:
+    """MusicBrainz's artists of a name, the nearest first, for whose pictures to look."""
+    found = _artist(request, request.query.get("mbid", ""))
+    if isinstance(found, web.Response):
+        return found
+    parts = names_in(found["entry"]["name"])
+    name = " ".join(request.query.get("name", "").split())[:200]
+    if not name:
+        return web.json_response({"parts": parts, "artists": []})
+    phrase = re.sub(r'(["\\])', r"\\\1", name)
+    base = _musicbrainz(request.app[ARTISTS_KEY].server())
+    try:
+        answer = await _json(
+            request.app[CLIENT_KEY],
+            f"{base}artist",
+            "musicbrainz",
+            query=f'artist:"{phrase}" OR alias:"{phrase}"',
+            limit="12",
+            fmt="json",
+        )
+    except Unanswered as why:
+        return refuse("unanswered", f"MusicBrainz {why}", 502)
+    out = []
+    for a in (answer or {}).get("artists") or []:
+        if not _UUID.match(str(a.get("id") or "")):
+            continue
+        known = {str(x.get("name") or "") for x in a.get("aliases") or []} | {str(a.get("name"))}
+        out.append(
+            {
+                "mbid": a["id"],
+                "name": str(a.get("name") or ""),
+                "about": ", ".join(
+                    x
+                    for x in (
+                        str(a.get("disambiguation") or ""),
+                        str(a.get("type") or ""),
+                        str((a.get("area") or {}).get("name") or ""),
+                        str((a.get("life-span") or {}).get("begin") or "")[:4],
+                    )
+                    if x
+                ),
+                "same": any(letters(k) == letters(name) for k in known if k),
+            }
+        )
+    # Those of the very name first, as MusicBrainz ranks them; the others only where none is.
+    same = [a for a in out if a["same"]]
+    return web.json_response({"parts": parts, "artists": (same or out)[:6]})
+
+
+async def artist_bios(request: web.Request) -> web.Response:
+    """The biographies of another MusicBrainz artist, for the one the sheet was opened for."""
+    found = _artist(request, request.query.get("mbid", ""))
+    if isinstance(found, web.Response):
+        return found
+    other = request.query.get("as", "")
+    if not _UUID.match(other) or SCHEDULER_KEY not in request.app:
+        return refuse("artist", UNEXPECTED, 422)
+    service = request.app[ARTISTS_KEY]
+    params = service.params(found["library"]["id"])
+    params["order"] = {"biography": params["order"]["biography"]}
+    outcome, detail, _ = await request.app[SCHEDULER_KEY].ask("bios", "artists", other, params)
+    if outcome != "done":
+        return refuse("unanswered", "the biographies couldn’t be asked for. Try again later.", 502)
+    bios = detail.get("bios") or []
+    request.app[ART_KEY].bios[other] = bios
+    return web.json_response({"bios": bios})
 
 
 async def artist_sources(request: web.Request) -> web.Response:
@@ -742,12 +1017,14 @@ async def artist_sources(request: web.Request) -> web.Response:
     if topic not in TOPICS:
         return refuse("topic", UNEXPECTED, 422)
     request.app[ART_KEY].prune()
-    return web.json_response({"sources": _artist_sources(request, found["library"]["id"], topic)})
+    who, _ = _looked_for(request, found["entry"]["mbid"])
+    sources = _artist_sources(request, found["library"]["id"], topic, bool(who))
+    return web.json_response({"sources": sources})
 
 
 async def artist_art(request: web.Request) -> web.Response:
-    """One service's pictures or backgrounds for an artist: JPEGs only, as the names players
-    look for in an artist's folder end in .jpg."""
+    """One service's pictures or backgrounds for an artist, or for whom the user looks in its
+    place."""
     mbid = request.query.get("mbid", "")
     found = _artist(request, mbid)
     if isinstance(found, web.Response):
@@ -755,16 +1032,19 @@ async def artist_art(request: web.Request) -> web.Response:
     topic, source = request.query.get("topic", ""), request.query.get("source", "")
     if topic not in TOPICS:
         return refuse("topic", UNEXPECTED, 422)
-    ready = {s["id"]: s for s in _artist_sources(request, found["library"]["id"], topic)}
+    who, name = _looked_for(request, mbid)
+    sources = _artist_sources(request, found["library"]["id"], topic, bool(who))
+    ready = {s["id"]: s for s in sources}
     if source not in ready:
         return refuse("source", UNEXPECTED, 422)
     if ready[source]["state"] != "ready":
         return refuse(ready[source]["state"], ready[source]["note"] + ".", 409)
     try:
-        got = await _artist_art(request, source, topic, mbid)
+        got = await _artist_art(request, source, topic, who, name)
     except Unanswered as why:
         return refuse("unanswered", str(why), 502)
-    return web.json_response({"candidates": _largest([c for c in got if not c["png"]])})
+    # The web's as its search ranks them: the largest there is seldom the one looked for.
+    return web.json_response({"candidates": got if source == "web" else _largest(got)})
 
 
 def _keep_artist(
@@ -825,13 +1105,14 @@ async def choose_artist(request: web.Request) -> web.Response:
     if body["topic"] not in TOPICS:
         return refuse("topic", UNEXPECTED, 422)
     art = request.app[ART_KEY]
-    path = art.cached(body["id"]) if _KEY.match(body["id"]) else None
+    path = await _whole(request, body["id"])
     if path is None:
-        return refuse("gone", "that picture isn’t kept any more. Look again.", 409)
-    data = path.read_bytes()
-    size = dimensions(data)
-    if size is None or not data.startswith(b"\xff\xd8"):
-        return refuse("kind", "an artist’s pictures are written as JPEG. Choose a JPEG.", 422)
+        return _missing(request, body["id"])
+    # Written as JPEG, whatever it came as: the names players look for end in .jpg.
+    made = await asyncio.to_thread(as_jpeg, path.read_bytes())
+    if made is None:
+        return refuse("kind", "that picture doesn’t open. Choose another.", 422)
+    data, size = made[0], made[1:]
     offered = art.offered.get(body["id"]) or {}
     credit = dict(offered.get("credit") or {})
     picture = {
@@ -848,15 +1129,15 @@ async def choose_artist(request: web.Request) -> web.Response:
 
 
 async def upload_artist(request: web.Request) -> web.Response:
-    """A picture from this device for an artist: a JPEG, waiting in the preview."""
+    """A picture from this device for an artist, written as JPEG."""
     found = _artist(request, request.query.get("mbid", ""))
     if isinstance(found, web.Response):
         return found
     topic = request.query.get("topic", "")
     if topic not in TOPICS:
         return refuse("topic", UNEXPECTED, 422)
-    if request.content_type != "image/jpeg":
-        return refuse("kind", "an artist’s pictures are written as JPEG. Choose a JPEG.", 415)
+    if request.content_type not in ("image/jpeg", "image/png", "image/webp"):
+        return refuse("kind", "that file isn’t a JPEG, PNG or WebP picture. Choose one.", 415)
     data = bytearray()
     async for chunk in request.content.iter_chunked(65536):
         data += chunk
@@ -866,11 +1147,12 @@ async def upload_artist(request: web.Request) -> web.Response:
                 f"that picture is larger than {LARGEST // (1024 * 1024)} MB. Choose a smaller one.",
                 413,
             )
-    size = dimensions(bytes(data))
-    if size is None or not data.startswith(b"\xff\xd8"):
-        return refuse("kind", "an artist’s pictures are written as JPEG. Choose a JPEG.", 415)
+    made = await asyncio.to_thread(as_jpeg, bytes(data))
+    if made is None:
+        return refuse("kind", "that file doesn’t open as a picture. Choose another.", 415)
+    data, size = bytearray(made[0]), made[1:]
     picture = {
-        "staged": _stage(request.app[ARTISTS_KEY].staging, bytes(data)),
+        "staged": _stage(request.app[ARTISTS_KEY].staging, made[0]),
         "bytes": len(data),
         "source": "Uploaded",
         "page": "",
@@ -904,6 +1186,9 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/libraries/{id:\d+}/album/art/file", cover_file)
     app.router.add_post(r"/api/libraries/{id:\d+}/album/art/choose", choose_cover)
     app.router.add_post(r"/api/libraries/{id:\d+}/album/art/write", write_cover)
+    app.router.add_get(r"/api/libraries/{id:\d+}/artists/art/names", artist_names)
+    app.router.add_get(r"/api/libraries/{id:\d+}/artists/art/bios", artist_bios)
+    app.router.add_post("/api/find-art/address", fetch_address)
     app.router.add_get(r"/api/libraries/{id:\d+}/artists/art/sources", artist_sources)
     app.router.add_get(r"/api/libraries/{id:\d+}/artists/art", artist_art)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/art/choose", choose_artist)

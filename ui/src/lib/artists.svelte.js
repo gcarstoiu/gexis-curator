@@ -78,8 +78,8 @@ export const putBackArtists = (ids) => act(`/api/libraries/${current()?.id}/arti
 export const pickAlbumArtist = (folder, mbid) => act(`/api/libraries/${current()?.id}/album/artist`, { folder, mbid });
 /** One way to write an artist's name on all of its albums (rc.30 findings). @param {string} mbid @param {string} name */
 export const writeOneName = (mbid, name) => act(`/api/libraries/${current()?.id}/artists/name`, { mbid, name });
-/** The biography shown for an artist, among those found (decision 0080). @param {string} mbid @param {string} source */
-export const pickBio = (mbid, source) => act(`/api/libraries/${current()?.id}/artists/bio`, { mbid, source });
+/** The biography shown for an artist, among those found (decision 0080), or found for another looked for in its place (0112). @param {string} mbid @param {string} source @param {string} [as] */
+export const pickBio = (mbid, source, as) => act(`/api/libraries/${current()?.id}/artists/bio`, { mbid, source, ...(as ? { as } : {}) });
 
 /** @param {string} name */
 const low = (name) => (name ?? '').toLocaleLowerCase();

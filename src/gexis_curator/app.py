@@ -39,6 +39,7 @@ from . import (
     moving,
     notify,
     one_go,
+    pictures,
     players,
     plugins,
     proposals,
@@ -85,7 +86,7 @@ from .library import (
 from .limits import Limiter
 from .mirror import MIRROR_KEY, MirrorService
 from .notify import NOTIFY_KEY, Notifications, Results
-from .outside import CLIENT_KEY, new_client
+from .outside import CLIENT_KEY, OPEN_KEY, new_client, new_open_client
 from .players import PLAYERS_KEY, PlayerService
 from .plugins import PLUGINS_KEY, PluginService, PluginStore
 from .proposals import (
@@ -165,8 +166,10 @@ ONE_KEY = web.AppKey("one_go", one_go.OneGo)
 
 async def _client(app: web.Application) -> AsyncIterator[None]:
     app[CLIENT_KEY] = new_client(app[LIMITER_KEY])
+    app[OPEN_KEY] = new_open_client()
     yield
     await app[CLIENT_KEY].close()
+    await app[OPEN_KEY].close()
 
 
 def _describer(app: web.Application) -> Any:
@@ -334,6 +337,8 @@ def create_app(
     app.on_shutdown.append(lambda ended: ended[covers.COVERS_KEY].stop())
     # Find a cover or a picture (decision 0063): what each service offers, kept a day.
     app[art.ART_KEY] = art.ArtService(config.config_dir / "find-art")
+    app[artists.ARTISTS_KEY].of_others = lambda mbid: app[art.ART_KEY].bios.get(mbid) or []
+    app[pictures.WEB_KEY] = pictures.WebSearch(settings, app[KEYS_KEY].keys, app[LIMITER_KEY])
     app[PLAYERS_KEY] = PlayerService(app[PLUGINS_KEY], libraries, app[MATCH_KEY].proposals)
     app[SERVICE_KEY].players = app[PLAYERS_KEY].ids
     app[SERVICE_KEY].shown = app[PLAYERS_KEY].shown
@@ -474,6 +479,7 @@ def create_app(
     add_edit_routes(app)
     artists.add_routes(app)
     art.add_routes(app)
+    pictures.add_routes(app)
     sources.add_routes(app)
     library_profiles.add_routes(app)
     sound.add_routes(app)

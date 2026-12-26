@@ -264,6 +264,13 @@ def _commons(session: Any, file: str, staging: Path) -> dict[str, Any] | None:
     }
 
 
+def listed_in(answer: Any) -> list[dict[str, Any]]:
+    """What a TheAudioDB answer lists, whatever it calls its list."""
+    found = answer.values() if isinstance(answer, Mapping) else ()
+    rows = next((v for v in found if isinstance(v, list)), [])
+    return [r for r in rows if isinstance(r, dict)]
+
+
 def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An artists unit: one album artist's facts, and its picture, background and biography,
     each from the first source in the user's order that has one (sources.py). A source that
@@ -342,8 +349,22 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
             missing=True,
             headers={"X-API-KEY": keys["theaudiodb"]},
         )
-        listed = (found or {}).get("lookup") or []
-        return dict(listed[0]) if listed and isinstance(listed[0], dict) else {}
+        listed = listed_in(found)
+        if not listed and facts["name"]:
+            # One TheAudioDB has without its MusicBrainz artist, by its very name.
+            named = _json(
+                session,
+                f"{theaudiodb.API}search/artist/{quote(facts['name'], safe='')}",
+                missing=True,
+                headers={"X-API-KEY": keys["theaudiodb"]},
+            )
+            listed = [
+                a
+                for a in listed_in(named)
+                if letters(str(a.get("strArtist") or "")) == letters(facts["name"])
+                and (a.get("strMusicBrainzID") or subject) == subject
+            ]
+        return dict(listed[0]) if listed else {}
 
     def commons_files() -> list[str]:
         out = list(files)
@@ -891,6 +912,8 @@ class ArtistService:
     # Where each album is shown, by folder (decision 0079, MatchService.places); set when
     # the app is made. An album not named there is taken as in Library.
     places: Callable[[int], dict[str, str]] = field(default=lambda _library: {})
+    # The biographies just found for another artist (art.py); set when the app is made.
+    of_others: Callable[[str], list[dict[str, Any]]] = field(default=lambda _mbid: [])
     # Discographies asked lately, by server and artist, with when (an artist's page).
     discographies: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = field(
         default_factory=dict
@@ -1461,11 +1484,22 @@ async def pick_bio(request: web.Request) -> web.Response:
     """The biography shown for an artist, chosen from those found (decision 0080): written
     at once where its biography was written, else shown when it is."""
     service, library = _library(request)
-    body = await read_json(request, {"mbid": str, "source": str})
+    body = await read_json(request, {"mbid": str, "source": str, "as": str}, optional=("as",))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     kept = service.artists.all(library["id"]).get(body["mbid"])
     bios = ((kept or {}).get("detail") or {}).get("bios") or []
+    if "as" in body:
+        # Of another artist looked for in this one's place (decision 0112).
+        bios = service.of_others(body["as"])
+        if bios and kept is None:
+            entry = album_artists(service.credited(library["id"])).get(body["mbid"])
+            if entry is None:
+                return refuse("not found", NO_ARTIST, 404)
+            service.artists.keep(
+                library["id"], body["mbid"], "kept", {"name": best(entry["spelt"]), "waiting": []}
+            )
+            kept = service.artists.all(library["id"]).get(body["mbid"])
     chosen = next((b for b in bios if b.get("source") == body["source"]), None)
     if kept is None or chosen is None:
         return refuse("not found", "that biography isn’t among those found.", 404)
@@ -1474,14 +1508,19 @@ async def pick_bio(request: web.Request) -> web.Response:
             "state", "that artist’s files are being written now: wait for it to finish.", 409
         )
     detail = {**kept["detail"], "bio": chosen, "write_error": None}
+    if "as" in body:
+        # Listed with its own from now on, and the user's choice: a look-up leaves it.
+        own = [b for b in detail.get("bios") or [] if b.get("source") != chosen["source"]]
+        detail["bios"] = [*own, chosen]
     # Written already, into its folder or an album's: written again at once. Waiting to be
     # written, or never written anywhere: it is what will be written.
     in_albums = any(
         any(w.get("mbid") == body["mbid"] and w.get("name") == NFO for w in a["written"])
         for a in service.shown(library["id"]).values()
     )
-    if "bio" in waiting(detail, kept["state"]) or not (
-        "bio" in written_topics(detail) or in_albums
+    if "as" not in body and (
+        "bio" in waiting(detail, kept["state"])
+        or not ("bio" in written_topics(detail) or in_albums)
     ):
         service.artists.set(kept["id"], kept["state"], detail)
         return web.json_response({"job": None})
