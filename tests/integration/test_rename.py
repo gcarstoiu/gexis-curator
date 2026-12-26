@@ -599,6 +599,10 @@ def everything(old: Path) -> None:
     (old / "bad").mkdir()
     song(old / "bad/1.mp3", "Fine", 1, "Bad", **more)
     (old / "bad/2.mp3").write_bytes(bytes(3000))
+    # The same twice over, each with two files of one name.
+    for where in ("y/one", "y/two"):
+        for i in (1, 2):
+            song(old / f"{where}/{i}.mp3", "Twin", 1, "Twins", mb_albumid="rel-w", **more)
     # One gets the folder another has now, and leaves.
     album(old / "Band/2001 - Later", "rel-a", album="Sooner", **named)
     album(old / "waits", "rel-b", album="Later", **named)

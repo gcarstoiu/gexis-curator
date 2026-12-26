@@ -30,6 +30,11 @@ def test_two_of_one_name_keep_their_numbers() -> None:
     again.sort(key=lambda f: f.name)
     assert naming.place(again, TEMPLATE)[0] == ""
     assert [f.to for f in again] == [f.old for f in again]
+    # Nor in a folder beside another album's, which isn't the one its names ask for: they
+    # would swap names each time.
+    beside = [file(f.old.rsplit("/", 1)[1], "Star", 1, f"{folder} (2)") for f in again]
+    kept = naming.place(beside, TEMPLATE, beside_it=lambda *_: f"{folder} (2)")
+    assert kept[0] == "" and [f.to for f in beside] == [f.old for f in beside]
 
 
 def test_why_an_album_stays() -> None:

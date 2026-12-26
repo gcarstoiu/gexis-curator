@@ -122,9 +122,10 @@ def _lacking(files: Sequence[File], template: str) -> str:
 
 def _apart(files: Sequence[File]) -> None:
     """Files that would get one name get (2), (3) after it; a file that has its name already
-    keeps it, so that nothing changes when names are worked out again."""
+    keeps it, so that nothing changes when names are worked out again: whatever folder it is in,
+    as an album beside another isn't in the one its names ask for."""
     taken: dict[str, set[str]] = {}
-    for f in sorted(files, key=lambda f: (f.to != f.old, _numbered(f))):
+    for f in sorted(files, key=_number_of):
         folder, _, name = f.to.rpartition("/")
         there = taken.setdefault(folder, set())
         new = numbered(name, there)
@@ -132,12 +133,14 @@ def _apart(files: Sequence[File]) -> None:
         f.to = f"{folder}/{new}" if folder else new
 
 
-def _numbered(f: File) -> int:
-    """The number a file has behind the name it is to get, from the last time: it keeps it,
-    after the ones before it."""
-    stem, new = f.old.rsplit(".", 1)[0], f.to.rsplit(".", 1)[0]
-    rest = stem[len(new) :] if stem.startswith(f"{new} (") else ""
-    return int(rest[2:-1]) if re.fullmatch(r" \(\d+\)", rest) else 1 << 30
+def _number_of(f: File) -> int:
+    """The number a file has behind the name it is to get, from the last time; 1 for the name
+    itself. One that has another name comes after those."""
+    old, new = (os.path.splitext(path.rpartition("/")[2])[0] for path in (f.old, f.to))
+    if old == new:
+        return 1
+    number = re.fullmatch(r" \((\d+)\)", old[len(new) :]) if old.startswith(new) else None
+    return int(number[1]) if number else 1 << 30
 
 
 def _swapped(files: Sequence[File]) -> bool:
