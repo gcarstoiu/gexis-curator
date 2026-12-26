@@ -24,10 +24,11 @@ import os
 import shutil
 import stat
 import struct
+import unicodedata
 import zlib
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
 import mutagen
@@ -504,13 +505,57 @@ def like_its_neighbours(path: Path, beside: Path | None = None) -> None:
 
 
 _TEMP = ".curator-new"
+# How long a disk lets a name be, in bytes; and how long the curator makes one from tags, which
+# leaves room for " (2)" or "(MP3)" after it, and for a lyrics file's second ending.
+NAME_MAX = 255
+NAME_MADE = 240
+
+
+def in_bytes(name: str) -> int:
+    return len(name.encode("utf-8", "surrogatepass"))
+
+
+def cut(name: str, most: int) -> str:
+    """A name's beginning that takes this many bytes at most, ending with a whole letter: not
+    before an accent, or another part, that belongs to it."""
+    size = 0
+    for n, letter in enumerate(name):
+        size += in_bytes(letter)
+        if size > most:
+            while n and (_belongs(name[n]) or name[n - 1] == "‍"):
+                n -= 1
+            return name[:n]
+    return name
+
+
+def _belongs(letter: str) -> bool:
+    """Whether it is part of the letter before it: an accent, or a vowel of a Korean one."""
+    return unicodedata.category(letter)[0] == "M" or "ᅠ" <= letter <= "ᇿ"
+
+
+def fitting(path: str) -> str:
+    """A place made from tags, each of its names cut to what a disk takes."""
+    *folders, file = path.split("/")
+    ending = PurePosixPath(file).suffix
+    stem = file.removesuffix(ending)
+    names = [cut(f, NAME_MADE).rstrip(" .") if in_bytes(f) > NAME_MADE else f for f in folders]
+    if in_bytes(file) > NAME_MADE:
+        file = cut(stem, NAME_MADE - in_bytes(ending)).rstrip(" .") + ending
+    return "/".join([*names, file])
 
 
 def beside(target: Path) -> Path:
     """The hidden name a file has while it is written, with its own ending: by another,
     mutagen took a FLAC file that begins with ID3 tags for an MP3 (George's log of 25
-    December 2026)."""
-    return target.with_name(f".{target.stem}{_TEMP}{target.suffix}")
+    December 2026). Cut where the disk wouldn't take it, with a mark that tells two long names
+    apart."""
+    name = f".{target.stem}{_TEMP}{target.suffix}"
+    if in_bytes(name) > NAME_MAX:
+        ending = target.suffix if in_bytes(target.suffix) < 16 else ""
+        mark = hashlib.sha256(os.fsencode(target.name)).hexdigest()[:8]
+        name = f"~{mark}{_TEMP}{ending}"
+        name = f".{cut(target.name, NAME_MAX - 1 - in_bytes(name))}{name}"
+    return target.with_name(name)
 
 
 def is_temp(name: str) -> bool:

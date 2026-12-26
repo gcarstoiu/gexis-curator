@@ -36,6 +36,7 @@ import mutagen
 from . import credits, loose, mend, profiles, several, wider
 from .limits import retry_after
 from .slots import SlotClient
+from .writing import NAME_MADE, cut, in_bytes
 
 # The fields the curator proposes, by beets' names: M9's tags every player reads
 # (MusicBrainz IDs, album artist, sort names, original year, release type, disc and
@@ -629,7 +630,8 @@ def path_for(template: str, fields: Mapping[str, Any], extension: str) -> str:
     """A file's place in the library by the naming template, %field% replaced, each
     folder name made safe. In a folder's name, an album credited to several artists takes
     the first of them, so it is filed under that artist (George, decision 0062); the file's
-    name and its tags keep the whole credit."""
+    name and its tags keep the whole credit. Each name is cut to what a disk takes (NAME_MADE):
+    of its longest value, so that a number stays, wherever it stands."""
 
     # On an album of several discs, each numbered from 1, a file name without the disc
     # number would clash with another disc's: 1-01, 2-01 (rc.9 findings).
@@ -653,11 +655,20 @@ def path_for(template: str, fields: Mapping[str, Any], extension: str) -> str:
             return f"{int(raw):02d}"
         return str(raw) if raw not in (None, "", 0) else ""
 
-    def filled(piece: str, folder: bool) -> str:
-        return _part(re.sub(r"%(\w+)%", lambda m: value(m, folder), piece), "Unknown")
+    def filled(piece: str, folder: bool, most: int) -> str:
+        values = {m[1]: value(m, folder) for m in re.finditer(r"%(\w+)%", piece)}
+        for _ in range(len(values) + 1):
+            name = _part(re.sub(r"%(\w+)%", lambda m: values[m[1]], piece), "Unknown")
+            over = in_bytes(name) - most
+            if over <= 0 or not values:
+                break
+            longest = max(values, key=lambda f: in_bytes(values[f]))
+            values[longest] = cut(values[longest], in_bytes(values[longest]) - over).rstrip()
+        return _part(cut(name, most), "Unknown")
 
     *folders, file = template.split("/")
-    parts = [filled(piece, True) for piece in folders] + [filled(file, False)]
+    parts = [filled(piece, True, NAME_MADE) for piece in folders]
+    parts.append(filled(file, False, NAME_MADE - in_bytes(extension)))
     return "/".join(parts) + extension
 
 

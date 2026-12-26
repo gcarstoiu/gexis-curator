@@ -100,7 +100,8 @@ def stopped_at(
 ) -> Iterator[None]:
     """The power goes as this file is about to be removed: nothing is, from there on. then:
     what the disks lost with it."""
-    real, off = Path.unlink, []
+    real = Path.unlink
+    off: list[Path] = []
 
     def unlink(path: Path, missing_ok: bool = False) -> None:
         if path == last or off:

@@ -13,14 +13,14 @@ import pytest
 from test_applying import AUDIO, Slots
 from test_writing import png
 
-from gexis_curator import applying, matching, profiles, raw_tags, several
+from gexis_curator import applying, credits, matching, profiles, raw_tags, several
 
 
 def song(path: Path, *frames: tuple[str, Any]) -> None:
     """An MP3 as Picard writes an ID3v2.3 tag, its several values null-separated."""
     path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(AUDIO / "silence.mp3", path)
-    tags = id3.ID3()  # type: ignore[no-untyped-call]
+    tags: Any = id3.ID3()  # type: ignore[no-untyped-call]
     for key, text in frames:
         name, _, desc = key.partition(":")
         more = {"desc": desc} if desc else {}
@@ -29,7 +29,7 @@ def song(path: Path, *frames: tuple[str, Any]) -> None:
 
 
 def held(path: Path) -> dict[str, list[str]]:
-    tags = id3.ID3(str(path), translate=False)  # type: ignore[no-untyped-call]
+    tags: Any = id3.ID3(str(path), translate=False)  # type: ignore[no-untyped-call]
     assert tags.version[:2] == (2, 3)
     return {str(k): [str(v) for v in f.text] for k, f in tags.items() if hasattr(f, "text")}
 
@@ -103,7 +103,7 @@ def test_a_change_leaves_the_rest_as_it_was(
 def test_an_id3v24_tag_made_v23_keeps_its_sort_names_and_moods(tmp_path: Path) -> None:
     path = tmp_path / "01.mp3"
     shutil.copyfile(AUDIO / "silence.mp3", path)
-    tags = id3.ID3()  # type: ignore[no-untyped-call]
+    tags: Any = id3.ID3()  # type: ignore[no-untyped-call]
     for key, text in (*FRAMES[:8], ("TMOO", ["Happy", "Party"]), FRAMES[9]):
         name, _, desc = key.partition(":")
         tags.add(getattr(id3, name)(encoding=3, text=text, **({"desc": desc} if desc else {})))
@@ -118,7 +118,7 @@ def test_an_id3v24_tag_made_v23_keeps_its_sort_names_and_moods(tmp_path: Path) -
 
 
 def test_names_joined_in_id3v23_are_the_same_names() -> None:
-    before = {f: None for f in (*matching.FIELDS, *matching.FILLED, *matching.credits.FIELDS)}
+    before = {f: None for f in (*matching.FIELDS, *matching.FILLED, *credits.FIELDS)}
     after = {**before, "artists": ["Ann", "Bob"], "conductors": ["Cy", "Di"], "composers": ["Ed"]}
     now = {**before, "artists": ["Ann/Bob"], "conductors": ["Cy/Di"], "composers": ["Ed"]}
     assert matching._tags(now, after, (), v23=True) == []

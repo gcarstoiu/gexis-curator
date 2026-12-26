@@ -357,7 +357,8 @@ def _plan(
         if not source.is_file():
             raise Refused(f"{change['file']} is gone since the album {_again(edited)}", "gone")
         if change["path"]:
-            dest = target / change["path"]["to"]
+            # Cut to fit: one worked out before names were (review of release candidate 31).
+            dest = target / writing.fitting(change["path"]["to"])
         else:
             dest = target / subject / change["file"] if copy or move else source
         plan.append(
@@ -1388,13 +1389,13 @@ def _has_audio(folder: Path) -> bool:
 
 def numbered(name: str, taken: Container[str]) -> str:
     """The name, or with (2), (3) before its extension when another file has it."""
-    if name not in taken:
-        return name
     stem, ext = os.path.splitext(name)
-    n = 2
-    while f"{stem} ({n}){ext}" in taken:
+    n = 1
+    while name in taken:
         n += 1
-    return f"{stem} ({n}){ext}"
+        ending = f" ({n}){ext}"
+        name = writing.cut(stem, writing.NAME_MAX - writing.in_bytes(ending)) + ending
+    return name
 
 
 def _alike(one: Path, other: Path) -> bool:
