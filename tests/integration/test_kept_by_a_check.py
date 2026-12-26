@@ -288,15 +288,15 @@ async def test_what_waits_in_a_watched_folder_outlasts_its_disk(
         r["folder"]: r["changed"] for r in (await said(client, "/api/libraries/2/matches"))["rows"]
     }
     assert rows == {"One": 0, "Two": 0}
-    # One that really changed since says so.
+    # One that really changed since is identified again, as any new one there.
     with (incoming / "One" / "01.mp3").open("ab") as f:
         f.write(b"\0" * 10)
     await look()
     await look()
-    rows = {
-        r["folder"]: r["changed"] for r in (await said(client, "/api/libraries/2/matches"))["rows"]
-    }
-    assert rows["One"] == 1 and rows["Two"] == 0
+    assert proposals.find(2, "Two") == before["Two"]
+    one, then = proposals.find(2, "One"), before["One"]
+    assert one is not None and then is not None
+    assert one["detail"]["seen"] != then["detail"]["seen"] and not one["detail"].get("changed")
 
 
 async def test_new_music_waits_while_the_library_isnt_there(
