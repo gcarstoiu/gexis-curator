@@ -4,12 +4,16 @@ connected to."""
 
 import io
 import socket
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
+from aiohttp import ClientSession, web
 from aiohttp.abc import AbstractResolver, ResolveResult
+from aiohttp.test_utils import TestServer
 from PIL import Image
 
+from gexis_curator import pictures
 from gexis_curator.art import names_in
 from gexis_curator.outside import PublicOnly
 from gexis_curator.pictures import _found, as_jpeg, public
@@ -63,6 +67,31 @@ async def test_a_name_that_points_home_isnt_connected_to() -> None:
     assert [at["host"] for at in await resolver.resolve("both.example")] == ["93.184.215.14"]
     with pytest.raises(OSError, match="no public address"):
         await resolver.resolve("home.example")
+
+
+async def test_a_redirect_home_isnt_followed(
+    aiohttp_server: Callable[..., Awaitable[TestServer]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = []
+
+    async def away(request: web.Request) -> web.Response:
+        asked.append(request.path)
+        raise web.HTTPFound("http://192.168.1.10/a.jpg" if request.path == "/home" else "/b.jpg")
+
+    async def picture(_request: web.Request) -> web.Response:
+        return web.Response(body=b"picture")
+
+    app = web.Application()
+    app.router.add_get("/b.jpg", picture)
+    app.router.add_get("/{any}", away)
+    server = await aiohttp_server(app)
+    monkeypatch.setattr(pictures, "public", lambda url: "127.0.0.1" in url or public(url))
+    async with ClientSession() as client:
+        at = f"http://127.0.0.1:{server.port}"
+        assert await pictures.fetched(client, f"{at}/elsewhere") == b"picture"
+        with pytest.raises(pictures.NotPublic):
+            await pictures.fetched(client, f"{at}/home")
+    assert asked == ["/elsewhere", "/home"]
 
 
 def drawn(mode: str, kind: str, **more: Any) -> bytes:
