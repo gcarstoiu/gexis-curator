@@ -22,6 +22,7 @@
   import { runs } from '../lib/runs.svelte.js';
   import { follower } from '../lib/paced.js';
   import Report from './home/Report.svelte';
+  import EmptyNotice from './shared/EmptyNotice.svelte';
   import MovingCard from './library/MovingCard.svelte';
   import { count } from './home/home.js';
   import { filter, khz } from '../lib/filters.svelte.js';
@@ -420,6 +421,7 @@
     </div>
   </div>
 
+  <EmptyNotice />
   <div class="hc-cols">
     <div class="cq-stack hc-main">
       {#if hero.length}

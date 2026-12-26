@@ -14,6 +14,7 @@
   import ListWait from './shared/ListWait.svelte';
   import LoadingCard from './shared/LoadingCard.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
+  import EmptyNotice from './shared/EmptyNotice.svelte';
   import EditSheet from './shared/EditSheet.svelte';
   import Held from './shared/Held.svelte';
   import BulkEditSheet from './shared/BulkEditSheet.svelte';
@@ -717,6 +718,7 @@
     <!-- New library, from a profile (decision 0070). -->
     <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (newLibrary.open = true)}>New library</button>
   </div>
+  <EmptyNotice />
   {#if ended.length}
     <!-- Actions that ended and weren't looked at (decision 0107). -->
     <div class="lb-runs" role="group" aria-label="Actions just done">

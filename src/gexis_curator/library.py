@@ -1867,6 +1867,8 @@ async def list_libraries(request: web.Request) -> web.Response:
             "folder": lib["folder"],
             "every": lib["every"],
             "library": lib["id"],
+            # Its files that can't be opened, which hold their albums up.
+            "unopened": service.libraries.refused(lib["id"]),
         }
         for lib in every
         if lib.get("watched_for")

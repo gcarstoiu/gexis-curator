@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import in_library
 from audio_for_tests import make
 
 from gexis_curator.access import Scrypt
@@ -110,6 +111,7 @@ async def test_one_album_with_its_tracks(client: Client) -> None:
 async def test_only_lossy_tracks_are_counted_by_bit_rate(client: Client) -> None:
     """Home's two graphs (rc.30 findings): the bits of a lossless track's samples, and the bit
     rate of a lossy one, which counted the lossless too."""
+    in_library(client)
     facts = await (await client.get("/api/libraries/1/facts")).json()
     formats = {f["format"]: f["n"] for f in facts["formats"]}
     assert formats["FLAC"] == facts["lossless"] > 0 and formats["MP3"] > 0

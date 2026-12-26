@@ -337,6 +337,7 @@ async def test_a_large_folder_is_played_a_piece_at_a_time(
     result = queue.results(paused)[0]["result"]
     assert (result["state"], result["wrong"], played()) == ("broken", 1, 7)
     # In one go, everything is counted.
+    conn.execute("UPDATE files SET played = NULL")
     whole = await begin(1)
     await idle(client)
     result = queue.results(whole)[0]["result"]

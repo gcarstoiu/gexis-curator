@@ -6,7 +6,7 @@
 <script>
   import SettingRow from '../../lib/ds/SettingRow.svelte';
   import { onMount } from 'svelte';
-  import { lib, libraries, sourcesOf, loadLibraries, newLibrary } from '../../lib/library.svelte.js';
+  import { lib, libraries, sourcesOf, loadLibraries, newLibrary, unopened } from '../../lib/library.svelte.js';
   import { moving } from '../../lib/moving.svelte.js';
   import { profiles, loadProfiles } from '../../lib/profiles.svelte.js';
   import { players, loadPlayers, andList } from '../../lib/players.svelte.js';
@@ -108,6 +108,7 @@
         marks="N"
         onTap={() => (sheet = { kind: 'watch', id: library.id })}
       />
+      {#if library.watch?.unopened?.length}<p class="cq-hint cq-warn" style="margin: 0; overflow-wrap: anywhere;">{unopened(library.watch.unopened)}</p>{/if}
     </div>
   {:else}
     {#if lib.loaded && !lib.failed}

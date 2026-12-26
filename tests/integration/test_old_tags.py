@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import in_library
 from mediafile import MediaFile
 from mutagen.flac import FLAC
 from mutagen.id3 import COMM, ID3, TXXX
@@ -211,16 +212,6 @@ async def test_the_names_to_clear_are_checked(client: Client) -> None:
             "/api/libraries/1/edit", json={"folders": ["Tapes"], "album": {}, "clean": clean}
         )
         assert response.status == 422
-
-
-def in_library(client: Client) -> None:
-    """Every file names a release: its album is Library's, no longer Identify's."""
-    libraries = client.app[MATCH_KEY].libraries
-    libraries.conn.execute(
-        "UPDATE files SET tags = json_set(tags, '$.mb_albumid', 'rel-' || folder)"
-    )
-    libraries.conn.execute("UPDATE folders SET named = NULL")
-    libraries.touched(1)
 
 
 async def test_home_has_the_librarys_facts(client: Client) -> None:
