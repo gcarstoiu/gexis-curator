@@ -4,6 +4,10 @@
 import { go } from './router.svelte.js';
 import { session } from './session.svelte.js';
 
+// Sent with every change: the service takes one only from its own pages, and a browser lets no
+// other page send this (access.py).
+export const OWN = { 'X-Curator': '1' };
+
 /**
  * GET the path, or POST the body as JSON. Status 0 means the service couldn't be reached.
  * With the tag of an answer held already, 304 says it is still the same (decision 0094).
@@ -19,7 +23,7 @@ export async function api(path, body, tag) {
       path,
       body === undefined
         ? { credentials: 'same-origin', ...(tag ? { headers: { 'If-None-Match': tag } } : {}) }
-        : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+        : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...OWN }, body: JSON.stringify(body) },
     );
   } catch {
     // The service couldn't be reached: status 0, which every caller treats as a failure.

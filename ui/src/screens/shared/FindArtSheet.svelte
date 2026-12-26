@@ -12,7 +12,7 @@
      by the name alone; and a picture's address pasted. What is found is this artist's. -->
 <script>
   import { onMount } from 'svelte';
-  import { api, isOk } from '../../lib/api.js';
+  import { OWN, api, isOk } from '../../lib/api.js';
   import { current, pokeJobs } from '../../lib/library.svelte.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { say, failed, why, sentence } from '../../lib/toast.svelte.js';
@@ -290,7 +290,7 @@
     const target = cover ? '/api/uploads' : `${base}/upload?${query({})}`;
     let response;
     try {
-      response = await fetch(target, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type }, body: file });
+      response = await fetch(target, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type, ...OWN }, body: file });
     } catch {
       response = null;
     }

@@ -41,6 +41,7 @@
       session.wait = data.wait ?? 0;
       session.home = data.home ?? false;
       session.askAtHome = data.askAtHome ?? true;
+      session.otherName = data.otherName ?? false;
       if (data.state === 'setup' && route.page !== 'start') go('start');
       else if (data.state === 'login' && route.page !== 'login') go('login');
     });

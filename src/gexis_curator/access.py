@@ -10,6 +10,8 @@
   cookie's life at 400 days.
 - From the fifth wrong password in a row, each try waits 30 seconds, as
   drawn on the design canvas and approved by George on 15 December 2026.
+- What changes anything is taken only from the curator's own pages, and nobody is
+  let in without a login under a name that isn't one of the home network's.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import asyncio
 import hashlib
 import hmac
 import ipaddress
+import logging
 import os
 import secrets
 import sqlite3
@@ -26,11 +29,15 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
+from . import own_files
 from .body import UNEXPECTED, read_json, refuse
 from .settings import Settings
+
+log = logging.getLogger(__name__)
 
 COOKIE = "curator_session"
 COOKIE_MAX_AGE = 400 * 24 * 3600
@@ -85,9 +92,10 @@ class PasswordFile:
         os.replace(temporary, self.path)
 
     def matches(self, password: str) -> bool:
+        """Raises OSError where the file can't be read."""
         try:
             kind, n, r, p, salt, stored = self.path.read_text(encoding="ascii").strip().split(":")
-        except OSError, ValueError:
+        except FileNotFoundError, ValueError:
             return False
         if kind != "scrypt":
             return False
@@ -181,6 +189,27 @@ HOME_NETWORKS = tuple(
 # A reverse proxy makes every visitor look local: a request it passed on is never at home.
 PROXY_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "Via")
 ASK_AT_HOME = "access.ask_at_home"
+# What a home network's names end in, beside those without a dot: what routers give out and
+# what the internet's own names can't end in. A web page made for it can have a name of its
+# own lead to the curator's address, and is then a page of the curator for the browser, on a
+# device at home; it can have none of these.
+HOME_NAMES = (
+    "localhost",
+    "local",
+    "lan",
+    "home",
+    "home.arpa",
+    "internal",
+    "intranet",
+    "private",
+    "corp",
+    "localdomain",
+    "fritz.box",
+    "speedport.ip",
+)
+# Sent by the curator's pages with what they change. Another page can't: a browser asks the
+# curator first whether it may, and is never told so.
+OWN_PAGE = "X-Curator"
 
 
 def at_home(request: web.Request) -> bool:
@@ -194,6 +223,48 @@ def at_home(request: web.Request) -> bool:
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
         address = address.ipv4_mapped
     return any(address in net for net in HOME_NETWORKS if net.version == address.version)
+
+
+def home_name(request: web.Request) -> bool:
+    """Whether the curator was called by a number address or by a name of the home network."""
+    host = request.headers.get("Host", "").strip().lower()
+    if not host:
+        return True  # no browser leaves it out
+    sixth = host.startswith("[")
+    name = host[1:].partition("]")[0] if sixth else host.partition(":")[0].rstrip(".")
+    try:
+        ipaddress.ip_address(name.partition("%")[0])
+        return True
+    except ValueError:
+        ends = tuple(f".{ending}" for ending in HOME_NAMES)
+        return not sixth and ("." not in name or name.endswith(ends))
+
+
+def from_own_page(request: web.Request) -> bool:
+    """Whether what a request asks for was asked by the curator's own page, or by a program
+    that is no browser. A browser says whose page asks; behind a proxy that calls the curator
+    by another name, only the page's own word is left."""
+    if OWN_PAGE in request.headers:
+        return True
+    if (site := request.headers.get("Sec-Fetch-Site")) is not None:
+        return site in ("same-origin", "none")
+    origin = request.headers.get("Origin")
+    called = request.headers.get("Host", "").lower()
+    return origin is None or urlsplit(origin.lower()).netloc == called
+
+
+def seen_as(request: web.Request) -> str:
+    """The address of the device that asks, as the curator sees it: behind a proxy that says
+    for whom it asks, the one the proxy saw."""
+    for told in (request.headers.get("X-Forwarded-For", "").rpartition(",")[2], request.remote):
+        try:
+            address = ipaddress.ip_address((told or "").strip())
+        except ValueError:
+            continue
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        return str(address)
+    return "?"
 
 
 class Access:
@@ -220,13 +291,48 @@ class Access:
 
     def home_lets_in(self, request: web.Request) -> bool:
         """Let in without a login: a password is set, it isn't asked at home, and the
-        request comes straight from the home network (decision 0033)."""
+        request comes straight from the home network (decision 0033), under a home name."""
+        return self._unasked(request) and home_name(request)
+
+    def _unasked(self, request: web.Request) -> bool:
         return self.password.exists() and not self.asks_at_home() and at_home(request)
+
+    def name_shuts_out(self, request: web.Request) -> bool:
+        """Whether only the name the curator was called by keeps a request out: a device at
+        home that isn't asked, or the first start."""
+        return (self._unasked(request) or not self.password.exists()) and not home_name(request)
 
     def state(self, token: str | None) -> str:
         if not self.password.exists():
             return "setup"
         return "in" if self.sessions.valid(token) else "login"
+
+    async def tried(self, password: str, wrong: int) -> web.Response | None:
+        """Compare a password: None if it is right, else the refusal, a wrong one with the
+        status given. One at a time, and each looks at the wait as its turn comes: of forty
+        sent at once, all were compared though the fifth had started it."""
+        async with self.hashing:
+            if left := self.throttle.seconds_left():
+                return _refused("wait", status=429, seconds=left)
+            try:
+                right = await asyncio.to_thread(self.password.matches, password)
+            except OSError as error:
+                log.error("The password file can't be read: %s", error.strerror)
+                await asyncio.to_thread(own_files.tell, self.password.path.parent)
+                return _refused("unreadable", status=503)
+            if right:
+                self.throttle.right()
+                return None
+            self.throttle.wrong()
+            if left := self.throttle.seconds_left():
+                log.warning(
+                    "Wrong passwords were tried, %d in a row: each try now waits %d seconds",
+                    self.throttle.fails,
+                    WAIT_SECONDS,
+                )
+                return _refused("wait", status=429, seconds=left)
+            log.info("A wrong password was tried")
+            return _refused("wrong", status=wrong)
 
 
 ACCESS_KEY = web.AppKey("access", Access)
@@ -255,6 +361,9 @@ def _said(error: str, extra: dict[str, int]) -> str:
         "easy to guess. Choose another.",
         "wrong": "that isn’t the password.",
         "unavailable": "the setting can’t be saved just now. Try again.",
+        "unreadable": "the curator can’t read its password file, so it can’t tell whether that "
+        "is the password. Its container’s log says how to put that right.",
+        "name": "no password is set yet. Set it at home: open the curator by its number address.",
     }.get(error, UNEXPECTED)
 
 
@@ -266,6 +375,8 @@ async def session_state(request: web.Request) -> web.Response:
     access = request.app[ACCESS_KEY]
     token = request.cookies.get(COOKIE)
     state = access.state(token)
+    if state == "setup" and not home_name(request):
+        state = "login"
     home = state == "login" and access.home_lets_in(request)
     if home:
         state = "in"
@@ -274,6 +385,9 @@ async def session_state(request: web.Request) -> web.Response:
         # Let in at home without a login, this browser has nothing to log out of.
         body["home"] = home
         body["askAtHome"] = access.asks_at_home()
+        body["address"] = seen_as(request)
+    elif state == "login" and access.name_shuts_out(request):
+        body["otherName"] = True
     if state == "login" and access.throttle.seconds_left():
         body["wait"] = access.throttle.seconds_left()
     response = web.json_response(body)
@@ -289,6 +403,8 @@ async def setup(request: web.Request) -> web.Response:
     password, again = body["password"], body["again"]
     if access.password.exists():
         return web.json_response({"state": "login"}, status=409)
+    if not home_name(request):
+        return _refused("name", status=403)
     if len(password) < MIN_LENGTH:
         return _refused("short", length=len(password))
     if again != password:
@@ -310,17 +426,11 @@ async def login(request: web.Request) -> web.Response:
     access = request.app[ACCESS_KEY]
     body = await read_json(request, {"password": str})
     if not access.password.exists():
+        if not home_name(request):
+            return _refused("name", status=403)
         return web.json_response({"state": "setup"}, status=409)
-    if left := access.throttle.seconds_left():
-        return _refused("wait", status=429, seconds=left)
-    async with access.hashing:
-        right = await asyncio.to_thread(access.password.matches, body["password"])
-    if not right:
-        access.throttle.wrong()
-        if left := access.throttle.seconds_left():
-            return _refused("wait", status=429, seconds=left)
-        return _refused("wrong", status=401)
-    access.throttle.right()
+    if refused := await access.tried(body["password"], wrong=401):
+        return refused
     response = web.json_response({"state": "in"})
     set_cookie(response, access.sessions.start())
     return response
@@ -331,16 +441,8 @@ async def change_password(request: web.Request) -> web.Response:
     Every other login ends; this browser gets a new one."""
     access = request.app[ACCESS_KEY]
     body = await read_json(request, {"current": str, "password": str, "again": str})
-    if left := access.throttle.seconds_left():
-        return _refused("wait", status=429, seconds=left)
-    async with access.hashing:
-        right = await asyncio.to_thread(access.password.matches, body["current"])
-    if not right:
-        access.throttle.wrong()
-        if left := access.throttle.seconds_left():
-            return _refused("wait", status=429, seconds=left)
-        return _refused("wrong", status=403)
-    access.throttle.right()
+    if refused := await access.tried(body["current"], wrong=403):
+        return refused
     password, again = body["password"], body["again"]
     if len(password) < MIN_LENGTH:
         return _refused("short", length=len(password))
@@ -363,17 +465,9 @@ async def ask_at_home(request: web.Request) -> web.Response:
     body = await read_json(request, {"ask": bool, "password": str}, optional=("password",))
     if access.settings is None:
         return _refused("unavailable", status=503)
-    if not body["ask"]:
-        if left := access.throttle.seconds_left():
-            return _refused("wait", status=429, seconds=left)
-        async with access.hashing:
-            right = await asyncio.to_thread(access.password.matches, body.get("password") or "")
-        if not right:
-            access.throttle.wrong()
-            if left := access.throttle.seconds_left():
-                return _refused("wait", status=429, seconds=left)
-            return _refused("wrong", status=403)
-        access.throttle.right()
+    typed = body.get("password") or ""
+    if not body["ask"] and (refused := await access.tried(typed, wrong=403)):
+        return refused
     access.settings.put(ASK_AT_HOME, body["ask"])
     return web.json_response({"askAtHome": body["ask"]})
 
@@ -394,7 +488,15 @@ OPEN_PATHS = frozenset({"/api/health", "/api/session", "/api/setup", "/api/login
 async def require_login(
     request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]]
 ) -> web.StreamResponse:
-    if not request.path.startswith("/api/") or request.path in OPEN_PATHS:
+    if not request.path.startswith("/api/"):
+        return await handler(request)
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not from_own_page(request):
+        return refuse(
+            "page",
+            "the curator takes changes only from its own pages. Reload the page and try again.",
+            403,
+        )
+    if request.path in OPEN_PATHS:
         return await handler(request)
     token = request.cookies.get(COOKIE)
     access = request.app[ACCESS_KEY]
