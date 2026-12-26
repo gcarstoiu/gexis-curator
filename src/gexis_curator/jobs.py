@@ -2160,9 +2160,8 @@ async def change_job(request: web.Request) -> web.Response:
     log.info("Job %d %s: %s", number, said, name, extra={"job": number})
     if action == "cancel" and number not in scheduler.under_way:
         await scheduler.has_stopped(number)
-    scheduler.repace()  # its lanes that wait end now, and what it held is let go of
     scheduler.poke()
-    scheduler.repace()
+    scheduler.repace()  # its lanes that wait end now, and what it held is let go of
     return web.json_response({"job": changed})
 
 
