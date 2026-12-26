@@ -8,6 +8,7 @@ import errno
 import hashlib
 import os
 import shutil
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -254,6 +255,12 @@ KOREAN = "교향곡 " * 60
 FIELDS = {"albumartist": "Band", "album": "Tide", "year": 2001, "track": 4, "title": LONG}
 
 
+def jpeg(side: int) -> bytes:
+    """Enough of one for its size to be read."""
+    size = side.to_bytes(2, "big")
+    return b"\xff\xd8\xff\xc0\x00\x11\x08" + size + size + bytes(90)
+
+
 def lengths(path: str) -> list[int]:
     return [len(part.encode()) for part in path.split("/")]
 
@@ -313,3 +320,37 @@ def test_an_album_with_long_names_is_written(tmp_path: Path, mode: str) -> None:
         assert [Path(n).suffix for n in out["names"]] == [".flac", ".lrc"]
     assert undone(slots) == []
     assert snapshot(old) == before
+
+
+@pytest.mark.parametrize("new", ["cover.jpg", "cover.png"])
+def test_an_undone_cover_can_be_read_by_those_who_could(tmp_path: Path, new: str) -> None:
+    files = album(tmp_path)
+    folder = tmp_path / "Old"
+    chosen = tmp_path / "chosen"
+    chosen.write_bytes(png(500, 1) if new.endswith("png") else jpeg(600))
+    was = os.umask(0o077)  # the service's own (__main__.py)
+    try:
+        for name in files:
+            (folder / name).chmod(0o664)
+        (folder / "cover.jpg").write_bytes(b"old")
+        (folder / "cover.jpg").chmod(0o646)
+        slots = Slots()
+        out = apply(params(tmp_path, files, cover_path=str(chosen)), slots)
+        assert out["cover"] == new
+        # A record an earlier version kept says nothing of them: then as the music has them.
+        kept = [r["detail"].pop("rights", None) for r in slots.records.values()]
+        assert undone(slots) == [] and (folder / "cover.jpg").read_bytes() == b"old"
+        now = stat.S_IMODE((folder / "cover.jpg").stat().st_mode)
+        assert now == (0o646 if new == "cover.jpg" else 0o664)
+        if new == "cover.png":
+            slots = Slots()
+            apply(params(tmp_path, files, cover_path=str(chosen)), slots)
+            assert undone(slots) == [] and any(kept)
+            assert stat.S_IMODE((folder / "cover.jpg").stat().st_mode) == 0o664
+            (folder / "cover.jpg").chmod(0o604)
+            slots = Slots()
+            apply(params(tmp_path, files, cover_path=str(chosen)), slots)
+            assert undone(slots) == []
+            assert stat.S_IMODE((folder / "cover.jpg").stat().st_mode) == 0o604
+    finally:
+        os.umask(was)

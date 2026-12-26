@@ -26,7 +26,7 @@ import stat
 import struct
 import unicodedata
 import zlib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
@@ -662,9 +662,22 @@ def named(temp: Path, target: Path) -> None:
     temp.unlink()
 
 
-def write_new(path: Path, data: bytes, like: Path | None, over: bool = False) -> None:
+def rights(path: Path) -> list[int]:
+    """Who may read and change a file, as an undo record keeps it."""
+    there = path.stat()
+    return [stat.S_IMODE(there.st_mode), there.st_uid, there.st_gid]
+
+
+def write_new(
+    path: Path,
+    data: bytes,
+    like: Path | None,
+    over: bool = False,
+    had: Sequence[int] | None = None,
+) -> None:
     """A small file, such as a cover, written whole under its hidden name first, with the
-    rights of the file given (like_its_neighbours): over the one there, or never over one."""
+    rights of the file given (like_its_neighbours), or those it had: over the one there, or
+    never over one."""
     temp = beside(path)
     try:
         with temp.open("wb") as f:
@@ -672,12 +685,46 @@ def write_new(path: Path, data: bytes, like: Path | None, over: bool = False) ->
             f.flush()
             os.fsync(f.fileno())
         like_its_neighbours(temp, like)
+        if had:
+            os.chmod(temp, had[0])
+            with contextlib.suppress(PermissionError):
+                os.chown(temp, had[1], had[2])
         if over:
             os.replace(temp, path)
         else:
             named(temp, path)
     except BaseException:
         gone(temp)
+        raise
+
+
+def itself(source: Path, target: Path) -> bool:
+    """Whether a name is another way to write the one a file or folder has already, on a disk
+    or a share that doesn't tell capitals apart: it has the one entry, not both."""
+    try:
+        one, other = source.lstat(), target.lstat()
+        if (one.st_dev, one.st_ino) != (other.st_dev, other.st_ino):
+            return False
+        if not source.parent.samefile(target.parent):
+            return False
+        return source.name == target.name or not (
+            {source.name, target.name} <= set(os.listdir(target.parent))
+        )
+    except OSError:
+        return False
+
+
+def _respelled(source: Path, target: Path) -> None:
+    """A name's capitals changed where it stays the same one to the disk, which takes a rename
+    onto itself for done: by way of a hidden name, which a stop in between leaves (hidden)."""
+    if source.name == target.name:
+        return  # only its folder is written otherwise
+    between = beside(target)
+    os.rename(source, between)
+    try:
+        os.rename(between, target)
+    except BaseException:
+        os.rename(between, source)
         raise
 
 
@@ -689,10 +736,11 @@ def move(source: Path, target: Path) -> list[Path]:
         if not folder.exists():
             make_folder(folder)
             made.append(folder)
-    if os.path.lexists(target):
+    respelled = os.path.lexists(target) and itself(source, target)
+    if os.path.lexists(target) and not respelled:
         raise FileExistsError(f"{target.name} is already there")
     try:
-        os.rename(source, target)
+        (_respelled if respelled else os.rename)(source, target)
     except OSError as error:
         if error.errno != errno.EXDEV or source.is_dir():
             raise

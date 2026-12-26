@@ -188,6 +188,8 @@ class Album:
     def __init__(self, subject: str, params: Mapping[str, Any], slots: SlotClient) -> None:
         self.slots = slots
         self.base = {"job": params["job"], "library": params["library"], "folder": subject}
+        # The library's folder, where its albums are renamed in it.
+        self.root = Path(params["root"]) if params.get("mode") == "inplace" else None
         self.sent: set[str] = set()
         self.done: list[dict[str, Any]] = []  # newest last
         self.images: dict[str, bytes] = {}
@@ -389,7 +391,12 @@ def _plan(
         _beside([p for p in plan if p["dest"].parent == parent], parent, target, aside, alone)
     taken = {p["source"] for p in plan}
     for p in plan:
-        if p["dest"] != p["source"] and p["dest"] not in taken and os.path.lexists(p["dest"]):
+        if (
+            p["dest"] != p["source"]
+            and p["dest"] not in taken
+            and os.path.lexists(p["dest"])
+            and not writing.itself(p["source"], p["dest"])
+        ):
             raise Refused(
                 f"{p['dest'].name} is already in {p['dest'].parent}. Nothing was written.",
                 "there",
@@ -1273,6 +1280,8 @@ def _written(
     which copies wait for the disk together with (copying.py)."""
     if not copy:
         counts = _write(album, plan, cover, v23)
+        for folder in dict.fromkeys(p["dest"].parent for p in plan if p["dest"] != p["source"]):
+            _capitals(album, folder)
         if then is not None:
             then(None)
         return counts
@@ -1288,6 +1297,24 @@ def _written(
     for on, much in copier.took.items():
         album.took[on] += much
     return {"written": len(plan), "renamed": 0, "lyrics": lyrics}
+
+
+def _capitals(album: Album, folder: Path) -> None:
+    """On a disk that doesn't tell capitals apart, files renamed into a folder of the same name
+    in other capitals stay where they are: the folder gets those asked for, and so do the ones
+    it is in, up to the library's own."""
+    for each in (*reversed(folder.parents), folder):
+        if album.root is None or album.root not in each.parents:
+            continue
+        other = each.with_name(each.name.swapcase())
+        if not os.path.lexists(other) and other != each:
+            return  # it tells them apart
+        names = os.listdir(each.parent)
+        if each.name in names:
+            continue
+        was = next((n for n in names if n.casefold() == each.name.casefold()), None)
+        if was is not None:
+            _move_file(album, each.with_name(was), each)
 
 
 # A track's lyrics files beside it (Phase 17; Finding 013): "<name>.lrc" or "<name>.txt",
@@ -1444,7 +1471,7 @@ def _copy_folder(album: Album, copier: copying.Copier, source: Path, dest: Path)
 
 
 def _move_file(album: Album, source: Path, dest: Path) -> None:
-    """A file that goes with the tracks, such as a cover, moved."""
+    """A file that goes with the tracks, such as a cover, moved, its record first."""
     record = album.keep("move", source, dest, {})
     try:
         writing.move(source, dest)
@@ -1611,12 +1638,16 @@ def _one_cover_file(album: Album, path: Path) -> None:
     """One cover file: an older one in the other format (cover.png beside cover.jpg) would
     show instead in some players (rc.13 walk). Kept in the undo record; Undo puts it back."""
     for other in sorted(path.parent.iterdir()):
-        if other.name != path.name and other.name.lower() in COVER_NAMES and other.is_file():
+        if (
+            other.name != path.name
+            and other.name.lower() in COVER_NAMES
+            and other.is_file()
+            and not writing.itself(other, path)
+        ):
             data_old = other.read_bytes()
             sha_old = hashlib.sha256(data_old).hexdigest()
-            gone = album.keep(
-                "cover", other, other, {"replaced": sha_old}, pieces={sha_old: data_old}
-            )
+            detail = {"replaced": sha_old, "rights": writing.rights(other)}
+            gone = album.keep("cover", other, other, detail, pieces={sha_old: data_old})
             other.unlink()
             album.written(gone, other, {"sha_after": None})
 
@@ -1673,7 +1704,7 @@ def _taken_back(
         if record["action"] == "folder" and record["path_after"]:
             here = Path(record["path_after"])
             for name in os.listdir(here) if here.is_dir() else ():
-                if writing.is_temp(name):
+                if writing.is_temp(name) and (here / name).is_file():
                     (here / name).unlink()
     slots.call("undo.marked", undo_records(begun, images, _starting(slots)))
 
@@ -1735,6 +1766,11 @@ def _twice(before: Path, after: Path) -> bool:
     return not before.samefile(after)
 
 
+def _in_the_way(current: Path, before: Path) -> bool:
+    """Whether another file has the name one is to go back to."""
+    return os.path.lexists(before) and not writing.itself(current, before)
+
+
 def _only_tags(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The records of files written into where they are, that no other record is about."""
 
@@ -1784,7 +1820,7 @@ def _undo(
         after.unlink()
         return "undone", ""
     if action == "move" and before and after:
-        if after.exists() and not os.path.lexists(before):
+        if after.exists() and (not os.path.lexists(before) or writing.itself(after, before)):
             writing.move(after, before)
             return "undone", ""
         if os.path.lexists(before) and not after.exists():
@@ -1797,9 +1833,10 @@ def _undo(
         if after.exists() and state == "written" and _sha(after) != detail.get("sha_after"):
             return "left", f"{after.name} changed since it was saved, so it was left as it is."
         if detail.get("replaced"):
-            temp = after.with_name(f".{after.name}.curator-new")
-            temp.write_bytes(images[detail["replaced"]])
-            os.replace(temp, after)
+            # With the rights the one there took over from it, or it had, or the music has.
+            like = after if after.exists() else _first_audio(after.parent)
+            old = images[detail["replaced"]]
+            writing.write_new(after, old, like, over=True, had=detail.get("rights"))
         elif after.exists():
             after.unlink()
         return "undone", ""
@@ -1835,7 +1872,7 @@ def _undo_tags(
     if record["state"] == "written" and whole not in (detail.get("sha_after"), None):
         return "left", f"{current.name} changed since it was written, so it was left as it is."
     if current != before:
-        if os.path.lexists(before):
+        if _in_the_way(current, before):
             return "left", f"{before.name} couldn’t go back: another file has its old name."
         writing.move(current, before)
     head, tail = _ends(record, images)
@@ -1863,7 +1900,7 @@ def _undo_in_place(
 ) -> tuple[str, str]:
     """Tags written into the file itself (0106), put back there; one that got another name on
     the disk since is copied and swapped in, so that the other keeps what it has."""
-    if current != before and os.path.lexists(before):
+    if current != before and _in_the_way(current, before):
         return "left", f"{before.name} couldn’t go back: another file has its old name."
     head, tail = _ends(record, images)
     sure = record["state"] == "written"

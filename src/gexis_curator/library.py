@@ -29,7 +29,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import plays
+from . import capitals, plays
 from .answers import worked_out
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import BUILT_IN, describe
@@ -654,6 +654,11 @@ class Libraries:
     async def planned(self, library: int, found: Mapping[str, Listing]) -> list[str]:
         """plan(), for a check: compared in a thread, and kept a step at a time, with room
         between them for what the screens ask."""
+        root = Path(str((self.found(library) or {}).get("folder")))
+        names = await asyncio.to_thread(capitals.changed, self.folders(library), found, root)
+        if names:
+            capitals.carried(self.conn, library, names)
+            self.touched(library)
         compared = await asyncio.to_thread(self.compared, library, found)
         most = max(len(compared.gone), len(compared.left), len(compared.covers))
         for at in range(0, most, STEP):

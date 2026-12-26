@@ -185,7 +185,7 @@ def _one(chain: _Chain, images: Mapping[str, bytes], out: Outcome) -> None:
     if any(m for _, m in tags):
         _tags(now, tags, images, renewed, out)
     if at != chain.now:
-        if os.path.lexists(at):
+        if os.path.lexists(at) and not writing.itself(now, Path(at)):
             raise Changed(f"{Path(at).name} couldn’t go back: another file has its old name.")
         writing.move(now, Path(at))
     out.renewed += renewed.values()
@@ -214,10 +214,7 @@ def _file_made(
     if _sha(now) != record["detail"].get("sha_after"):
         raise Changed(f"{now.name} changed since it was saved, so it was left as it is.")
     if replaced:
-        temp = now.with_name(f".{now.name}.curator-new")
-        temp.write_bytes(images[replaced])
-        writing.same_owner(now, temp)
-        os.replace(temp, now)
+        writing.write_new(now, images[replaced], now, over=True)
         return False
     now.unlink()
     return True
