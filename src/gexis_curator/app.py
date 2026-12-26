@@ -444,9 +444,11 @@ def create_app(
         "undo.marked": undo.marked,
         "undo.starting": undo.starting,
         "undo.across": undo.across,
+        "undo.going": undo.going,
         "undo.coming": undo.coming,
         "undo.came": undo.came,
         "undo.moved_on": undo.moved_on,
+        "undo.passed_on": undo.passed_on,
         "deleting.note": copies.deletions.note,
     }
 

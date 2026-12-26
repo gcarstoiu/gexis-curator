@@ -166,8 +166,13 @@ class _Originals:
     """The files an album's copy may be of: those its records name, and what else is in the
     folder it was copied from, where one may have another name since. Each is read once."""
 
-    def __init__(self, copied: Mapping[str, Any], read: Read | None) -> None:
-        self.root, self.read = Path(copied["root"]), read
+    def __init__(
+        self,
+        copied: Mapping[str, Any],
+        read: Read | None,
+        again: Mapping[str, Sequence[Record]] | None = None,
+    ) -> None:
+        self.root, self.read, self.again = Path(copied["root"]), read, again or {}
         self.folders = [self.root / f for f in dict.fromkeys(copied["folders"])]
         self._quick: dict[tuple[Any, ...], list[Path]] | None = None
         self._sizes: dict[Path, dict[int, list[Path]]] = {}
@@ -230,9 +235,17 @@ class _Originals:
         ]
 
     def _same(self, record: Record, copy: Path, named: str | None) -> Path | None:
-        there = copy.stat().st_size
         kept = record["detail"].get("sha_after")
         beside = bool(record["detail"].get("of_the_artist"))
+        if again := self.again.get(str(copy)):
+            # Written into since by the same write, such as a list whose names were corrected:
+            # what is looked for is the file as it was copied.
+            last = again[-1]
+            left = last["detail"].get("sha_after") if last["state"] == "written" else None
+            if left and not _kept_by_undo(again) and sha_of(copy) != left:
+                return copy  # changed since, as below
+            return self._as_copied(kept or again[0]["detail"]["replaced"], named, beside)
+        there = copy.stat().st_size
         for original in [*([Path(named)] if named else []), *self._others(beside).get(there, [])]:
             if not self._may_be(copy, original) or original.stat().st_size != there:
                 continue
@@ -243,6 +256,17 @@ class _Originals:
                 self.error = error
         # Changed since it was copied, it stays whatever becomes of the rest (_copy_gone).
         return copy if kept and sha_of(copy) != kept else None
+
+    def _as_copied(self, sha: str, named: str | None, beside: bool) -> Path | None:
+        """The file with this content, whatever its size."""
+        others = [p for paths in self._others(beside).values() for p in paths if not is_music(p)]
+        for original in [*([Path(named)] if named else []), *others]:
+            try:
+                if original.is_file() and not original.is_symlink() and sha_of(original) == sha:
+                    return original
+            except OSError as error:
+                self.error = error
+        return None
 
     def _missed(self, error: OSError) -> None:
         if not isinstance(error, (FileNotFoundError, NotADirectoryError)):
@@ -278,9 +302,21 @@ def _alone(record: Record, mine: Sequence[Record]) -> bool:
     return not any(is_music(p) and str(p) not in ours for p in around.rglob("*"))
 
 
-def _only_here(without: Sequence[Record], music: Collection[str], folder: Path) -> str:
+def _rewritten(records: Iterable[Record]) -> dict[str, list[Record]]:
+    """What the same write replaced, or took away for a cover of the other format, of each of
+    the files it had copied."""
+    out: dict[str, list[Record]] = {}
+    for record in sorted(records, key=lambda r: int(r["id"])):
+        if record["action"] in ("cover", "file") and record["detail"].get("replaced"):
+            out.setdefault(str(record["path_before"]), []).append(record)
+    return out
+
+
+def _only_here(
+    without: Sequence[Record], music: Collection[str], folder: Path, kept: bool = False
+) -> str:
     """That files copied with an album, such as its booklet, have no original any more, and
-    what the user can do."""
+    what the user can do. kept: they aren't in the library either (_kept_by_undo)."""
     names = []
     for record in sorted(without, key=lambda r: str(r["path_after"])):
         path = Path(record["path_after"])
@@ -298,6 +334,11 @@ def _only_here(without: Sequence[Record], music: Collection[str], folder: Path) 
         is_, was, one, it = "is", "it was", "one", "it"
     else:
         is_, was, one, it = "are", "they were", "ones", "them"
+    if kept:
+        return (
+            f"{listed} {is_} no longer in {where} as {was} copied, and only the records of Undo "
+            f"have {it} still. The copy stays. Put {it} back there, and Undo works again."
+        )
     return (
         f"{listed} {is_} no longer in {where} as {was} copied, so the {one} in the library may "
         f"be the only {one}. The copy stays. Put {it} back there, or move {it} out of the copy, "
@@ -305,15 +346,21 @@ def _only_here(without: Sequence[Record], music: Collection[str], folder: Path) 
     )
 
 
+def _kept_by_undo(records: Sequence[Record] | None) -> bool:
+    """Whether a file a write had copied is no longer in the copy, whatever is there: a cover it
+    then replaced. A list is, with other names in it."""
+    return any(r["action"] == "cover" for r in records or ())
+
+
 def only_copy(
-    records: Iterable[Record], copied: Mapping[str, Any], read: Read | None = None
+    records: Sequence[Record], copied: Mapping[str, Any], read: Read | None = None
 ) -> str:
     """Why the copies these records made stay, or '' (originals)."""
     return originals(records, copied, read)[0]
 
 
 def originals(
-    records: Iterable[Record], copied: Mapping[str, Any], read: Read | None = None
+    records: Sequence[Record], copied: Mapping[str, Any], read: Read | None = None
 ) -> tuple[str, dict[str, Path]]:
     """Where the original of each copy these records made is; or why the copies stay, as one
     of them isn't there any more: all of them, so that no folder is left with a booklet that
@@ -321,10 +368,13 @@ def originals(
     albums), the album's folder in it, and the folders its files were in. read: reads the
     files whole, as before one is deleted; without it a few reads of each tell, as before a
     click is answered."""
+    again = _rewritten(records)
     mine = [
         r
         for r in records
-        if r["action"] == "copy" and r["path_after"] and os.path.lexists(r["path_after"])
+        if r["action"] == "copy"
+        and r["path_after"]
+        and (os.path.lexists(r["path_after"]) or _kept_by_undo(again.get(r["path_after"])))
     ]
     if not mine:
         return "", {}
@@ -334,7 +384,7 @@ def originals(
             f"{root} isn’t there now, so the curator can’t tell whether the original is still "
             "in it. The copy stays."
         ), {}
-    look, found = _Originals(copied, read), dict[str, Path]()
+    look, found = _Originals(copied, read, again), dict[str, Path]()
     without: list[Record] = []
     # The music first: it is what is said, where that is gone.
     for record in sorted(mine, key=lambda r: not is_music(Path(r["path_after"]))):
@@ -361,7 +411,8 @@ def originals(
     if not without:
         return "", found
     music = {os.path.dirname(r["path_after"]) for r in mine if is_music(Path(r["path_after"]))}
-    return _only_here(without, music, root / folder), {}
+    kept = all(_kept_by_undo(again.get(r["path_after"])) for r in without)
+    return _only_here(without, music, root / folder, kept), {}
 
 
 # ── The folder an album goes back to ─────────────────────────────────────────────
@@ -464,7 +515,8 @@ def taken(path: Path, folder: str) -> str:
         named = f": “{album}”" + (f" by {artist}" if artist else "") if album else ""
     except Exception:  # not one that says
         named = ""
+    there = f"its old folder, {folder}," if folder else "the library’s own folder, where it was,"
     return (
-        f"its old folder, {folder}, holds another album now{named}. Nothing was put back. Once "
-        "that album is somewhere else, Undo works again."
+        f"{there} holds another album now{named}. Nothing was put back. Once that album is "
+        "somewhere else, Undo works again."
     )

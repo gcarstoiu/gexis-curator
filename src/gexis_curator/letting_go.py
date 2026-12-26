@@ -20,7 +20,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from .apply import ApplyService, copied_from
+from .apply import ApplyService, copied_from, since
 from .artists import BACK, ArtistService, settled_now
 from .away import away, says
 from .db import whole
@@ -369,24 +369,8 @@ class LettingGo:
         ]
 
     def _written_since(self, job: int, folder: str) -> bool:
-        conn = self.jobs.conn
-        last, paths = 0, set()
-        for number, before, after in conn.execute(
-            "SELECT id, path_before, path_after FROM undo WHERE job_id = ? AND folder = ?"
-            " AND state IN ('kept', 'written')",
-            (job, folder),
-        ):
-            last = max(last, int(number))
-            paths |= {p for p in (before, after) if p}
-        return (
-            conn.execute(
-                "SELECT 1 FROM undo WHERE id > ? AND job_id != ? AND (path_before IN"
-                " (SELECT value FROM json_each(?)) OR path_after IN (SELECT value FROM"
-                " json_each(?))) LIMIT 1",
-                (last, job, *(json.dumps(sorted(paths)),) * 2),
-            ).fetchone()
-            is not None
-        )
+        of = self.jobs.get(job)
+        return of is not None and bool(since(self.service, of, [folder])[folder].later)
 
     def _put_back(self, scheduler: Scheduler, job: int, library: int, folder: str) -> None:
         """Begun in the background; no other job is on the album until it is done."""
