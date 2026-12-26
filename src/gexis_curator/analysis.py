@@ -273,17 +273,22 @@ def _track(path: Path, tools: Mapping[str, Any]) -> tuple[dict[str, Any], Any]:
     return found, tools["styles"](embeddings).mean(axis=0)
 
 
-def analyse(here: Path, names: list[str], models: Path | None) -> dict[str, Any]:
-    """Every track's tempo, key and moods, and the album's styles: what the preview shows."""
-    tools = _essentia(models if models is not None and models_ready(models) else None)
+# How many tracks of a folder are analysed before they are handed to the service, which keeps
+# them: a folder of thousands takes hours, and Cancel or a restart comes between two pieces.
+PIECE = 100
+
+
+def analyse(here: Path, names: list[str], tools: Mapping[str, Any]) -> dict[str, Any]:
+    """Every track's tempo, key and moods; and of the styles, which are the album's, the sum of
+    its tracks' activations, and of how many."""
     tracks: dict[str, Any] = {}
-    activations = []
+    activations, heard = None, 0
     for name in names:
         path = here / name
         try:
             length = float(MediaFile(str(path)).length or 0)
         except Exception as error:
-            tracks[name] = {"error": f"{type(error).__name__}"}
+            tracks[name] = {"error": f"{type(error).__name__}", "disk": _disk(path)}
             continue
         if length > LONGEST:
             tracks[name] = {"skipped": "long"}
@@ -291,19 +296,50 @@ def analyse(here: Path, names: list[str], models: Path | None) -> dict[str, Any]
         try:
             found, acts = _track(path, tools)
         except Exception as error:
-            tracks[name] = {"error": f"{type(error).__name__}"}
+            tracks[name] = {"error": f"{type(error).__name__}", "disk": _disk(path)}
             continue
         tracks[name] = found
         if acts is not None:
-            activations.append(acts)
-    styles: list[list[Any]] = []
-    if activations:
-        import numpy as np
+            before = activations or [0.0] * len(acts)
+            activations = [b + float(a) for b, a in zip(before, acts, strict=True)]
+            heard += 1
+    return {
+        "tracks": tracks,
+        "acts": activations or [],
+        "heard": heard,
+        "models": "effnet" in tools,
+    }
 
-        mean = np.mean(np.stack(activations), axis=0)
-        order = np.argsort(mean)[::-1][:KEPT_STYLES]
-        styles = [[tools["style_names"][i], round(float(mean[i]), 3)] for i in order]
-    return {"tracks": tracks, "styles": styles, "models": "effnet" in tools}
+
+def _disk(path: Path) -> str:
+    """What the disk said, where it doesn't give a file whole."""
+    try:
+        with path.open("rb") as f:
+            while f.read(1 << 20):
+                pass
+    except OSError as error:
+        return error.strerror or type(error).__name__
+    return ""
+
+
+def together(one: Mapping[str, Any], more: Mapping[str, Any]) -> dict[str, Any]:
+    """Two pieces of an album's analysis as one."""
+    acts = [one["acts"], more["acts"]]
+    return {
+        "tracks": {**one["tracks"], **more["tracks"]},
+        "acts": [a + b for a, b in zip(*acts, strict=True)] if all(acts) else acts[0] or acts[1],
+        "heard": one["heard"] + more["heard"],
+        "models": more["models"],
+    }
+
+
+def whole(part: Mapping[str, Any], tools: Mapping[str, Any]) -> dict[str, Any]:
+    """An album's analysis, its styles worked out over all of its tracks: what is kept, and what
+    the preview shows."""
+    mean = [a / part["heard"] for a in part["acts"]]
+    order = sorted(range(len(mean)), key=lambda i: -mean[i])[:KEPT_STYLES]
+    styles = [[tools["style_names"][i], round(mean[i], 3)] for i in order]
+    return {"tracks": part["tracks"], "styles": styles, "models": part["models"]}
 
 
 def notation(key: list[Any]) -> str:
@@ -380,17 +416,42 @@ def wanted(path: Path, found: Mapping[str, Any], styles: list[str], level: str) 
     return out
 
 
+def _why_none(part: Mapping[str, Any]) -> str:
+    """Why no track of an album could be analysed."""
+    said = next((t["disk"] for t in part["tracks"].values() if t.get("disk")), "")
+    why = f"the disk gave an error ({said})" if said else "their sound couldn’t be decoded"
+    return f"None of its {len(part['tracks']):,} tracks could be analysed: {why}."
+
+
 def analyse_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
-    """A sound unit: one album analysed, unless its analysis is kept already, then what it
-    would write worked out as an edit on top of what waits in the preview (editing.py)."""
+    """A sound unit: one album analysed, or a piece of it, unless its analysis is kept already,
+    then what it would write worked out as an edit on top of what waits in the preview
+    (editing.py)."""
     here = Path(params["root"]) / subject
     names = tracks_of(here, params)
     if not names:
         return {"state": "nothing", "reason": "no audio files"}
     sound = params.get("stored")
+    if sound and not any(name in (sound.get("tracks") or {}) for name in names):
+        sound = None  # kept of files that had other names
     if not sound:
-        models = params.get("models")
-        sound = analyse(here, names, Path(models) if models else None)
+        models = Path(params["models"]) if params.get("models") else None
+        tools = _essentia(models if models is not None and models_ready(models) else None)
+        # A large folder a piece at a time, on from what is kept of it.
+        part = params.get("part")
+        if part and part["models"] != ("effnet" in tools):
+            part = None
+        left = [n for n in names if n not in part["tracks"]] if part else names
+        # Not too many of them either: each is a step of the job's unit within the last.
+        piece = max(PIECE, len(names) // 100)
+        take = left if len(left) < piece * 3 // 2 else left[:piece]
+        found = analyse(here, take, tools)
+        part = together(part, found) if part else found
+        if len(take) < len(left):
+            return {"state": "part", "part": part}
+        if all("error" in t for t in part["tracks"].values()):
+            return {"state": "failed", "sound": whole(part, tools), "reason": _why_none(part)}
+        sound = whole(part, tools)
     level = str(params.get("sure") or "sure")
     styles = styles_sure(sound.get("styles") or [], level)
     tracks: dict[str, Any] = {}

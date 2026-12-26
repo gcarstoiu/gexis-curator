@@ -7,16 +7,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from aiohttp import web
 
 from .body import NO_LIBRARY, read_json, refuse
-from .jobs import SCHEDULER_KEY, Hooks, Jobs
+from .jobs import SCHEDULER_KEY, Hooks, Jobs, Step
 from .library import Libraries
 from .proposals import MatchService
 
 KIND = "health"
+# How many files of a folder are played before what they came to is kept: a folder of thousands
+# takes hours, and Cancel or a restart comes between two pieces.
+PIECE = 100
 # Files enough for how fast they were played to say something of the next.
 ENOUGH = 200
 
@@ -32,7 +36,7 @@ class HealthService:
     def files(self, library: int, folder: str) -> list[dict[str, Any]]:
         """The album's files that can be read; what is wrong with the others is known."""
         rows = self.libraries.rows(library, self.pieces(library, folder))
-        return [r for r in rows if r["format"] is not None]
+        return sorted((r for r in rows if r["format"] is not None), key=_at)
 
     def picked(self, library: int, folders: list[Any]) -> list[str]:
         there = set(self.libraries.albums_in(library))
@@ -90,7 +94,21 @@ def health_hooks(service: HealthService) -> Hooks:
             return {"root": "", "files": []}
         keep = ("folder", "name", "length")
         files = service.files(library["id"], folder)
-        return {"root": library["folder"], "files": [{k: f[k] for k in keep} for f in files]}
+        # On from the piece before, and from what this job played before it was paused or cut
+        # short. Not too many pieces either: each is a step of the unit within the last.
+        (begun,) = service.jobs.conn.execute(
+            "SELECT COALESCE(started, created) FROM jobs WHERE id = ?", (job["id"],)
+        ).fetchone()
+        last = tuple(job["params"].get("last") or ())
+        left = [f for f in files if (f["played"] or "") < begun and _at(f) > last]
+        piece = max(PIECE, len(files) // 100)
+        take = left if len(left) < piece * 3 // 2 else left[:piece]
+        return {
+            "root": library["folder"],
+            "files": [{k: f[k] for k in keep} for f in take],
+            "more": _at(take[-1]) if len(take) < len(left) else None,
+            "before": len(files) - len(left),
+        }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
         if outcome != "done":
@@ -99,10 +117,16 @@ def health_hooks(service: HealthService) -> Hooks:
         by_folder: dict[str, list[dict[str, Any]]] = {}
         for f in detail["files"]:
             by_folder.setdefault(f["folder"], []).append(f)
-        if not sum(service.libraries.heard(library, *each) for each in by_folder.items()):
+        heard = sum(service.libraries.heard(library, *each) for each in by_folder.items())
+        if not heard and (detail["files"] or not detail.get("before")):
             # Renamed while it was played: its unit follows it (Jobs.follow), and is taken up
             # again before the job ends.
             return {"state": "waiting"}
+        so_far = job["params"].get("so_far") or {}
+        came = {k: detail[k] + so_far.get(k, 0) for k in ("bytes", "time")}
+        came["files"] = len(detail["files"]) + so_far.get("files", 0)
+        if detail.get("more"):
+            return {"state": "waiting", "more": detail["more"], "so_far": came}
         # With those that can't be read, which were known not to play.
         ignored = service.libraries.untold(library)
         wrong = [
@@ -112,16 +136,28 @@ def health_hooks(service: HealthService) -> Hooks:
         ]
         return {
             "state": "broken" if wrong else "plays",
-            "files": len(detail["files"]),
+            "files": came["files"],
             "wrong": len(wrong),
-            "bytes": detail["bytes"],
-            "time": detail["time"],
+            "bytes": came["bytes"],
+            "time": round(came["time"], 2),
         }
+
+    def then(job: dict[str, Any], folder: str, detail: Any) -> list[Step]:
+        """The next piece of a large folder, unless the job was paused or cancelled meanwhile."""
+        if not detail.get("more") or service.jobs.state(job["id"]) != "running":
+            return []
+        params = {**job["params"], "last": detail["more"], "so_far": detail["so_far"]}
+        return [Step({**job, "params": params}, folder)]
 
     def again(job: dict[str, Any], folder: str) -> bool:
         return bool(service.files(int(job["params"]["library"]), folder))
 
-    return Hooks(prepare=prepare, record=record, again=again)
+    return Hooks(prepare=prepare, record=record, again=again, then=then)
+
+
+def _at(f: Mapping[str, Any]) -> tuple[str, str]:
+    """A file's place in the order an album's are read from the index."""
+    return str(f["folder"]), str(f["name"])
 
 
 def lengths(matches: MatchService, library: int) -> dict[str, dict[str, float]]:

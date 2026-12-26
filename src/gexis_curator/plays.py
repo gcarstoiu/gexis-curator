@@ -855,7 +855,10 @@ def play_album(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
             why = f"The disk gave an error while it was played ({said})."
             wrong = {"kind": "disk", "why": why}
         out.append({"folder": f["folder"], "name": f["name"], "wrong": wrong})
-    return {"files": out, "bytes": size, "time": round(time.monotonic() - began, 2)}
+    took = round(time.monotonic() - began, 2)
+    # Which piece of the album this was (playing.py): the service's to know.
+    of = {k: params.get(k) for k in ("more", "before")}
+    return {"files": out, "bytes": size, "time": took, **of}
 
 
 def _read(path: Path, most: int | None = None) -> None:

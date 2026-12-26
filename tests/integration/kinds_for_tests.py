@@ -469,3 +469,39 @@ def slow_apply(_subject: str, _params: Mapping[str, Any], _slots: SlotClient) ->
     """An album being written: long enough to ask for something meanwhile, and refused."""
     time.sleep(2)
     return {"state": "refused", "reason": "Only a test."}
+
+
+def slow_health(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """plays.play_album, each piece noted by its files' names, and taking a moment."""
+    from gexis_curator import plays
+
+    with (Path(params["root"]).parent / "pieces").open("a", encoding="utf-8") as noted:
+        noted.write(" ".join(f["name"][:2] for f in params["files"]) + "\n")
+    time.sleep(0.3)
+    return plays.play_album(subject, params, slots)
+
+
+def piece_of_sound(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """analysis.analyse_album without Essentia: each track's styles are by its number, and its
+    names are noted as it is analysed."""
+    from gexis_curator import analysis
+
+    noted = Path(params["root"]).parent / "analysed"
+    if (noted.parent / "broken").exists():
+
+        def track(path: Path, _tools: Any) -> tuple[dict[str, Any], Any]:
+            raise RuntimeError("no sound")
+    else:
+
+        def track(path: Path, _tools: Any) -> tuple[dict[str, Any], Any]:
+            number = int(path.name[:2])
+            with noted.open("a", encoding="utf-8") as names:
+                names.write(f"{path.name[:2]} ")
+            time.sleep(0.1)
+            keys = {p: ["A", "minor", 0.9] for p in analysis.PROFILES}
+            found = {"bpm": 120.2, "bpm_confidence": 3.0, "keys": keys, "moods": {}}
+            return found, [number / 10, 0.1]
+
+    tools = {"effnet": 1, "style_names": ["Rock---Indie", "Folk"]}
+    vars(analysis).update(_track=track, _essentia=lambda _models: tools, PIECE=2)
+    return analysis.analyse_album(subject, params, slots)

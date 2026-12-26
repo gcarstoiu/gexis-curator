@@ -334,6 +334,40 @@ def _of_discs(folder: str, discs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
     }
 
 
+def _renamed(old: Sequence[Mapping[str, Any]], new: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """An album's files by their names before and now: a file only renamed has its size and time,
+    one written has its number and title, or is alone in being as long."""
+
+    def length(f: Mapping[str, Any]) -> tuple[Any, float]:
+        return f.get("format"), round(float(f.get("length") or 0), 1)
+
+    def numbered(f: Mapping[str, Any]) -> tuple[Any, ...]:
+        tags = f.get("tags") or {}
+        return *length(f), tags.get("disc"), tags.get("track"), tags.get("title")
+
+    before = {str(f["name"]): f for f in old}
+    now = {str(f["name"]): f for f in new}
+    out: dict[str, str] = {}
+    marks: tuple[Callable[[Mapping[str, Any]], Any], ...] = (
+        lambda f: (f["size"], f["mtime_ns"]),
+        lambda f: (f["name"], length(f)),
+        numbered,
+        length,
+    )
+    for mark in marks:
+        here: dict[Any, list[str]] = {}
+        for name, f in now.items():
+            here.setdefault(mark(f), []).append(name)
+        there: dict[Any, list[str]] = {}
+        for name, f in before.items():
+            there.setdefault(mark(f), []).append(name)
+        for key, names in there.items():
+            if len(names) == 1 and len(found := here.get(key, [])) == 1:
+                out[names[0]] = found[0]
+                del before[names[0]], now[found[0]]
+    return out
+
+
 class Libraries:
     """The libraries and the index of their files, in the database."""
 
@@ -966,6 +1000,7 @@ class Libraries:
         was = [*self.rows(library, dict.fromkeys((gone, folder, *pieces))), *was]
         same = gone == folder and not pieces and bool(files) and self._has_files(library, folder)
         with whole(self.conn):
+            self._sound_follows(library, gone, pieces, files)
             for piece in pieces:
                 for table in ("files", "folders"):
                     self.conn.execute(
@@ -1249,6 +1284,40 @@ class Libraries:
             self.touched(library)
             self.changed(library)
 
+    def _sound_follows(
+        self, library: int, gone: str, pieces: Sequence[str], files: Sequence[Mapping[str, Any]]
+    ) -> None:
+        """What the sound analysis found for an album is kept by its files' names: those they
+        have now, as they are about to be known by them. Under the old ones, nothing of it was
+        written again after an Undo, and the album counted as done."""
+        row = self.conn.execute(
+            "SELECT result FROM sound WHERE library_id = ? AND folder = ?", (library, gone)
+        ).fetchone()
+        found = json.loads(row[0]) if row else {}
+        if not found.get("tracks"):
+            return
+        old = [
+            {**f, "name": f"{piece.rsplit('/', 1)[-1]}/{f['name']}" if piece != gone else f["name"]}
+            for piece in dict.fromkeys((gone, *pieces))
+            for f in self._as_known(library, piece)
+        ]
+        names = _renamed(old, files)
+        tracks = {names.get(name, name): track for name, track in found["tracks"].items()}
+        if tracks.keys() != found["tracks"].keys():
+            self.conn.execute(
+                "UPDATE sound SET result = ? WHERE library_id = ? AND folder = ?",
+                (json.dumps({**found, "tracks": tracks}), library, gone),
+            )
+
+    def _as_known(self, library: int, folder: str) -> list[dict[str, Any]]:
+        columns = ("name", "size", "mtime_ns", "format", "length", "tags")
+        rows = self.conn.execute(
+            f"SELECT {', '.join(columns)} FROM files WHERE library_id = ? AND folder = ?",  # noqa: S608
+            (library, folder),
+        )
+        found = [dict(zip(columns, row, strict=True)) for row in rows]
+        return [{**f, "tags": json.loads(f["tags"])} for f in found]
+
     def _follow(
         self, library: int, gone: str, into: int, folder: str, files: list[dict[str, Any]]
     ) -> None:
@@ -1282,6 +1351,7 @@ class Libraries:
         the disc folders it was made of (pieces)."""
         was = self.rows(library, dict.fromkeys((gone, *pieces)))
         with whole(self.conn):
+            self._sound_follows(library, gone, pieces, files)
             for piece in pieces:
                 for table in ("files", "folders"):
                     self.conn.execute(

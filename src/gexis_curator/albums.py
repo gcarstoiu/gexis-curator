@@ -136,7 +136,7 @@ async def list_albums(request: web.Request) -> web.Response:
         return refuse("not found", NO_LIBRARY, 404)
     # Imported here: both modules build on this one's neighbours.
     from .lyrics import LYRICS_KEY
-    from .sound import SOUND_KEY
+    from .sound import OFFERED, SOUND_KEY
 
     lyrics, sound = request.app.get(LYRICS_KEY), request.app.get(SOUND_KEY)
 
@@ -146,7 +146,7 @@ async def list_albums(request: web.Request) -> web.Response:
             library["id"],
             lyrics.lyrics.looked(library["id"]) if lyrics else None,
             # What is to be proposed again shows as not analysed (rc.20 findings).
-            {f: s for f, s in sound.states(library["id"]).items() if s != "again"}
+            {f: s for f, s in sound.states(library["id"]).items() if s not in OFFERED}
             if sound
             else None,
             service.jobs.coming(library["id"]),
