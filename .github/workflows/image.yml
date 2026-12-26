@@ -1,7 +1,7 @@
 # The image (Phase 3, criterion 2). Every branch push builds it and keeps it
 # for 7 days as the run's "curator-image" artifact: Claude starts previews from
 # it on R2D2 (decision 0025, tools/preview.sh). A v* tag also publishes it to
-# GitHub's container registry; that path runs first at the first release.
+# GitHub's container registry, once the tests of that same commit have passed.
 name: Image
 
 on:
@@ -86,10 +86,15 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+  tests:
+    name: Tests
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/tests.yml
+
   publish:
     name: Publish the release
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
