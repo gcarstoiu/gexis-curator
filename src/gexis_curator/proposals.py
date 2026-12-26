@@ -151,7 +151,7 @@ SINCE = "said_since"
 _FAILED = ("error", "look_failed", SINCE)
 # A folder of Identify whose release was found, or is to be picked: what a check finds new or
 # changed in it since is told.
-_FOUND = ("sure", "review", "picked")
+FOUND = ("sure", "review", "picked")
 
 
 def place(found: Mapping[str, Any] | None, matched: bool) -> str:
@@ -965,7 +965,7 @@ class MatchService:
         leaves it out. One whose writing failed says that; its files were put back."""
         parent, _, leaf = folder.rpartition("/")
         album = next(
-            (f for f in (folder, parent) if self.proposals.standing(library, f)[0] in _FOUND), None
+            (f for f in (folder, parent) if self.proposals.standing(library, f)[0] in FOUND), None
         )
         if album is None:
             return
@@ -1523,7 +1523,7 @@ def match_hooks(service: MatchService) -> Hooks:
         if gathered:
             on = (job["params"].get("releases") or {}).get(folder)
             # Still on the release its tracks were found for, not on one picked since.
-            waits = before is not None and before["state"] in _FOUND and _on(before, on)
+            waits = before is not None and before["state"] in FOUND and _on(before, on)
             if waits and outcome == "done":
                 came = came_in(detail, job["params"]["extras"].get(folder) or [], on)
                 known = gathered_of(before, came["release"]).get("left") or []
@@ -1707,6 +1707,8 @@ def identify_after(service: MatchService) -> Callable[[Any, dict[str, Any]], Non
     return finished
 
 
+# What of an album's detail a release looked up for it settles.
+_BY_PICK = ("asked_in", "changed", "changed_all")
 # Why a release picked wasn't looked up, as the rest of a sentence.
 NO_SUCH = "there is no release by that link"
 
@@ -1758,7 +1760,7 @@ def pick_hooks(service: MatchService) -> Hooks:
         if not any(c["release"] == detail["candidate"]["release"] for c in candidates):
             candidates = [*candidates, detail["candidate"]]
         extra = {
-            **{k: v for k, v in found["detail"].items() if k not in ("asked_in", "changed")},
+            **{k: v for k, v in found["detail"].items() if k not in _BY_PICK},
             **dict.fromkeys(("error", "pick_error", "look_failed", "apply_error")),
             "seen": service.libraries.signature(library, folder),
             **({"heard": detail["heard"]} if detail.get("heard") is not None else {}),
@@ -2252,7 +2254,7 @@ def _in_doubt(found: Mapping[str, Any] | None) -> bool:
     one that was used and couldn't be written says that instead."""
     return bool(
         found
-        and found["state"] in _FOUND
+        and found["state"] in FOUND
         and (found.get("detail") or {}).get("changed")
         and not is_stuck(found)
     )
@@ -2380,6 +2382,8 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                 "look_failed": _in_words(detail.get("look_failed")),
                 # How many of its files a check found new or changed since it was identified.
                 "changed": len(detail.get("changed") or []) if _in_doubt(found) else 0,
+                # These are all of them, as which changed can't be told (changed_before.py).
+                "changed_all": bool(detail.get("changed_all")) and _in_doubt(found),
                 "undo": bool(detail.get("before_pick")),
                 # An album of disc folders: its discs; a disc matched on its own: its album's.
                 "pieces": pieces,
