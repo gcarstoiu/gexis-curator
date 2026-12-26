@@ -5,6 +5,7 @@ HTTP with the real workers, on real files in temporary folders."""
 import asyncio
 import json
 import os
+import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -265,6 +266,58 @@ async def test_a_track_found_not_to_play_since_it_was_shown(library: Library) ->
     assert _still(service, home, params["plan"]) == ""
 
 
+DISK = {"kind": "disk", "why": "The disk gave an error while it was played (Input/output error)."}
+
+
+@pytest.mark.parametrize("failed", [FLAC, MP3])
+async def test_a_disk_that_failed_tells_nothing_of_a_copy(library: Library, failed: str) -> None:
+    """Neither it nor the other is suggested to go, and which file it was is said, until it is
+    looked at again."""
+    name = "02 Song 2" + (".flac" if failed == FLAC else ".mp3")
+    silenced(library, f"{failed}/{name}", **DISK)
+    shown = await library.shown()
+    assert folders(shown) == [(FLAC, None), (MP3, None)]
+    copies = {c["folder"]: c for c in shown["releases"][0]["copies"]}
+    assert [c["among"] for c in copies.values()] == [None, None]
+    assert (copies[failed]["unsure"], copies[failed]["silent"], copies[failed]["tracks"]) == (
+        [name],
+        [],
+        3,
+    )
+    assert copies[MP3 if failed == FLAC else FLAC]["unsure"] == []
+    # The user's own word goes for it, said before; not where it is found only then.
+    other = MP3 if failed == FLAC else FLAC
+    plan = await library.plan(other, failed)
+    assert (plan["unsure"], plan["keep_unsure"], plan["keep_silent"]) == ([], [name], [])
+    assert (await library.plan(failed, other))["unsure"] == [name]
+    params = library.worker(other, failed)
+    service = library.client.app[DUPLICATES_KEY]
+    home = service.libraries.get(1)
+    assert home is not None and _still(service, home, params["plan"]) == ""
+    silenced(library, f"{failed}/{name.replace('2', '3')}", **DISK)
+    assert "found since it was shown" in _still(service, home, params["plan"])
+
+
+async def test_a_file_that_may_not_be_opened_tells_nothing_of_a_copy(library: Library) -> None:
+    make(library.music / "Kite Season/Lanterns [MP3]", "rel-a", kind="mp3")
+    path = library.music / FLAC / "02 Song 2.flac"
+    os.utime(path, (1, 1))
+    path.chmod(0)
+    await library.check()
+    shown = await library.shown()
+    # Which of the two others is to go is as clear as without it.
+    assert folders(shown) == [
+        ("Kite Season/Lanterns [MP3]", None),
+        (MP3, "Kite Season/Lanterns [MP3]"),
+        (FLAC, None),
+    ]
+    assert [c["unsure"] for c in shown["releases"][0]["copies"]] == [[], [], ["02 Song 2.flac"]]
+    path.chmod(0o644)
+    await library.check()
+    assert folders(await library.shown())[0] == (FLAC, None)
+    assert [to for _, to in folders(await library.shown())] == [None, FLAC, FLAC]
+
+
 async def test_the_history_is_read_once_for_all_copies(
     library: Library, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -356,6 +409,27 @@ async def test_a_folder_in_identify_counts_by_what_it_is_sure_of(library: Librar
     await library.check()
     [_, mine, _] = (await library.shown())["releases"][0]["copies"]
     assert "Identify it again" in mine["why"]
+
+
+async def test_a_track_hidden_before_the_first_is_one_of_the_releases(library: Library) -> None:
+    """It has number 0, which isn't "none": a folder that has it is a copy like any other."""
+    for folder in (FLAC, MP3, IN):
+        kind = "mp3" if folder == MP3 else "flac"
+        make(library.music / folder, None if folder == IN else "rel-a", (0,), kind)
+    make(library.music / IN, None)
+    await library.check()
+    library.identified(IN, tracks=(0, 1, 2, 3))
+    shown = await library.shown()
+    assert folders(shown) == [(FLAC, None), (IN, FLAC), (MP3, FLAC)]
+    for copy in shown["releases"][0]["copies"]:
+        assert (copy["why"], copy["tracks"], copy["missing"]) == ("", 4, [])
+    # Two without a number are no hidden track: what those are copies of isn't known.
+    path = library.music / MP3 / "03 Song 3.mp3"
+    media = MediaFile(str(path))
+    media.track = 0
+    media.save()
+    await library.check()
+    assert folders(await library.shown()) == [(FLAC, None), (IN, FLAC)]
 
 
 async def test_a_copy_something_works_on_can_t_go(library: Library) -> None:

@@ -7,7 +7,7 @@
   import { go } from '../../lib/router.svelte.js';
   import { albums } from '../../lib/albums.svelte.js';
   import { size } from '../../lib/applying.svelte.js';
-  import { besideLibrary, betterFor, chosen, copies, count, flagsOf, format, keepBoth, leaf, loadDuplicates, moving, named, pairsInIdentify, quality, trackLine, viewOf, writtenLine } from '../../lib/duplicates.svelte.js';
+  import { besideLibrary, betterFor, chosen, copies, count, flagsOf, format, isUnsure, keepBoth, leaf, loadDuplicates, moving, named, pairsInIdentify, quality, trackLine, unsureLine, viewOf, writtenLine } from '../../lib/duplicates.svelte.js';
   import CopyCards from './CopyCards.svelte';
   import ListWait from './ListWait.svelte';
   import DeleteCopies from './DeleteCopies.svelte';
@@ -53,6 +53,7 @@
   }
   /** What a row says of the folder and the copy in Library. @param {Copy} mine @param {Copy} theirs */
   function besideNote(mine, theirs) {
+    if (isUnsure([mine, theirs])) return `${theirs.folder}, in Library, is the same MusicBrainz release. Which of the two to keep isn’t suggested, as a file couldn’t be read.`;
     const lost = mine.against?.[theirs.folder];
     const nothing = !lost || (!lost.tracks && !lost.extras.length && !lost.cover);
     const better = betterFor(theirs, mine);
@@ -60,6 +61,11 @@
     if (worse) return `${theirs.folder}, in Library, is the same MusicBrainz release, and this folder is the better copy: ${worse}.`;
     return `${theirs.folder}, in Library, is the same MusicBrainz release, and ${better ? `the better copy: ${better}` : 'as good a copy'}.${!nothing ? '' : mine.disk?.own.length ? ` Apart from ${named(mine.disk.own)}, about this folder’s own files, it has nothing that one lacks.` : ' This folder has nothing that one lacks.'}`;
   }
+  /** What a row warns of: files that couldn't be read, and what goes with the folder. @param {Copy} mine @param {Copy} theirs */
+  const rowFlags = (mine, theirs) => [
+    ...[mine, theirs].flatMap((c) => (c.unsure?.length ? [{ cls: 'is-warn', text: `${c === mine ? 'This folder' : 'The one in Library'}: ${unsureLine(c.unsure)}` }] : [])),
+    ...(mine.against?.[theirs.folder] ? flagsOf(mine, theirs, mine.against[theirs.folder]) : []),
+  ];
   /** @param {string} key */
   const moves = (key) => !chosen.stay[key];
   /** @param {Copy} mine @param {Copy} theirs */
@@ -85,9 +91,11 @@
     const others = r.copies.length > 2;
     const to = [...new Set(r.copies.map((c) => c.to?.[0] ?? ''))];
     const why = betterFor(best, r.copies[1]);
+    const unsure = isUnsure(r.copies) && !view.going.length;
     const one = best.formats.join() !== r.copies[1].formats.join() ? `the ${format(best)} one` : leaf(best.folder);
     const where = to.length === 1 && to[0] ? `, so ${others ? 'all' : 'both'} would be renamed into one folder, ${to[0]}` : '';
     const choice = keep === best ? `The copy to keep is chosen for you: ${one}${why ? `, ${why}` : ''}.` : `You chose ${leaf(keep.folder)}; ${one} is the better copy${why ? `: ${why}` : ''}.`;
+    if (unsure) return `${others ? 'These folders' : 'Both folders'} are identified as the same MusicBrainz release${where}. Which to keep isn’t suggested, as a file couldn’t be read. Tap the copy you want to keep.`;
     return `${others ? 'These folders' : 'Both folders'} are identified as the same MusicBrainz release${where}. ${choice} Tap ${others ? 'another' : 'the other'} copy to keep it instead.`;
   }
   /** @param {Release} r */
@@ -114,11 +122,11 @@
   <div class="ic-rows">
     {#each beside as b (b.mine.folder)}
       {@const isOpen = shown === b.mine.folder}
-      {@const lost = b.mine.against?.[b.theirs.folder]}
+      {@const flags = rowFlags(b.mine, b.theirs)}
       {@const why = held(b.mine, b.theirs)}
       {@const whyTheirs = held(b.theirs, b.mine)}
       {@const files = movable(b.mine, b.theirs)}
-      {@const better = !!betterFor(b.mine, b.theirs)}
+      {@const better = !isUnsure([b.mine, b.theirs]) && !!betterFor(b.mine, b.theirs)}
       <div class="ic-row {isOpen ? 'is-open' : ''}">
         <div class="ic-names">
           <span class="ic-name">{leaf(b.mine.folder)}</span>
@@ -137,8 +145,8 @@
             </div>
             {#if why}
               <span class="cp-flags"><span class="is-warn">{why}</span></span>
-            {:else if lost && flagsOf(b.mine, b.theirs, lost).length}
-              <span class="cp-flags">{#each flagsOf(b.mine, b.theirs, lost) as f, i (i)}<span class={f.cls}>{f.text}</span>{/each}</span>
+            {:else if flags.length}
+              <span class="cp-flags">{#each flags as f, i (i)}<span class={f.cls}>{f.text}</span>{/each}</span>
             {/if}
             {#if files && !why}
               <button type="button" class="cq-checkrow cq-checkrow--plain {moves(b.mine.folder) ? 'is-on' : ''}" style="align-self: flex-start;" role="checkbox" aria-checked={moves(b.mine.folder) ? 'true' : 'false'} onclick={() => (chosen.stay[b.mine.folder] = moves(b.mine.folder))}
