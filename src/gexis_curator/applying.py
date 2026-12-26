@@ -21,7 +21,7 @@ import struct
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from functools import partial
@@ -30,6 +30,7 @@ from typing import Any
 
 import mutagen
 from mediafile import Image, ImageType, MediaFile, UnreadableFileError
+from mutagen.mp4 import MP4
 
 from . import beside, copying, credits, in_place, matching, mend, several, writing
 from .listing import COVER_NAMES as PLAYED_COVERS
@@ -511,9 +512,25 @@ def _several(tags: list[dict[str, Any]]) -> bool:
     )
 
 
+@contextlib.contextmanager
+def _as_the_disk_said() -> Iterator[None]:
+    """mutagen and mediafile say of any failure that the file can't be read. Where it was the
+    disk's, such as no room left for the new tags, what the disk said is the reason."""
+    try:
+        yield
+    except (UnreadableFileError, mutagen.MutagenError) as error:
+        said: BaseException | None = error
+        while said is not None and not isinstance(said, OSError):
+            said = said.__cause__ or said.__context__
+        if said is None or said.errno is None:
+            raise
+        raise OSError(said.errno, said.strerror) from error
+
+
 def _edit(
     tags: list[dict[str, Any]], cover: bytes | None, v23: bool, drop: list[str] | None = None
 ) -> Callable[[Path], None]:
+    @_as_the_disk_said()
     def edit(copy: Path) -> None:
         media = MediaFile(str(copy), id3v23=v23)
         had = several.apart(media.mgfile.tags) if media.id3v23 else {}
@@ -543,6 +560,10 @@ def _edit(
                 setattr(media, tag["field"], tag["to"])
         if cover is not None:
             others = [i for i in media.images or [] if i.type != ImageType.front]
+            if isinstance(media.mgfile, MP4):
+                # MP4 doesn't say what a picture is of: the first is the cover, as players
+                # take it, and one like the new cover needn't be there again.
+                others = [i for i in others[1:] if i.data != cover]
             media.images = [Image(cover, type=ImageType.front), *others]
         if media.id3v23:
             several.save_v23(media.mgfile, had)  # mediafile's own drops the sort names
@@ -1175,8 +1196,31 @@ def _write(
     return {"written": written, "renamed": renamed}
 
 
-# Files of an album written into in one go: their old ends are in memory meanwhile.
+# Files of an album written into in one go, at most, and how much there may be before and after
+# their music: several times that is in memory meanwhile, a gigabyte for 32 tracks with covers of
+# 8 MB (review of release candidate 31).
 TOGETHER = 32
+IN_MEMORY = 32 << 20
+
+
+def _batches(todo: Sequence[dict[str, Any]]) -> Iterator[list[dict[str, Any]]]:
+    unknown = [p for p in todo if not isinstance(p.get("where"), writing.Layout)]
+    for p, where in zip(
+        unknown, _side_by_side(lambda p: _layout(p["source"]), unknown), strict=True
+    ):
+        p["where"] = where if isinstance(where, writing.Layout) else None
+    some: list[dict[str, Any]] = []
+    held = 0
+    for p in todo:
+        where = p["where"]
+        ends = where.start + p["source"].stat().st_size - where.end if where else 0
+        if some and (len(some) == TOGETHER or held + ends > IN_MEMORY):
+            yield some
+            some, held = [], 0
+        some.append(p)
+        held += ends
+    if some:
+        yield some
 
 
 def _into_the_files(
@@ -1201,8 +1245,7 @@ def _into_the_files(
             return error
         return None
 
-    for at in range(0, len(todo), TOGETHER):
-        some = todo[at : at + TOGETHER]
+    for some in _batches(todo):
         began = time.monotonic()
         changes = _side_by_side(look, some)
         fits = [(p, change) for p, change in zip(some, changes, strict=True) if change is not None]
@@ -1223,6 +1266,7 @@ def _into_the_files(
         if failed := next((error for error in errors if error is not None), None):
             raise failed
         done |= {p["source"]: record for (p, _), record in zip(fits, records, strict=True)}
+        del changes, fits, records  # before the next are read
     album.took["small"] += len(done)
     return done
 

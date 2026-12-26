@@ -233,7 +233,7 @@ def _tags(
     temp = writing.beside(now)
     shutil.copyfile(now, temp)
     try:
-        writing.same_owner(now, temp)
+        writing.takes_its_place(now, temp)
         first = next(i for i, (_, is_mine) in enumerate(tags) if is_mine)
         again: list[tuple[Record, raw_tags.Tags, int]] = []
         for record, is_mine in reversed(tags[first:]):

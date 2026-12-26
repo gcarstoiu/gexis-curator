@@ -166,7 +166,9 @@ def _trailing(f: BinaryIO, end: int, short: int = 0) -> int:
             if footer[:8] == b"APETAGEX":
                 size, flags = struct.unpack("<I4xI", footer[12:24])
                 total = size + (32 if flags & 0x80000000 else 0)
-                if total > end:
+                # One that says it is shorter than its own footer is damaged: it stays where it
+                # is, with the audio, and nothing is looked for before it.
+                if size < 32 or total > end:
                     break
                 end -= total
                 continue
@@ -492,6 +494,38 @@ def same_owner(source: Path, target: Path) -> None:
         os.chown(target, stat.st_uid, stat.st_gid)
 
 
+# Where a file system keeps the list of who else may use a file.
+_LISTS = ("system.posix_acl_access", "system.nfs4_acl", "system.richacl")
+
+
+def _same_list(source: Path, target: Path) -> None:
+    """The original's access list, or none where it has none: a new file may have got one from
+    its folder. A disk that has no such lists, or doesn't take this one, goes without."""
+    for name in _LISTS:
+        try:
+            held: bytes | None = os.getxattr(source, name)
+        except OSError:
+            held = None
+        with contextlib.suppress(OSError):
+            if held is not None:
+                os.setxattr(target, name, held)
+            elif name in os.listxattr(target):
+                os.removexattr(target, name)
+
+
+def takes_its_place(source: Path, target: Path) -> None:
+    """A new file that takes the place of another gets its permissions, owner and access list,
+    and the notes other programs attached to it (its extended attributes), as a small change
+    in the file itself keeps them. What the disk doesn't take is left out."""
+    _same_list(source, target)
+    same_owner(source, target)
+    with contextlib.suppress(OSError):
+        for name in os.listxattr(source):
+            if name not in _LISTS and not name.startswith("security."):
+                with contextlib.suppress(OSError):
+                    os.setxattr(target, name, os.getxattr(source, name))
+
+
 def make_folder(folder: Path) -> None:
     """A folder made in a library takes its parent's permissions and, where the service
     may set them, its owner and group. The service's own umask (077, for /config) never
@@ -508,6 +542,7 @@ def like_its_neighbours(path: Path, beside: Path | None = None) -> None:
     """A file made beside an album's files, such as its cover, takes their permissions and
     owner: those of the file given, else the folder's without the right to run it."""
     if beside is not None and beside.is_file():
+        _same_list(beside, path)
         same_owner(beside, path)
         return
     folder = path.parent.stat()
@@ -592,7 +627,7 @@ def write_copy(
             mend.write(source, temp, before.layout.mended)
         else:
             shutil.copyfile(source, temp)
-        same_owner(source, temp)
+        takes_its_place(source, temp)
         edit(temp)
         after = examine(temp)
         if after.digest != before.digest:
@@ -824,7 +859,7 @@ def rebuild(current: Path, head: bytes, tail: bytes, digest: str) -> Examined:
                     out.write(chunk)
                     left -= len(chunk)
             out.write(tail)
-        same_owner(current, temp)
+        takes_its_place(current, temp)
         restored = examine(temp)
         if restored.digest != digest:
             raise AudioChanged("putting the old tags back would have changed the audio")
