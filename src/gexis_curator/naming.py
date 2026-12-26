@@ -176,6 +176,12 @@ def _copies(files: Sequence[File], parts: Sequence[Sequence[str]]) -> Sequence[S
 Beside = Callable[[Sequence[File], str, Mapping[str, Sequence[File]]], str]
 
 
+def folder_of(files: Sequence[File], template: str) -> str:
+    """The folder these files' names ask for, whatever else is there."""
+    make(files)
+    return path_for(template, files[0].made, "").rpartition("/")[0] if files else ""
+
+
 def place(
     files: Sequence[File],
     template: str,
@@ -314,8 +320,14 @@ def answer(
 class _Index:
     """Where other albums' music is, by the index, as beside.py asks it."""
 
-    def __init__(self, libraries: Libraries, library: int, folders: Collection[str]) -> None:
-        self.libraries, self.library = libraries, library
+    def __init__(
+        self,
+        libraries: Libraries,
+        library: int,
+        folders: Collection[str],
+        kept: Mapping[str, Mapping[str, Any]],
+    ) -> None:
+        self.libraries, self.library, self.kept = libraries, library, kept
         self.folders = set(folders)
         self.inside: dict[str, list[str]] = defaultdict(list)
         for folder in folders:
@@ -326,6 +338,9 @@ class _Index:
         there = [top] if top in self.folders else []
         there += [f for f in self.inside.get(top, ()) if inside and f != top]
         return [f for f in there if f not in own]
+
+    def asks(self, folders: Sequence[str]) -> str:
+        return str((self.kept.get(folders[0]) or {}).get("to") or "")
 
     def tell(self, folders: Sequence[str]) -> list[beside.About]:
         for folder in folders:
@@ -389,7 +404,7 @@ def standing(
                 kept[folder] = {"mark": marks[folder], **said}
                 fresh[folder] = (now_of.get(folder, ""), dict(kept[folder]))
     libraries.told(library, fresh)
-    index = _Index(libraries, library, named)
+    index = _Index(libraries, library, named, kept)
     out = {}
     for folder, was in kept.items():
         own = {folder, *(discs[folder][0] if folder in discs else ())}
@@ -416,6 +431,7 @@ def _now(
             lambda: index.tell(sorted(own & index.folders)),
             lambda top, inside: index.there(own, top, inside),
             index.tell,
+            index.asks,
         )
         if here == folder and beside.is_beside(folder, to):
             out["edition"] = folder[len(to) + 2 : -1]

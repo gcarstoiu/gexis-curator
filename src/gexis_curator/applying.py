@@ -392,7 +392,7 @@ def _looked_again(root: Path, subject: str, albums: Sequence[list[dict[str, Any]
         def says(plan: list[dict[str, Any]] = plan) -> list[dict[str, str]]:
             return [beside.about(p["source"], p["tags"]) for p in plan]
 
-        new = beside.on_the_disk(root, top, subject, mine, says, again=True)
+        new = beside.on_the_disk(root, top, subject, mine, says)
         if new != top:
             _into(plan, root / new)
 

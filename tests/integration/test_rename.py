@@ -116,6 +116,26 @@ async def test_a_version_inside_an_album_that_is_renamed_too(
     assert tree(old) == before
 
 
+@pytest.mark.parametrize("what", [{"album": "Ebb"}, {"year": 2002}])
+async def test_a_version_inside_that_has_another_name_gets_that(
+    aiohttp_client: ClientMaker, tmp_path: Path, what: dict[str, Any]
+) -> None:
+    """Of the same release, but its names ask for a folder of its own: nothing is there."""
+
+    def build(old: Path) -> None:
+        album(old / "Band/2001 - Tide", "rel-1", "flac")
+        album(old / "Band/2001 - Tide/MP3", "rel-1", **what)
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    inner = "Band/2001 - Tide/MP3"
+    named = "Band/2001 - Ebb" if "album" in what else "Band/2002 - Tide"
+    row = (await rows(client))[inner]
+    assert (row["to"], row["beside"]) == (named, False)
+    await rename(client, inner)
+    assert {str(Path(n).parent) for n in names(old)} == {"Band/2001 - Tide", named}
+    assert not any(row["rename"] for row in (await rows(client)).values())
+
+
 @pytest.mark.parametrize("tagged", [True, False])
 async def test_a_disc_inside_still_joins_its_album(
     aiohttp_client: ClientMaker, tmp_path: Path, tagged: bool

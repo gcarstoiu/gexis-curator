@@ -19,6 +19,7 @@ leave a whole folder or file name empty is left as it is, never filed under Unkn
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import os
 import re
@@ -247,7 +248,8 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         for file in files:
             file.ending = _ending(root, file.old)
             _, file.kind, file.sound = kinds[file.name]
-        beside_it = _beside(root, subject) if asked and not params.get("place") else None
+        placed = asked and not params.get("place")
+        beside_it = _beside(root, subject, template) if placed else None
         parts = params.get("parts") or []
         why, split = naming.place(files, template, parts, beside_it, asked)
         if why:
@@ -343,7 +345,7 @@ def _sounds(media: MediaFile, silent: bool) -> dict[str, Any]:
     }
 
 
-def _beside(root: Path, subject: str) -> naming.Beside:
+def _beside(root: Path, subject: str, template: str) -> naming.Beside:
     """Rename never puts an album into a folder that holds another's music (decision 0108):
     it gets a folder beside that one, or stays in the one it has there already."""
 
@@ -355,9 +357,21 @@ def _beside(root: Path, subject: str) -> naming.Beside:
     ) -> str:
         mine = [root / f.old for f in files]
         others = {at: says(its[0]) for at, its in given.items()}
-        return beside.on_the_disk(
-            root, top, subject, mine, lambda: [says(f) for f in files], others
-        )
+
+        def ours() -> list[dict[str, str]]:
+            return [says(f) for f in files]
+
+        return beside.on_the_disk(root, top, subject, mine, ours, others, asks)
+
+    def asks(paths: Sequence[Path]) -> str:
+        """The folder that the names of an album in the folder above ask for."""
+        theirs = []
+        for path in paths:
+            with contextlib.suppress(FileTypeError, UnreadableFileError, OSError):
+                media = MediaFile(str(path))
+                tags = {f: _now(path, media, f) for f in (*NAMING, "albumartists")}
+                theirs.append(naming.File(path.name, tags, ""))
+        return naming.folder_of(theirs, template)
 
     return folder
 
