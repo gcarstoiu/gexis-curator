@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A library removed from the curator (decision 0091): everything the curator keeps of it
 goes, and its music is never touched. What only reads or looks up for it stops by itself; a
-write under way ends first, since the file it is on would be left half told. Its watched
+write under way ends first, since the file it is on would be left half told: also the album a
+cancelled job is finishing, which was cut off (the review of release candidate 31). Its watched
 folder goes with it, and the folders its music comes from (0092), one of which can also go
 alone; its profile stays.
 
@@ -16,7 +17,7 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 
 from aiohttp import web
@@ -35,6 +36,10 @@ log = logging.getLogger(__name__)
 
 # Jobs that write into music files, or beside them: never cut short.
 WRITES = frozenset({"apply", "undo", "delete-copies", "artist-files", "album-artist"})
+# How long a removal waits for the album a cancelled job is finishing before it says so, and
+# how long after that first time it goes ahead all the same (seconds).
+PATIENCE = 20.0
+LONGEST = 600.0
 # How many rows go at a time: as many as go in about this long (seconds), at most this many.
 # A change made meanwhile waits for them.
 QUICK = 0.05
@@ -75,11 +80,17 @@ def unfinished(conn: sqlite3.Connection, all_of: Going) -> list[tuple[int, str]]
     ]
 
 
-def writing(scheduler: Scheduler | None, jobs: Iterable[tuple[int, str]]) -> int | None:
-    """The job among these that is writing an album now, if one is."""
-    if scheduler is None:
-        return None
-    return next((n for n, kind in jobs if kind in WRITES and scheduler.current.get(n)), None)
+def writing(
+    scheduler: Scheduler | None, conn: sqlite3.Connection, all_of: Going
+) -> tuple[int, bool] | None:
+    """The job of theirs that is writing an album now, if one is; and whether it was cancelled,
+    and only finishes that album."""
+    for number, on in (scheduler.current if scheduler is not None else {}).items():
+        row = conn.execute("SELECT kind, library, state FROM jobs WHERE id = ?", (number,))
+        kind, queue, state = row.fetchone() or ("", "", "")
+        if on and kind in WRITES and all_of.has(queue):
+            return number, state == "cancelled"
+    return None
 
 
 def _counted(libraries: Libraries, all_of: Going) -> dict[str, int]:
@@ -107,8 +118,9 @@ async def show_removal(request: web.Request) -> web.Response:
         return refuse("not found", NO_LIBRARY, 404)
     all_of = going(service.libraries, library["id"])
     jobs = unfinished(service.libraries.conn, all_of)
-    busy = writing(request.app.get(SCHEDULER_KEY), jobs)
-    named = service.jobs.get(busy) if busy is not None else None
+    busy = writing(request.app.get(SCHEDULER_KEY), service.libraries.conn, all_of)
+    # One that was cancelled is waited for as the library is removed.
+    named = service.jobs.get(busy[0]) if busy is not None and not busy[1] else None
     watched = service.libraries.watcher(library["id"])
     return web.json_response(
         {
@@ -131,10 +143,27 @@ class Removals:
         self.wake = asyncio.Event()
         # The service is stopping: what is left goes after its next start.
         self.stopping = threading.Event()
+        # When a removal first met each cancelled job that was still at an album.
+        self.asked: dict[int, float] = {}
 
     @property
     def scheduler(self) -> Scheduler:
         return self.app[SCHEDULER_KEY]
+
+    async def finished(self, all_of: Going) -> tuple[int, bool] | None:
+        """Wait a while for the album a cancelled job of theirs is finishing. What is writing
+        after that; None too for one that has been at it so long that its disk doesn't
+        answer any more, or the library could never go."""
+        scheduler, conn = self.app.get(SCHEDULER_KEY), self.libraries.conn
+        until = time.monotonic() + PATIENCE
+        while (busy := writing(scheduler, conn, all_of)) is not None and busy[1]:
+            since = self.asked.setdefault(busy[0], time.monotonic())
+            if time.monotonic() - since > LONGEST:
+                return None
+            if time.monotonic() > until:
+                break
+            await asyncio.sleep(0.1)
+        return busy
 
     def begin(self, all_of: Going) -> None:
         """Gone for everyone; its jobs are cancelled, and the rest is left to run()."""
@@ -237,7 +266,7 @@ def _tidied(app: web.Application) -> None:
     """What was kept for it in the data folder and nothing else needs: undo's images,
     uploaded covers and artists' pictures."""
     service = app[APPLY_KEY]
-    service.undo.prune()
+    service.undo.prune(service.undoing())
     prune_uploads(app[UPLOADS_KEY], set().union(*service.proposals.uploads().values()))
     conn, staging = service.libraries.conn, app[ARTISTS_KEY].staging
     if not staging.is_dir():
@@ -266,17 +295,23 @@ async def remove_library(request: web.Request) -> web.Response:
             409,
         )
     all_of = going(service.libraries, library["id"])
-    if (
-        writing(request.app.get(SCHEDULER_KEY), unfinished(service.libraries.conn, all_of))
-        is not None
-    ):
+    removals = request.app[REMOVALS_KEY]
+    busy = await removals.finished(all_of)
+    if busy is not None and busy[1]:
+        return refuse(
+            "finishing",
+            "one of its albums is still being finished. Remove the library once that is done: "
+            "a large album takes a while on a slow disk.",
+            409,
+        )
+    if busy is not None:
         return refuse(
             "writing",
             "files of it are being written now. Wait until that job has finished, or cancel it "
             "in Jobs, then remove the library.",
             409,
         )
-    request.app[REMOVALS_KEY].begin(all_of)
+    removals.begin(all_of)
     log.info("Library %d removed from the curator", library["id"], extra={"library": library["id"]})
     return web.json_response({"removed": library["id"], "profile": library["profile"]})
 
