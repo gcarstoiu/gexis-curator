@@ -2,6 +2,7 @@
 """The Library page's endpoints, over a library read by a real scan (Phase 12)."""
 
 import asyncio
+import unicodedata
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -110,6 +111,20 @@ async def test_a_search_finds_every_album_with_the_word(client: Client) -> None:
     )
     found = (await get(client, "/api/libraries/1/albums/search", q="moon"))[1]["found"]
     assert len(found) == 701 and found["More 699"] == "Track 2: Moon"
+
+
+@pytest.mark.parametrize("stored", ["NFC", "NFD"])
+async def test_a_search_finds_accents_however_they_are_stored_or_typed(
+    client: Client, stored: Any
+) -> None:
+    conn = client.app[MATCH_KEY].libraries.conn
+    title = unicodedata.normalize(stored, "Caf\u00e9 S\u00f8nder")
+    where = "WHERE name = '02 moon.mp3'"
+    conn.execute(f"UPDATE files SET tags = json_set(tags, '$.title', ?) {where}", (title,))
+    for typed in ("caf\u00e9", "CAFE\u0301", "cafe", "sonder", "S\u00d8NDER"):
+        found = (await get(client, "/api/libraries/1/albums/search", q=typed))[1]["found"]
+        assert found == {"Galaxy Sleep": f"Track 2: {title}"}, typed
+    assert (await get(client, "/api/libraries/1/albums/search", q="cafes"))[1]["found"] == {}
 
 
 async def test_one_album_with_its_tracks(client: Client) -> None:

@@ -885,7 +885,7 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
             _tidy(album, here, root)
             if new != here:
                 went["artist"] = _with_the_artist(album, root, target, new, params, rest)
-        corrected = _lists_renamed(album, plan, here, pieces, root, copy)
+        corrected = _lists_renamed(album, plan, here, pieces, root)
     except Exception as error:
         return _failed(album, error)
     out: dict[str, Any] = {
@@ -1172,7 +1172,7 @@ def _apply_parts(
             counts["moved"] = others.total()
         if not copy:
             _tidy(album, here, root)
-        corrected = _lists_renamed(album, plan, here, pieces, root, copy)
+        corrected = _lists_renamed(album, plan, here, pieces, root)
     except Exception as error:
         return _failed(album, error)
 
@@ -2114,7 +2114,6 @@ def _lists_renamed(
     here: Path,
     pieces: Sequence[Path],
     root: Path,
-    copy: bool,
 ) -> int:
     """The cue sheets and playlists that came with an album, or stay in its old folder, name its
     files as they are called now (lists.py); how many were corrected. What each held is kept
@@ -2129,7 +2128,8 @@ def _lists_renamed(
     }
     # A folder that went whole, such as one of scans, is no place for a list of the album's.
     found = {p: was for p, was in came.items() if p.suffix.lower() in lists.ENDINGS}
-    for folder in (here, *pieces) if not copy else ():  # the originals of a copy stay
+    # One left in another library's folder stays as it is: the two may be mounted apart.
+    for folder in (here, *pieces) if album.root is not None else ():
         for name in sorted(os.listdir(folder)) if folder.is_dir() and folder != root else ():
             if Path(name).suffix.lower() in lists.ENDINGS:
                 found.setdefault(folder / name, folder / name)

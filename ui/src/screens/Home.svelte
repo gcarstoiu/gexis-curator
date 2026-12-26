@@ -362,7 +362,7 @@
     return { n: c.todo, meta: parts.length ? `${parts.join(' · ')}.` : '' };
   });
   const identified = $derived(library && albums.library === library.id ? albums.list.filter((a) => (a.place ?? 'library') === 'library') : []);
-  const needCtx = $derived({ template: library?.template, lyricsOn: lyrics.on, picture: pictureIn(whoIn(artists.list)), wait: waiting(library?.id) });
+  const needCtx = $derived({ lyricsOn: lyrics.on, picture: pictureIn(whoIn(artists.list)), wait: waiting(library?.id) });
   const actions = $derived(
     library && albums.library === library.id
       ? ACTIONS.map(([id, label]) => {

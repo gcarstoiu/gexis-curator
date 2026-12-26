@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import re
+import unicodedata
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from functools import partial
@@ -226,10 +227,25 @@ async def list_albums(request: web.Request) -> web.Response:
     return await worked_out(request, lambda: {"albums": gather()}, lasting=True)
 
 
+# Letters with a stroke or two in one, which aren't a letter and an accent: as they are typed
+# where a keyboard has none (ui/src/lib/search.js has the same).
+_TYPED = str.maketrans(
+    {"ø": "o", "ł": "l", "đ": "d", "ð": "d", "ħ": "h", "\N{LATIN SMALL LETTER DOTLESS I}": "i"}
+    | {"æ": "ae", "œ": "oe", "þ": "th"}
+)
+
+
+def folded(text: str) -> str:
+    """A text to search in or for: whatever the case, and with or without its accents, which are
+    stored in two ways that look the same."""
+    apart = unicodedata.normalize("NFD", text).casefold().translate(_TYPED)
+    return "".join(c for c in apart if not "\u0300" <= c <= "\u036f")
+
+
 def searched(service: MatchService, library: int, text: str) -> dict[str, str]:
     """Albums with a track title or file name holding the text, each with the first
     such track, as "Track 3: Neon" or "File: 03 neon.mp3"."""
-    wanted = text.casefold()
+    wanted = folded(text)
     found: dict[str, str] = {}
     album_of = service.album_of(library)  # disc folders joined into an album (0076)
     rows = service.libraries.conn.execute(
@@ -241,9 +257,9 @@ def searched(service: MatchService, library: int, text: str) -> dict[str, str]:
         folder = album_of.get(home, home)
         if folder in found:
             continue
-        if title and wanted in str(title).casefold():
+        if title and wanted in folded(str(title)):
             found[folder] = f"Track {track}: {title}" if track else f"Track: {title}"
-        elif wanted in name.casefold():
+        elif wanted in folded(name):
             found[folder] = f"File: {name}"
     return found
 

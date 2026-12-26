@@ -213,6 +213,10 @@
       .replace(/ was identified\. Identify it again\.$/, ' was identified')
       .replace(/, so the album stays where it is\.$/, '')
       .replace(/\.$/, '');
+  /** What else its folder holds: other albums, or this one again. @param {FolderRow} r */
+  const again = (r) => (isTwice(r) ? (r.parts.length > 1 ? `${r.parts.length} more copies of it` : 'a second copy of it') : count(r.parts.length, 'other album'));
+  /** Whether a folder holds one album twice: the same release again (twice.py). @param {FolderRow} r */
+  const isTwice = (r) => r.parts.length > 0 && r.parts.every((p) => p.release.release === r.release?.release);
   /** Whether a folder's release can be looked for by hand: it was identified, and isn't two
    *  albums (0077) or loose tracks (0097). @param {FolderRow} r */
   const findable = (r) => r.proposal != null && !r.parts.length && !broken(r);
@@ -257,8 +261,8 @@
         : st === 'stuck' ? whyNot(r)
         : st === 'ready' ? `Its tags name its release: ${ownLine(r)}`
         : st === 'edited' || st === 'done' || st === 'going' || st === 'stays' || st === 'waiting' || st === 'kept' ? (c ? releaseLine(c) : ownLine(r))
-        : st === 'pick' ? (c ? releaseLine(c) + (two ? ` · and ${count(r.parts.length, 'other album')}` : '') : ownLine(r))
-        : c ? releaseLine(c) + (two ? ` · and ${count(r.parts.length, 'other album')}` : '')
+        : st === 'pick' ? (c ? releaseLine(c) + (two ? ` · ${again(r)}` : '') : ownLine(r))
+        : c ? releaseLine(c) + (two ? ` · ${again(r)}` : '')
         : ownLine(r);
       const relSays =
         r.pick_failed ? `The release you picked wasn’t looked up: ${r.pick_failed}. Try again.`
@@ -276,7 +280,10 @@
       if (two) {
         const first = `${r.mapped} files are ${c?.title ?? 'one album'}`;
         const others = r.parts.map((p) => `${p.mapped} ${p.mapped === 1 ? 'is' : 'are'} ${p.release.title}`);
-        notes.push(`This folder holds ${r.parts.length + 1} albums: ${listed([first, ...others])}. Use writes each one’s tags; ${source ? 'each goes into a folder of its own' : 'Rename in Library puts each in its own folder'}.`);
+        const each = listed([`${count(r.mapped, 'file')} of the better copy`, ...r.parts.map((p) => `${p.mapped} of the other`)]);
+        const goes = source ? 'the better copy gets the album’s folder and the other one beside it' : 'Rename in Library gives the better copy the album’s folder and the other one beside it, where Duplicates offers it';
+        if (isTwice(r)) notes.push(`This folder holds the same album ${r.parts.length > 1 ? `${r.parts.length + 1} times` : 'twice'}: ${each}. Use writes the tags of both; ${goes}.`);
+        else notes.push(`This folder holds ${r.parts.length + 1} albums: ${listed([first, ...others])}. Use writes each one’s tags; ${source ? 'each goes into a folder of its own' : 'Rename in Library puts each in its own folder'}.`);
       }
       if (r.gives.length) notes.push(`Its folder also holds ${count(r.gives.length, 'track')} of ${r.gives[0].title}, which ${r.gives.length === 1 ? 'goes' : 'go'} to that album when it is renamed.`);
       const stays = r.extra.filter((name) => !r.gives.some((g) => g.file === name));

@@ -89,6 +89,21 @@ def of_discs(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dic
     return {**seen, "candidates": [_candidate(album, release, len(names), [])], "chosen": chosen}
 
 
+def twice(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """A folder with one album as FLAC and as MP3, found as two copies of it."""
+    root, release = Path(params["root"]), "rel-twice"
+    names = sorted(p.name for p in (root / subject).iterdir())
+    changes, parts = [], []
+    for kind in (".flac", ".mp3"):
+        mine = [n for n in names if n.endswith(kind)]
+        changes += _changes(root, subject, mine, subject, release)
+        one = _candidate(subject, release, len(mine), [])
+        parts.append({"release": release, "cover": None, "files": mine, "candidates": [one]})
+    chosen = {"release": release, "cover": None, "changes": changes, "parts": parts}
+    seen = {"acoustid": False, "files": len(names), "recordings": 0, "state": "sure"}
+    return {**seen, "candidates": parts[0]["candidates"], "chosen": chosen}
+
+
 def match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """Mixed: files a… and b… are two albums; Lacks: its last track is Guest's file z.mp3;
     Extra: a file memo.mp3 on no track; any other folder is one album of its name."""

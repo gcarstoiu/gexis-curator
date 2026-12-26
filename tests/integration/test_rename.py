@@ -348,6 +348,113 @@ async def test_an_album_of_discs_put_back_is_as_it_was_identified(
     assert (row["folder"], row["state"], row["changed"]) == ("Other/Discs", "sure", 0)
 
 
+# ── The same into a library, copied or moved ───────────────────────────────────────────
+
+
+async def into(client: Any, **asked: Any) -> dict[str, Any]:
+    """Everything that can go from the old folder, gone; what the job says of it."""
+    status, _ = await posted(client, "/api/libraries/1/move", asked)
+    assert status == 202
+    job = max(j["id"] for j in client.app[JOBS_KEY].all() if j["kind"] == "apply")
+    return {"id": job, **await said(client, f"/api/jobs/{job}/units")}
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+async def test_loose_tracks_come_in_without_what_is_the_artists(
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str
+) -> None:
+    old, new = tmp_path / "share/old", tmp_path / "share/new"
+    artists_own(old / "Band")
+    (old / "Band/cover.jpg").write_bytes(b"of the loose one")
+    (old / "Band/tide.m3u").write_text("01 Song 1.mp3\nother.mp3\n")
+    for i in (1, 2):
+        song(old / f"Band/0{i} Song {i}.mp3", f"New {i}", i, mb_albumid="rel-1")
+    (old / "Band/1999 - Dusk (SACD)").mkdir()
+    (old / "Band/1999 - Dusk (SACD)/01 Dusk.dff").write_bytes(b"FRM8" + bytes(5000))
+    before = tree(old)
+    client = await service(aiohttp_client, tmp_path, mode)
+    out = await into(client)
+    assert names(new) == [
+        f"Band/2001 - Tide/{n}" for n in ("01 New 1.mp3", "02 New 2.mp3", "cover.jpg")
+    ]
+    assert out["stayed"] == {"files": 3, "artists": 0}
+    stays = {"Band/artist.jpg", "Band/biography.txt", "Band/1999 - Dusk (SACD)/01 Dusk.dff"}
+    assert stays < set(names(old))
+    # A list left in the old folder isn't written to, nor any original of a copy.
+    assert {n: before[n] for n in names(old)} == tree(old)
+    assert mode == "move" or tree(old) == before
+    await undone(client, out)
+    assert tree(old) == before and names(new) == []
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+async def test_an_artist_comes_in_with_its_own_files_or_they_are_said_to_stay(
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str
+) -> None:
+    old, new = tmp_path / "share/old", tmp_path / "share/new"
+    for artist in ("Aldo", "Bea"):
+        artists_own(old / artist)
+        for n in (1, 2):
+            more: dict[str, Any] = {"albumartist": artist, "artist": artist}
+            album(old / artist / f"Album {n}", f"rel-{artist}{n}", album=f"Album {n}", **more)
+    before = tree(old)
+    client = await service(aiohttp_client, tmp_path, mode)
+    names_of = {"template": "%albumartist% - %album%/%track% %title%"}
+    await posted(client, "/api/profiles/1/template", names_of)
+    out = await into(client)
+    assert {n.count("/") for n in names(new)} == {1}  # nothing in the library's own folder
+    assert out["stayed"] == {"files": 0, "artists": 4}
+    assert sum(n.endswith(("artist.jpg", "biography.txt")) for n in names(old)) == 4
+    await undone(client, out)
+    assert tree(old) == before and names(new) == []
+    await posted(client, "/api/profiles/1/template", {"template": None})
+    out = await into(client)
+    assert {n for n in names(new) if n.count("/") == 1} == {
+        f"{artist}/{name}" for artist in ("Aldo", "Bea") for name in ("artist.jpg", "biography.txt")
+    }
+    assert out["stayed"] == {"files": 0, "artists": 0}
+    assert mode == "copy" or names(old) == []
+    await undone(client, out)
+    assert tree(old) == before and names(new) == []
+
+
+@pytest.mark.parametrize("mode", ["inplace", "copy", "move"])
+async def test_one_album_twice_in_a_folder_comes_in_as_two(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    old, new = tmp_path / "share/old", tmp_path / "share/new"
+    for i in (1, 2):
+        for kind in ("mp3", "flac"):
+            song(old / f"In/{i}.{kind}", f"In {i}", i, "In")
+    (old / "In/cover.jpg").write_bytes(b"cover")
+    before = tree(old)
+    monkeypatch.setattr(test_unread, "MATCH", "undos_for_tests:twice")
+    client = await service(aiohttp_client, tmp_path, mode)
+    await posted(client, "/api/libraries/1/match", {"folders": ["In"]})
+    found = client.app[MATCH_KEY].proposals.find(1, "In")
+    assert found is not None
+    asked = {"proposals": [found["id"]]}
+    assert (await posted(client, "/api/libraries/1/use", asked))[0] == 202
+    if mode == "inplace":
+        [row] = (await rows(client)).values()
+        assert row["twice"] and row["rename"]
+        await rename(client, "In")
+        assert not any(row["rename"] for row in (await rows(client)).values())
+    assert names(new if mode != "inplace" else old) == [
+        "Band/2001 - In (MP3)/01 In 1.mp3",
+        "Band/2001 - In (MP3)/02 In 2.mp3",
+        "Band/2001 - In/01 In 1.flac",
+        "Band/2001 - In/02 In 2.flac",
+        "Band/2001 - In/cover.jpg",
+    ]
+    copies = await said(client, f"/api/libraries/{1 if mode == 'inplace' else 2}/duplicates")
+    assert [len(r["copies"]) for r in copies["releases"]] == [2]  # which can offer the MP3s
+    written = [j for j in client.app[JOBS_KEY].all() if j["kind"] == "apply"]
+    for job in sorted(written, key=lambda j: -j["id"]):
+        await undone(client, job)
+    assert tree(old) == before and names(new) == []
+
+
 # ── Cue sheets and playlists ───────────────────────────────────────────────────────────
 
 
