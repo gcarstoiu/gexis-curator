@@ -509,6 +509,42 @@ def test_a_stop_anywhere_in_an_undo_under_later_changes(tmp_path: Path, rename: 
         assert ran(stop_at)[1:] == (first, under, first), stop_at
 
 
+def test_a_stop_anywhere_in_an_undo_under_a_rename(tmp_path: Path) -> None:
+    """Tags and a cover written, the album renamed twice since: what the later ones say of its
+    files holds after a stop too."""
+
+    def ran(stop_at: int) -> int:
+        base = tmp_path / f"{stop_at}"
+        base.mkdir()
+        curator = Curator(base)
+        root = curator.root
+        album(root)
+        before = snapshot(root)
+        chosen = base / "chosen.png"
+        chosen.write_bytes(png(600, 1))
+        as_they_are: list[dict[str, Any]] = [
+            {"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")
+        ]
+        curator.apply("Old", as_they_are, cover_path=str(chosen), by_hand=True)
+        curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))
+        curator.apply("New", renamed("New", "Else", "1.flac", "2.mp3"))
+        curator.calls.clear()
+        curator.stop_at = stop_at
+        for job, folder in ((2, "Old"), (1, "Old"), (3, "New")):
+            try:
+                done = curator.undo(job, folder, **({"home": "Else"} if job != 3 else {}))
+            except Stop:
+                curator.stop_at = 0
+                done = curator.undo(job, folder, **({"home": "Else"} if job != 3 else {}))
+            assert outcomes(done) == {"undone"} and "stays" not in done, (stop_at, job, done)
+        assert snapshot(root) == before, stop_at
+        assert [p.name for p in root.iterdir()] == ["Old"], stop_at
+        return len(curator.calls)
+
+    for stop_at in range(1, ran(0) + 1):
+        ran(stop_at)
+
+
 def test_a_stop_between_the_file_and_its_records(
     curator: Curator, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -916,6 +952,72 @@ def test_discs_put_into_one_folder_and_that_renamed(curator: Curator) -> None:
     assert set(snapshot(root)) == {f"Else/{n}" for n in names}
     assert outcomes(curator.undo(2, "New")) == {"undone"}
     assert snapshot(root) == before
+
+
+def test_a_cover_written_to_discs_in_one_folder_goes_beside_them(
+    curator: Curator, tmp_path: Path
+) -> None:
+    root = curator.root
+    for disc in (1, 2):
+        album(root, f"Old/CD{disc}", ("1.flac",))
+    before = snapshot(root)
+    changes = [
+        titled(f"CD{d}/1.flac", "", "", (f"Old/CD{d}/1.flac", f"New/{d}.flac")) for d in (1, 2)
+    ]
+    curator.apply("Old", changes, pieces=["CD1", "CD2"])
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(600, 1))
+    given: list[dict[str, Any]] = [{"file": f"{d}.flac", "tags": [], "path": None} for d in (1, 2)]
+    curator.apply("New", given, cover_path=str(chosen), by_hand=True)
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    assert set(snapshot(root)) == {"Old/CD1/1.flac", "Old/CD2/1.flac", "Old/cover.png"}
+    assert outcomes(curator.undo(2, "New")) == {"undone"}
+    assert snapshot(root) == before and [p.name for p in root.iterdir()] == ["Old"]
+
+
+def test_a_cover_made_moved_and_made_anew(curator: Curator, tmp_path: Path) -> None:
+    """The first one undone, there is none to have been moved: nothing is missed then."""
+    root = curator.root
+    album(root)
+    before = snapshot(root)
+    as_they_are: list[dict[str, Any]] = [
+        {"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")
+    ]
+    for n, folder in ((1, "Old"), (2, "New")):
+        chosen = tmp_path / f"{n}.png"
+        chosen.write_bytes(png(600, n))
+        more = {"cover_path": str(chosen), "by_hand": True, "cover_file": "cover.png"}
+        curator.apply(folder, as_they_are, **more)
+        if n == 1:
+            curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))
+    assert outcomes(curator.undo(1, "Old", home="New")) == {"undone"}
+    assert (root / "New" / "cover.png").read_bytes() == png(600, 2)
+    assert outcomes(curator.undo(3, "New")) == {"undone"}
+    assert outcomes(curator.undo(2, "Old")) == {"undone"}
+    assert snapshot(root) == before
+
+
+def test_a_cover_that_moved_on_with_the_album_goes_where_it_does(
+    curator: Curator, tmp_path: Path
+) -> None:
+    """Written in the folder a first Rename made, taken on by a second: without the first, it
+    was written in the album's own."""
+    root = curator.root
+    album(root)
+    before = snapshot(root)
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(600, 1))
+    as_they_are: list[dict[str, Any]] = [
+        {"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")
+    ]
+    curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))
+    curator.apply("New", as_they_are, cover_path=str(chosen), by_hand=True)
+    curator.apply("New", renamed("New", "Else", "1.flac", "2.mp3"))
+    assert outcomes(curator.undo(1, "Old", home="Else")) == {"undone"}
+    assert outcomes(curator.undo(3, "New")) == {"undone"}
+    assert set(snapshot(root)) == {"Old/1.flac", "Old/2.mp3", "Old/cover.png"}
+    assert outcomes(curator.undo(2, "New")) == {"undone"}
+    assert snapshot(root) == before and [p.name for p in root.iterdir()] == ["Old"]
 
 
 def test_names_that_follow_each_other_go_back_under_a_later_change(curator: Curator) -> None:

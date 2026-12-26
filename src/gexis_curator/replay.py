@@ -227,44 +227,44 @@ def _carried_on(chain: _Chain, ours: list[Record], call: Call) -> bool:
 
 def _brought_back(mine: list[Record], others: list[_Chain], call: Call) -> None:
     """An album that gets its old folder back takes with it what came into the new one since,
-    such as a cover written later. The records of those files are at their new place then."""
+    such as a cover written later. The records of those files say so then, also where a later
+    rename took them on from there."""
     from .applying import _has_audio
 
     homes: dict[Path, set[Path]] = {}
     for record in mine:
         # One done with before a stop is where it goes already, and says where it was.
-        before, after = _path(record, "before"), record["detail"].get("done")
-        after = after or _path(record, "after")
+        paths = record["detail"].get("done") or (record["path_before"], record["path_after"])
+        before, after = paths
         if record["action"] in ("move", "tags") and before and after:
             homes.setdefault(Path(after).parent, set()).add(Path(before).parent)
     for new, old in homes.items():
-        if len(old) != 1 or old == {new} or not new.is_dir() or _has_audio(new):
+        # An album of disc folders again: what is of all of it goes beside them.
+        home = min(old) if len(old) == 1 else min(old).parent
+        if home == new or (len(old) > 1 and any(folder.parent != home for folder in old)):
             continue
-        [home] = old
-        there = {p for p in new.iterdir() if p.is_file() and not p.is_symlink()}
-        # One that went along just before a stop has its records still to follow it.
-        went = {p for c in others if (p := Path(c.now)).parent == new and not p.exists()}
-        for path in sorted(there | went):
-            back = home / path.name
-            if writing.is_temp(path.name) or os.path.lexists(back) != (path in went):
+        here = new.is_dir() and not _has_audio(new)
+        there = {p for p in new.iterdir() if p.is_file()} if here else set()
+        went = set()
+        for path in sorted(p for p in there if not p.is_symlink() and not writing.is_temp(p.name)):
+            if not os.path.lexists(home / path.name):
+                writing.move(path, home / path.name)
+                went.add(path)
+        for chain in others:
+            now = Path(chain.now)
+            # One that went along just before a stop has its records still to follow it.
+            if now.parent == new and now not in went and (now.exists() or not here):
                 continue
-            renewed: list[Record] = []
-            for chain in others:
-                if chain.now != str(path):
-                    continue
-                for record, _ in chain.records:
-                    new_record = dict(record)
-                    for which in ("path_before", "path_after"):
-                        if record.get(which):
-                            new_record[which] = str(home / Path(record[which]).name)
-                    renewed.append(new_record)
-            if path in there:
-                writing.move(path, back)
+            renewed = []
+            for record, _ in chain.records:
+                paths = {which: _path(record, which) for which in ("before", "after")}
+                led = {w: p for w, p in paths.items() if p and Path(p).parent == new}
+                paths |= {w: str(home / Path(p).name) for w, p in led.items()}
+                if led:
+                    path_of = {f"path_{which}": path for which, path in paths.items()}
+                    renewed.append({"id": record["id"], **path_of})
             if renewed:
-                call(
-                    "undo.moved_on",
-                    [{k: r.get(k) for k in ("id", "path_before", "path_after")} for r in renewed],
-                )
+                call("undo.moved_on", renewed)
 
 
 def _one(
@@ -355,6 +355,11 @@ def _file_made(
         after = renewed[made[index + 1][0]["id"]]
         detail = {k: v for k, v in after["detail"].items() if k != "replaced"}
         after["detail"] = {**detail, **({"replaced": replaced} if replaced else {})}
+        if not replaced:
+            # There was none before the later one made it: nor one to be given other names.
+            after["path_before"] = None
+            for number in [n for n in renewed if record["id"] < n < after["id"]]:
+                renewed[number]["state"] = "undone"
         return False, None
     if not now.exists():
         return True, None

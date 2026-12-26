@@ -243,7 +243,8 @@ class UndoStore:
 
     def came(self, mine: list[int]) -> None:
         """The file is as coming() said: its later records are those kept then, and this
-        job's own are done with, which the end of the album marks (done)."""
+        job's own are done with, which the end of the album marks (done: the names the file
+        had before and after it)."""
         with whole(self.conn):
             row = self.conn.execute("SELECT detail FROM undo WHERE id = ?", (mine[0],)).fetchone()
             coming = json.loads(row[0]).get("next") or {}
@@ -263,13 +264,13 @@ class UndoStore:
                 )
             for record in mine:
                 detail, at = self._forgotten(record), coming.get("at")
-                [was] = self.conn.execute(
-                    "SELECT COALESCE(path_after, path_before) FROM undo WHERE id = ?", (record,)
+                was = self.conn.execute(
+                    "SELECT path_before, path_after FROM undo WHERE id = ?", (record,)
                 ).fetchone()
                 self.conn.execute(
                     "UPDATE undo SET detail = ?, path_before = COALESCE(?, path_before),"
                     " path_after = COALESCE(?, path_after) WHERE id = ?",
-                    (json.dumps({**detail, "done": was}), at, at, record),
+                    (json.dumps({**detail, "done": list(was)}), at, at, record),
                 )
 
     def rehoused(self, job: int, old: str, new: str) -> None:
