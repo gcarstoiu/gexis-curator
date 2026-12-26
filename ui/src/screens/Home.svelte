@@ -415,7 +415,7 @@
       <p class="cq-hint" style="margin-top: 4px;">
         {#if check?.finished}Checked {when(check.finished)} · the check writes nothing{:else if check?.active}Checking now · nothing is changed{:else}Not checked yet{/if}
       </p>
-      {#if check?.finished && leftOut}<p class="cq-hint" style="margin-top: 4px;">{leftOut.about} <button type="button" class="cq-linkbtn" onclick={() => show('bins')}>Show them</button></p>{/if}
+      {#if check?.finished && leftOut}<p class="cq-hint" style="margin-top: 4px;">{leftOut.about} <button type="button" class="cq-linkbtn" style="text-decoration: underline;" onclick={() => show('bins')}>Show them</button></p>{/if}
     </div>
     <div class="cq-row ho-pagehead-acts">
       <button type="button" class="cq-btn cq-btn--quiet" disabled={!!check?.active} onclick={() => (sheet = 'check')}>{report ? 'Check again' : 'Check the library'}</button>
