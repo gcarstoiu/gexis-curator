@@ -17,7 +17,7 @@ from aiohttp.test_utils import TestClient
 from copies_for_tests import candidate, make, picture, tree
 from mediafile import MediaFile
 
-from gexis_curator import deleting, jobs
+from gexis_curator import deleting, jobs, scan
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.apply import APPLY_KEY
@@ -26,7 +26,7 @@ from gexis_curator.deleting import delete_copy
 from gexis_curator.duplicates import DUPLICATES_KEY, NOT_OFFERED, _still, delete_hooks
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.library import SERVICE_KEY
-from gexis_curator.proposals import MATCH_KEY
+from gexis_curator.proposals import MATCH_KEY, MatchService
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -813,19 +813,21 @@ async def test_kept_beside_one_in_library_a_folder_is_no_longer_to_do(library: L
     assert await rows() == (2, {IN: False, "incoming/Other": False})
 
 
-async def test_two_in_identify_one_can_go_or_both_stay_as_before(library: Library) -> None:
-    """Same new folder (0075) leaves one where it is; once its better copy is deleted it
-    waits for Use as it did. Kept both, the two go on as today, both still to do."""
-    for folder, kind in ((FLAC, "flac"), (MP3, "mp3")):
-        for path in (library.music / folder).iterdir():
-            path.unlink()
-        (library.music / folder).rmdir()
-        make(library.music / f"incoming/{kind}", None, kind=kind)
+async def paired(library: Library, better: str = "incoming/flac") -> MatchService:
+    """Two copies in Identify, and none in Library: a FLAC one and an MP3 one."""
+    for folder in (FLAC, MP3):
+        shutil.rmtree(library.music / folder)
+    copies = {better: "flac", "incoming/mp3": "mp3"}
+    for folder, kind in copies.items():
+        make(library.music / folder, None, kind=kind)
     await library.check()
     match = library.client.app[MATCH_KEY]
-    for kind in ("flac", "mp3"):
-        library.identified(f"incoming/{kind}", kind=kind)
-        found = match.proposals.find(1, f"incoming/{kind}")
+    if better not in match.albums(1):  # loaded before such folders were left out
+        files = [scan.read_file(p) for p in sorted((library.music / better).iterdir())]
+        match.libraries.moved(1, better, better, files, None)
+    for folder, kind in copies.items():
+        library.identified(folder, kind=kind)
+        found = match.proposals.find(1, folder)
         assert found is not None
         for change in found["chosen"]["changes"]:
             change["path"] = {
@@ -834,7 +836,14 @@ async def test_two_in_identify_one_can_go_or_both_stay_as_before(library: Librar
             }
         match.proposals.restore(found["id"], "sure", found["chosen"], found["detail"])
     match.pairs(1)
-    assert match.proposals.states(1) == {"incoming/flac": "sure", "incoming/mp3": "left"}
+    assert match.proposals.states(1) == {better: "sure", "incoming/mp3": "left"}
+    return match
+
+
+async def test_two_in_identify_one_can_go_or_both_stay_as_before(library: Library) -> None:
+    """Same new folder (0075) leaves one where it is; once its better copy is deleted it
+    waits for Use as it did. Kept both, the two go on as today, both still to do."""
+    match = await paired(library)
     shown = await library.shown()
     assert folders(shown) == [("incoming/flac", None), ("incoming/mp3", "incoming/flac")]
     assert [c["pair"]["best"] for c in shown["releases"][0]["copies"]] == [True, False]
@@ -853,6 +862,29 @@ async def test_two_in_identify_one_can_go_or_both_stay_as_before(library: Librar
     assert result["state"] == "deleted"
     assert match.proposals.states(1) == {"incoming/mp3": "sure"}
     assert tree(library.music / "incoming/mp3") == before
+
+
+@pytest.mark.parametrize("better", ["incoming/flac", "#recycle/flac"])
+async def test_a_copy_left_for_one_a_check_forgot_waits_for_use_again(
+    library: Library, better: str
+) -> None:
+    """Deleted by another program, or in a recycle bin, which a check leaves out."""
+    match = await paired(library, better)
+    if better.startswith("incoming"):
+        shutil.rmtree(library.music / better)
+    await library.check()
+    assert match.albums(1) == ["Tin Roof/Harbour Lights", "incoming/mp3"]
+    found = match.proposals.find(1, "incoming/mp3")
+    assert found is not None and (found["state"], found["detail"].get("pair")) == ("sure", None)
+    # Written before, it is no copy either, but where a folder's albums move on once written.
+    gone = match.proposals.find(1, better)
+    assert gone is not None
+    match.proposals.set_state(gone["id"], "applied", gone["detail"])
+    match.pairs(1)
+    assert match.proposals.states(1)["incoming/mp3"] == "sure"
+    match.libraries.conn.execute("UPDATE libraries SET mode = 'move'")
+    match.pairs(1)
+    assert match.proposals.states(1)["incoming/mp3"] == "left"
 
 
 # ── Where it isn't offered ───────────────────────────────────────────────────

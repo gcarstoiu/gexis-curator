@@ -406,6 +406,8 @@ class Libraries:
         self.on: Mapping[tuple[str, str], int] = {}
         # The folders a look at a watched folder found that aren't read yet (watch.look).
         self.arriving: dict[int, set[str]] = {}
+        # The libraries whose checks let albums go, until what waits for those is looked at.
+        self.forgot: set[int] = set()
 
     def touched(self, library: int, shape: bool = True) -> None:
         """A library's folders, their summaries or the hints about them changed; shape: more
@@ -732,6 +734,8 @@ class Libraries:
                 " ON CONFLICT (library_id, folder) DO UPDATE SET cover = excluded.cover",
                 [(library, folder, cover, now) for folder, cover in step.covers],
             )
+        if step.left:
+            self.forgot.add(library)
         self.touched(library)
 
     def plan(
