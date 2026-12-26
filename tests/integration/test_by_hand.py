@@ -305,6 +305,70 @@ async def test_a_look_up_that_failed_changes_nothing(curator: Curator) -> None:
     assert [c["tags"] for c in cedar["chosen"]["changes"]] == [[]]
 
 
+async def test_only_what_this_match_was_sure_of_is_written_as_it_ends(curator: Curator) -> None:
+    """Zinc keeps its release where its look-up failed, and isn't written from what an earlier
+    match found of it: the user asked for it to be looked at again."""
+    [library] = (await curator.ask("/api/libraries"))[1]["libraries"]
+    await curator.match("Hard", "Zinc")
+    await curator.idle()
+    profile = library["profile"]["id"]
+    await curator.ask(f"/api/matching?profile={profile}", {"sure": "apply"})
+    (curator.gate / "busy").touch()
+    await curator.match("Zinc")
+    await curator.idle()
+    row = (await curator.rows())["Zinc"]
+    assert (row["state"], row["place"], row["look_failed"]) == (
+        "sure",
+        "identify",
+        "MusicBrainz is busy",
+    )
+    assert curator.title("Zinc") == "tmp"
+    # The user can still use what was found before; and a match that goes well writes it.
+    (curator.gate / "busy").unlink()
+    await curator.match("Zinc")
+    await curator.idle()
+    assert (curator.title("Zinc"), (await curator.rows())["Zinc"]["place"]) == ("Star", "library")
+
+
+async def test_words_typed_for_a_written_album_are_those_of_the_try_that_failed(
+    curator: Curator,
+) -> None:
+    await curator.match("Hard")
+    await curator.idle()
+    first = {"artist": "marram", "album": "lanterns"}
+    await curator.use("Hard", release="hard-b", said=first)
+    await curator.idle()
+    store, hard = curator.client.app[MATCH_KEY].proposals, curator.kept("Hard")
+    # Without AcoustID there is nothing heard to keep for the next try.
+    store.set_state(hard["id"], hard["state"], {**hard["detail"], "heard": {}})
+    curator.looked()
+
+    async def tried(**body: Any) -> dict[str, Any]:
+        path = "/api/libraries/1/match"
+        assert (await curator.ask(path, {"folders": ["Hard"], **body}))[0] == 202
+        await curator.idle()
+        [one] = curator.looked()
+        return dict(one["said"])
+
+    (curator.gate / "busy").touch()
+    # It was found by those words, and says itself what it is now: also after a failure.
+    assert await tried() == {}
+    assert await tried() == {}
+    # Those typed for a try that failed are for the next.
+    assert await tried(artist="Oriole") == {"artist": "Oriole"}
+    assert await tried() == {"artist": "Oriole"}
+    # Undone, the folder is looked for by the words it was found by.
+    used = curator.kept("Hard")["detail"]["applied_by"]
+    await curator.ask(f"/api/jobs/{used}/undo", {})
+    await curator.idle()
+    assert await tried() == first
+    await curator.use("Hard", release="hard-b", said=first)
+    await curator.idle()
+    assert await tried(artist="Oriole") == {"artist": "Oriole"}
+    (curator.gate / "busy").unlink()
+    assert await tried() == {"artist": "Oriole"}
+
+
 async def test_what_acoustid_said_before_it_stayed_away_is_kept(curator: Curator) -> None:
     make(curator.music / "Hard" / "02.mp3", title="tmp", album="Hard")
     await curator.scan()
