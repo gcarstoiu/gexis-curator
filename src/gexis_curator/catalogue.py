@@ -269,7 +269,7 @@ class Catalogue:
             try:
                 if verify(data.read_bytes(), signature.read_bytes(), self.keyring):
                     self.index = _form(data.read_bytes())
-            except Unreadable:
+            except Unreadable, OSError:
                 self.index = None
         self.plugins.about = self.about
         self._switch_off_blocked()

@@ -292,7 +292,11 @@ def discover(root: Path, builtin: Path | None = None) -> tuple[list[Plugin], lis
             found.append(replace(read_manifest(folder, builtin=True), builtin=True))
     if not root.is_dir():
         return found, refused
-    for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
+    try:
+        inside = [p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")]
+    except OSError:  # said as the service starts (own_files.py)
+        return found, refused
+    for folder in sorted(inside):
         try:
             plugin = read_manifest(folder)
         except Refused as reason:
