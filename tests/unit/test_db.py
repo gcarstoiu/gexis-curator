@@ -2,6 +2,7 @@
 """Transactions: what several threads and jobs at once do to the database (rc.29 findings,
 seen as six of Library's actions ran beside each other)."""
 
+import json
 import re
 import sqlite3
 import threading
@@ -10,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import gexis_curator
-from gexis_curator.db import open_database, whole
+from gexis_curator.db import SCHEMA, open_database, whole
 
 
 def test_what_reads_first_and_writes_then_isn_t_refused(tmp_path: Path) -> None:
@@ -59,3 +60,28 @@ def test_every_transaction_goes_through_the_one_helper() -> None:
         and re.search(r'execute\("(BEGIN|COMMIT|ROLLBACK)', path.read_text())
     ]
     assert by_hand == []
+
+
+def test_an_album_kept_as_credited_twice_to_one_artist_is_summed_up_again(tmp_path: Path) -> None:
+    conn = open_database(tmp_path / "x.db")
+    conn.execute(
+        "INSERT INTO libraries (id, name, folder, mode, players, created)"
+        " VALUES (1, 'L', '/m', 'inplace', '[]', '')"
+    )
+    kept = {
+        "Twice": {"albumartists": ["Echo", "Echo"], "mbartists": ["e", "e"]},
+        "By name": {"albumartists": ["Echo", "Echo"], "mbartists": []},
+        "Two": {"albumartists": ["Echo", "Rill"], "mbartists": ["e", "r"]},
+        "One": {"albumartists": [], "mbartists": []},
+    }
+    for folder, named in kept.items():
+        conn.execute(
+            "INSERT INTO folders (library_id, folder, named) VALUES (1, ?, ?)",
+            (folder, json.dumps(named)),
+        )
+    step = next(s for s in SCHEMA if any("'$.mbartists'" in statement for statement in s))
+    for statement in step:
+        conn.execute(statement)
+    left = {str(f) for (f,) in conn.execute("SELECT folder FROM folders WHERE named IS NULL")}
+    assert left == {"Twice", "By name"}
+    conn.close()

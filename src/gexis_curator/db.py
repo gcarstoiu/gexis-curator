@@ -443,6 +443,13 @@ SCHEMA: list[list[str]] = [
         "ALTER TABLE files ADD COLUMN played TEXT",
         "ALTER TABLE folders ADD COLUMN lengths TEXT",
     ],
+    # screens-a: an album whose files name an album artist twice is credited to it once
+    # (checks.once). The summaries kept with it twice are made again as they are next read.
+    [
+        "UPDATE folders SET named = NULL WHERE named IS NOT NULL AND"
+        " ((SELECT COUNT(*) > COUNT(DISTINCT value) FROM json_each(named, '$.mbartists'))"
+        " OR (SELECT COUNT(*) > COUNT(DISTINCT value) FROM json_each(named, '$.albumartists')))",
+    ],
 ]
 
 

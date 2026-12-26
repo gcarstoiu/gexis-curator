@@ -40,7 +40,7 @@
   let topic = $state(/** @type {'picture' | 'background'} */ ('picture'));
   /** @type {Source[]} */
   let sources = $state([]);
-  /** Each service's state: asking, done, or why it gave nothing. @type {Record<string, { state: 'asking' | 'done' | 'failed', why?: string }>} */
+  /** Each service's state: asking, done, or why it gave nothing. @type {Record<string, { state: 'asking' | 'done' | 'failed', why?: string, none?: boolean }>} */
   let asked = $state({});
   /** @type {Candidate[]} */
   let found = $state([]);
@@ -95,8 +95,10 @@
       api(`${base}?${query({ source: s.id })}`).then((result) => {
         if (mine !== round) return;
         if (isOk(result.status)) {
-          found = [...found, ...(result.data.candidates ?? [])];
-          asked[s.id] = { state: 'done' };
+          // One that two services offer is shown once, as the first of them gave it.
+          const had = new Set(found.map((c) => c.id));
+          found = [...found, .../** @type {Candidate[]} */ (result.data.candidates ?? []).filter((c) => !had.has(c.id))];
+          asked[s.id] = { state: 'done', none: !result.data.candidates?.length };
         } else {
           asked[s.id] = { state: 'failed', why: why(result).text };
         }
@@ -189,7 +191,7 @@
   const said = $derived([
     ...sources.filter((s) => s.state !== 'ready' && s.id !== 'web').map((s) => `${s.name}: ${s.note}`),
     ...sources.filter((s) => asked[s.id]?.state === 'failed').map((s) => `${s.name}: ${asked[s.id]?.why ?? ''}`),
-    ...sources.filter((s) => asked[s.id]?.state === 'done' && !found.some((c) => c.source === s.id)).map((s) => `${s.name}: nothing for ${cover ? 'this album' : looked ? looked : 'this artist'}.`),
+    ...sources.filter((s) => asked[s.id]?.none).map((s) => `${s.name}: nothing for ${cover ? 'this album' : looked ? looked : 'this artist'}.`),
   ]);
   const KINDS = /** @type {Record<string, string>} */ ({ front: 'Front', back: 'Back', booklet: 'Booklet', medium: 'Disc', tray: 'Tray', picture: '', background: '' });
   /** @param {Candidate} c */
@@ -347,7 +349,7 @@
       </form>
       {#if parts.length}
         <div class="fa-chips" role="group" aria-label="The names in it">
-          {#each [name, ...parts] as p (p)}<button type="button" class="fa-chip {whom === p ? 'is-on' : ''}" aria-pressed={whom === p ? 'true' : 'false'} onclick={() => lookFor(p)}>{p}</button>{/each}
+          {#each new Set([name, ...parts]) as p (p)}<button type="button" class="fa-chip {whom === p ? 'is-on' : ''}" aria-pressed={whom === p ? 'true' : 'false'} onclick={() => lookFor(p)}>{p}</button>{/each}
         </div>
       {/if}
       {#if naming}<p class="cq-hint" role="status" style="margin: 0;">Asking MusicBrainz who has that name…</p>{/if}

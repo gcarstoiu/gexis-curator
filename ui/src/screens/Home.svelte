@@ -363,8 +363,10 @@
   }
   const todos = $derived.by(() => {
     const items = [];
-    for (const s of sources()) {
-      if (s.stuck) items.push({ n: s.stuck, title: `${s.stuck === 1 ? 'album wasn’t' : 'albums weren’t'} ${s.mode === 'copy' ? 'copied' : 'moved'} into the library`, meta: 'Identify says why, for each.', dot: 'is-warn', go: () => ((identifyIn.id = s.library), (identifyIn.show = 'stuck'), go('identify')) });
+    const stuck = sources().filter((s) => s.stuck);
+    for (const s of stuck) {
+      // Where two folders have some, each says which it is.
+      items.push({ id: `stuck-${s.library}`, n: s.stuck, title: `${s.stuck === 1 ? 'album wasn’t' : 'albums weren’t'} ${s.mode === 'copy' ? 'copied' : 'moved'} into the library`, meta: `${stuck.length > 1 ? `From ${s.folder}: ` : ''}Identify says why, for each.`, dot: 'is-warn', go: () => ((identifyIn.id = s.library), (identifyIn.show = 'stuck'), go('identify')) });
     }
     const inUse = incoming ? (incoming.sure ?? 0) + (incoming.picked ?? 0) : 0;
     const inPick = incoming ? (incoming.review ?? 0) + (incoming.working ?? 0) + (incoming.failed ?? 0) : 0;
@@ -382,11 +384,11 @@
       });
     }
     const untagged = sections.untagged?.findings.length ?? 0;
-    if (untagged) items.push({ n: untagged, title: untagged === 1 ? 'album without any tags' : 'albums without any tags', meta: 'Edit them, or identify them if a release can be found.', dot: 'is-warn', go: () => show('untagged') });
+    if (untagged) items.push({ id: 'untagged', n: untagged, title: untagged === 1 ? 'album without any tags' : 'albums without any tags', meta: 'Edit them, or identify them if a release can be found.', dot: 'is-warn', go: () => show('untagged') });
     const split = sections.split?.findings ?? [];
-    if (split.length) items.push({ n: split.length, title: split.length === 1 ? 'album split across folders' : 'albums split across folders', meta: split.slice(0, 2).map((f) => report?.albums[f.album]?.title ?? f.album).join(', '), dot: 'is-warn', go: () => show('split') });
+    if (split.length) items.push({ id: 'split', n: split.length, title: split.length === 1 ? 'album split across folders' : 'albums split across folders', meta: split.slice(0, 2).map((f) => report?.albums[f.album]?.title ?? f.album).join(', '), dot: 'is-warn', go: () => show('split') });
     const broken = sections.unreadable?.findings ?? [];
-    if (broken.length) items.push({ n: broken.length, title: broken.length === 1 ? 'file that doesn’t play' : 'files that don’t play', meta: broken.length === 1 ? 'Put it in quarantine, or leave it as it is.' : 'Put them in quarantine, or leave them as they are.', dot: 'is-warn', go: () => show('unreadable') });
+    if (broken.length) items.push({ id: 'unreadable', n: broken.length, title: broken.length === 1 ? 'file that doesn’t play' : 'files that don’t play', meta: broken.length === 1 ? 'Put it in quarantine, or leave it as it is.' : 'Put them in quarantine, or leave them as they are.', dot: 'is-warn', go: () => show('unreadable') });
     return items;
   });
   const toGo = $derived(sources().filter((s) => s.ready));
@@ -402,6 +404,7 @@
 <div class="cq-page">
   <div class="cq-pagehead">
     <div style="min-width: 0;">
+        id: 'incoming',
       <span class="gx-label">Library</span>
       <h1 class="cq-h1">{library?.name ?? ''}</h1>
       {#if library && described}
@@ -562,14 +565,14 @@
         {/if}
         {#if todos.length || upkeep.length}
           <div class={standingShown ? 'hc-other' : ''}>
-            {#each todos as t (t.title)}
+            {#each todos as t (t.id)}
               <button type="button" class="hc-todo" onclick={t.go}>
                 <span class="ho-dot {t.dot} hc-dot"></span>
                 <span class="hc-todo__main"><span class="hc-todo__title">{t.n} {t.title}</span><span class="hc-todo__meta">{t.meta}</span></span>
                 <span class="hc-chev" aria-hidden="true"></span>
               </button>
             {/each}
-            {#each upkeep as u (u.title)}
+            {#each upkeep as u, i (i)}
               <button type="button" class="hc-todo" onclick={() => go(u.page)}>
                 <span class="ho-dot is-upkeep hc-dot"></span>
                 <span class="hc-todo__main"><span class="hc-todo__title">{u.title}</span><span class="hc-todo__meta">{u.meta}</span></span>

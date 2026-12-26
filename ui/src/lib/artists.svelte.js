@@ -170,7 +170,8 @@ export async function discography(mbid) {
   const library = current();
   if (!library) return { error: 'No library' };
   const { status, data } = await api(`/api/libraries/${library.id}/artists/discography?${new URLSearchParams({ mbid })}`);
-  return isOk(status) ? data : { error: data?.error ?? 'MusicBrainz couldn’t be asked' };
+  // Read a hundred at a time, one can come twice where MusicBrainz's list changed meanwhile.
+  return isOk(status) ? { ...data, groups: [...new Map(data.groups.map((/** @type {{ id: string }} */ g) => [g.id, g])).values()] } : { error: data?.error ?? 'MusicBrainz couldn’t be asked' };
 }
 
 /** Who and what to credit, in one line. @param {Artist} a */
