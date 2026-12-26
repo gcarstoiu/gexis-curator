@@ -2366,6 +2366,7 @@ def undo_records(
     for record in records:
         _out_of_hiding(record)
     about = Counter(p for record in records for p in _paths(record))
+    copied = {r["path_after"] for r in records if r["action"] == "copy"} if originals else set()
     made: list[dict[str, Any]] = []
     # The files something kept from being put back for now: what was done to one before that
     # waits too, or the next try would look for it where it no longer is.
@@ -2374,6 +2375,10 @@ def undo_records(
     def back(record: dict[str, Any]) -> dict[str, Any]:
         if record["detail"].get("done"):  # from under later changes, before a stop
             return {"id": record["id"], "outcome": "undone", "note": ""}
+        after = Path(record["path_after"] or record["path_before"])
+        if record["action"] == "file" and str(after) in copied and not after.exists():
+            # A list the user took out of the copy: it isn't put back for the copy to go.
+            return {"id": record["id"], "outcome": "undone", "note": not_there(after, record)}
         if any(p in stuck for p in _with_above(_paths(record))):
             stuck.update(_paths(record))
             return {"id": record["id"], "outcome": AGAIN, "note": ""}
@@ -2390,12 +2395,10 @@ def undo_records(
         result = {"id": record["id"], "outcome": outcome, "note": note}
         if record["action"] == "folder":
             result["folder"] = True
-        elif outcome == "undone" and record["detail"].get("of_the_artist"):
+        elif outcome == "undone" and record["detail"].get("of_the_artist") and after.exists():
             # The artist's, there for another album still: that one takes it away.
-            after = Path(record["path_after"])
-            if after.exists():
-                of = (originals or {}).get(str(after))
-                result |= {"stays": str(after.parent), "of": str(of) if of else None}
+            of = (originals or {}).get(str(after))
+            result |= {"stays": str(after.parent), "of": str(of) if of else None}
         # Told at once where a stop would have the next try look for it in vain: another record
         # is about the same file, or about the folder it lies in, or it is deleted by this.
         mine = _paths(record)

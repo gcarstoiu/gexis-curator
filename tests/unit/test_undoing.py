@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 from mediafile import Image, ImageType, MediaFile
+from test_small_covers import picture
 from test_writing import png
 
 from gexis_curator import applying, in_place, undoing, writing
@@ -322,6 +323,73 @@ def test_a_file_the_user_changed_in_the_copy_is_left(
     said = {r["note"] for r in done["results"] if r["note"]}
     assert said == {"booklet.txt changed since it was written, so it was left as it is."}
     assert list(snapshot(tmp_path / "new")) == ["New/booklet.txt"]
+
+
+@pytest.mark.parametrize("old", [False, True], ids=["now", "copied before"])
+@pytest.mark.parametrize("name", ["all.m3u", "cover.jpg", "cover.png"])
+def test_what_was_rewritten_as_it_was_copied_is_no_original_of_itself(
+    tmp_path: Path, name: str, old: bool
+) -> None:
+    """A list corrected or a cover replaced in the copy, by the same write: Undo took it for a
+    file the user had changed, and deleted the only cue sheet there was."""
+    curator, where = Curator(tmp_path, "old", "new"), tmp_path / "old" / "Old"
+    changes = listed(tmp_path / "old")
+    mine = b"1.flac\n2.mp3\n" if name == "all.m3u" else b"the user's own"
+    (where / name).write_bytes(mine)
+    (tmp_path / "chosen.jpg").write_bytes(picture(1))
+    if name != "all.m3u":
+        (where / "all.m3u").unlink()
+    more: dict[str, Any] = {"target": str(tmp_path / "new"), "mode": "copy", "lands": True}
+    if name != "all.m3u":
+        more["cover_path"] = str(tmp_path / "chosen.jpg")
+    before = snapshot(tmp_path / "old")
+    assert curator.apply("Old", changes, **more)["state"] == "applied"
+    there = tmp_path / "new" / "Band" / "Tide"
+    assert (there / name).is_file() == (name != "cover.png")
+    assert name == "cover.png" or (there / name).read_bytes() != mine
+    if old:
+        before_this_version(curator)
+    of = {"root": str(tmp_path / "old"), "had": True, "folder": "Old", "folders": ["Old"]}
+    given = {"copied": of, "home_root": None, "root": None}
+    (where / name).unlink()
+    (where / "another.txt").write_bytes(mine[::-1])
+    copy = snapshot(tmp_path / "new")
+    said = f"{name} is no longer in {where} as it was copied, "
+    said += (
+        "and only the records of Undo have it still. The copy stays. Put it back there, and Undo "
+        "works again."
+        if name != "all.m3u"
+        else "so the one in the library may be the only one. The copy stays. Put it back there, "
+        "or move it out of the copy, and Undo works again."
+    )
+    assert undoing.only_copy(curator.store.records(1, "Old")[0], of) == said
+    assert curator.undo(1, "Old", **given)["stays"] == said
+    assert snapshot(tmp_path / "new") == copy
+    if name == "all.m3u":
+        # The user took the one of the copy away, as said.
+        (there / name).rename(tmp_path / "taken.m3u")
+    else:
+        (there / "cover.jpg").unlink()  # the new one
+        assert undoing.only_copy(curator.store.records(1, "Old")[0], of) == said
+        (where / "mine").write_bytes(mine)  # there again, whatever its name
+    assert undoing.only_copy(curator.store.records(1, "Old")[0], of) == ""
+    assert outcomes(curator.undo(1, "Old", **given)) == {"undone"}
+    assert snapshot(tmp_path / "new") == {}
+    left = {k: v for k, v in snapshot(tmp_path / "old").items() if k != "Old/another.txt"}
+    assert left.items() <= {**before, "Old/mine": before[f"Old/{name}"]}.items()
+
+
+def test_a_list_the_user_changed_in_the_copy_is_left(tmp_path: Path) -> None:
+    curator = Curator(tmp_path, "old", "new")
+    changes = listed(tmp_path / "old")
+    curator.apply("Old", changes, target=str(tmp_path / "new"), mode="copy", lands=True)
+    mine = tmp_path / "new" / "Band" / "Tide" / "all.m3u"
+    mine.write_text("in another order")
+    of = {"root": str(tmp_path / "old"), "had": True, "folder": "Old", "folders": ["Old"]}
+    (tmp_path / "old" / "Old" / "all.m3u").unlink()
+    done = curator.undo(1, "Old", copied=of, home_root=None, root=None)
+    assert "stays" not in done and mine.read_text() == "in another order"
+    assert list(snapshot(tmp_path / "new")) == ["Band/Tide/all.m3u"]
 
 
 def test_all_that_is_the_only_one_is_told_of() -> None:
@@ -1842,3 +1910,125 @@ def test_a_folder_goes_back_into_the_one_that_is_there_again(tmp_path: Path) -> 
     assert (root / "Old" / "Scans" / "back.png").is_file()
     assert (inside / "all.m3u").read_bytes() == b"another"
     assert (root / "New 1" / "Scans" / "Inside" / "all.m3u").read_bytes() == told.held[0]
+
+
+# ── Covers of both formats ──────────────────────────────────────────────────────────
+
+
+class Covers:
+    """An album renamed by some jobs, and given a cover.jpg or a cover.png by others, which
+    takes away the one there. With only some of them standing, it is what these alone would
+    have made of it."""
+
+    def __init__(self, curator: Curator, had: str, steps: str) -> None:
+        self.curator, self.steps, self.at = curator, steps, "Old"
+        album(curator.root)
+        self.had = {"jpg": None, "png": None} | ({had: b"the user's own"} if had else {})
+        if had:
+            (curator.root / "Old" / f"cover.{had}").write_bytes(b"the user's own")
+            (curator.root / "Old" / f"cover.{had}").chmod(0o640)
+        self.before = snapshot(curator.root)
+        self.named: dict[int, str] = {}
+        for step in steps:
+            job = curator.job + 1
+            self.named[job] = self.at
+            if step == "r":
+                done = curator.apply(self.at, renamed(self.at, f"New {job}", "1.flac", "2.mp3"))
+                self.at = f"New {job}"
+            else:
+                given = [{"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")]
+                path = curator.root.parent / f"{job}.{'jpg' if step == 'j' else 'png'}"
+                path.write_bytes(self.given(job))
+                more = {"cover_path": str(path), "by_hand": True}
+                done = curator.apply(self.at, given, cover_file=None, **more)
+            assert done["state"] == "applied", done
+        self.open = set(self.named)
+
+    def given(self, job: int) -> bytes:
+        return picture(job) if self.steps[job - 1] == "j" else png(300, job)
+
+    def undo(self, job: int, stop_at: int = 0) -> None:
+        curator, folder = self.curator, self.named[job]
+        self.open.discard(job)
+        homes = [f"New {j}" for j in sorted(self.open) if j > job and self.steps[j - 1] == "r"]
+        home = homes[-1] if homes else folder
+        curator.calls.clear()
+        curator.stop_at = stop_at
+        try:
+            done = curator.undo(job, folder, home=home)
+        except Stop:
+            curator.stop_at = 0
+            done = None
+            if curator.store.can(job, folder):
+                done = curator.undo(job, folder, home=home)
+        curator.stop_at = 0
+        if done is not None:
+            assert outcomes(done) == {"undone"} and "stays" not in done, (job, done)
+            assert not any(r["note"] for r in done["results"]), (job, done)
+        at = folder
+        for later in sorted(j for j in self.open if j > job):
+            theirs = self.named[later]
+            result = curator.results.pop((later, theirs))
+            to = at if result["to"] == theirs else result["to"]
+            curator.store.rehoused(later, theirs, at)
+            curator.results[(later, at)] = {**result, "to": to}
+            self.named[later], at = at, to
+
+    def is_as_told(self) -> None:
+        there, folder = dict(self.had), "Old"
+        for job in sorted(self.open):
+            if self.steps[job - 1] == "r":
+                folder = f"New {job}"
+            else:
+                there = {"jpg": None, "png": None}
+                there["jpg" if self.steps[job - 1] == "j" else "png"] = self.given(job)
+        root = self.curator.root
+        assert [p.name for p in root.iterdir()] == [folder], self.open
+        held = {p.suffix[1:]: p.read_bytes() for p in (root / folder).glob("cover.*")}
+        assert held == {k: v for k, v in there.items() if v is not None}, self.open
+        assert all(
+            (p.stat().st_mode & 0o777) == 0o640
+            for p in (root / folder).glob("cover.*")
+            if p.read_bytes() == b"the user's own"
+        )
+
+
+COVERS = [
+    *(("jpg", s) for s in ("rp", "pr", "pj", "jp", "prp", "rpr", "prr", "pjr", "jrp")),
+    *(("", s) for s in ("jp", "pj", "jrp", "jpr")),
+    *(("png", s) for s in ("jr", "rj", "jrj", "jjr")),
+]
+
+
+@pytest.mark.parametrize(("had", "steps"), COVERS)
+def test_covers_of_both_formats_are_undone_in_any_order(
+    tmp_path: Path, had: str, steps: str
+) -> None:
+    """The user's own was gone once a Rename under a cover of the other format was undone, or
+    came back into the folder that the album had left."""
+    for n, order in enumerate(itertools.permutations(range(1, len(steps) + 1))):
+        (base := tmp_path / f"{n}").mkdir()
+        told = Covers(Curator(base), had, steps)
+        told.is_as_told()
+        for job in order:
+            told.undo(job)
+            told.is_as_told()
+            told.curator.store.prune()
+        assert snapshot(told.curator.root) == told.before, order
+        told.curator.conn.close()
+
+
+@pytest.mark.parametrize(("had", "steps"), [("jpg", "rp"), ("jpg", "prr"), ("jpg", "pjr")])
+def test_a_stop_anywhere_as_a_cover_comes_back(tmp_path: Path, had: str, steps: str) -> None:
+    for order in itertools.permutations(range(1, len(steps) + 1)):
+        stop_at, reached = 0, True
+        while reached:
+            stop_at, reached = stop_at + 1, False
+            (base := tmp_path / f"{''.join(map(str, order))}-{stop_at}").mkdir()
+            told = Covers(Curator(base), had, steps)
+            for job in order:
+                told.undo(job, stop_at)
+                reached = reached or len(told.curator.calls) >= stop_at
+                told.is_as_told()
+            assert snapshot(told.curator.root) == told.before, (order, stop_at)
+            told.curator.conn.close()
