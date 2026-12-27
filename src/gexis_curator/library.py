@@ -2445,6 +2445,13 @@ def standing(libraries: Libraries, library: int, report: dict[str, Any]) -> dict
             (left if f["name"] in ignored.get(f["folder"], ()) else told).append(found)
     now = {"unreadable": told, "flaws": flaws}
     sections = [{**s, "findings": now.get(s["section"], s["findings"])} for s in report["sections"]]
+    if flaws and all(s["section"] != "flaws" for s in sections):
+        # A report from before small faults had a section.
+        title, about = _NAMED["flaws"]
+        section = {"section": "flaws", "title": title, "about": about, "source": "built in"}
+        places = (n for n, s in enumerate(sections, 1) if s["section"] == "unreadable")
+        at = next(places, len(sections))
+        sections.insert(at, {**section, "findings": flaws, "error": None})
     if left:
         sections.append(
             {

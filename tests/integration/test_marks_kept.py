@@ -14,7 +14,7 @@ from mediafile import MediaFile
 from test_health import WHOLE, damaged, listed, track
 from test_unread import BROKEN, Client, ClientMaker, album, posted, said, service
 
-from gexis_curator import plays, unread, watch
+from gexis_curator import library, plays, unread, watch
 from gexis_curator.db import SCHEMA, open_database
 from gexis_curator.library import SERVICE_KEY, Libraries
 from gexis_curator.listing import walk
@@ -219,6 +219,12 @@ async def test_files_said_not_to_play_are_looked_at_again_after_an_update(
     report = (await said(client, "/api/libraries/1/report"))["report"]
     told = {s["section"]: [f.get("file") for f in s["findings"]] for s in report["sections"]}
     assert (told["unreadable"], told["flaws"]) == (["02.mp3", "04.mp3"], ["05.mp3"])
+    # Also in a report from before there was a section for them.
+    libraries = client.app[SERVICE_KEY].libraries
+    old = {**report, "sections": [s for s in report["sections"] if s["section"] != "flaws"]}
+    now = library.standing(libraries, 1, old)["sections"]
+    assert [s["section"] for s in now] == [s["section"] for s in report["sections"]]
+    assert now == report["sections"]
     # Its disk away, what is known stays, to be looked at another time.
     conn.execute("UPDATE files SET read_v = 5 WHERE name = '02.mp3'")
     folder.rename(folder.parent / "Elsewhere")
