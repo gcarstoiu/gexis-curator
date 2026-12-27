@@ -2,7 +2,7 @@
 <!-- Files that don't play, each with what is wrong with it (decision 0113;
      R30-dontplay.dc.html on the canvas): in Identify, and as a health check ends. -->
 <script module>
-  /** @typedef {{ folder: string, name: string, kind: string, plays?: boolean, unread?: boolean, size: number, why: string }} Silent */
+  /** @typedef {{ folder: string, name: string, kind: string, plays?: boolean, small?: boolean, unread?: boolean, size: number, why: string }} Silent */
 </script>
 
 <script>

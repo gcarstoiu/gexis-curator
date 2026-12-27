@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What the user said of files that don't play, as they change on the disk: left as they are,
-they stay so while the same is wrong with them; one repaired is its album's again; and the
-WavPack files wrongly said to stop early are looked at again, and no others."""
+they stay so while the same is wrong with them; one repaired is its album's again; and files
+wrongly said not to play by an earlier version are looked at again, and no others."""
 
 import json
 import sqlite3
@@ -14,7 +14,7 @@ from mediafile import MediaFile
 from test_health import WHOLE, damaged, listed, track
 from test_unread import BROKEN, Client, ClientMaker, album, posted, said, service
 
-from gexis_curator import plays, watch
+from gexis_curator import plays, unread, watch
 from gexis_curator.db import SCHEMA, open_database
 from gexis_curator.library import SERVICE_KEY, Libraries
 from gexis_curator.listing import walk
@@ -157,7 +157,8 @@ async def test_wavpack_files_said_to_stop_early_are_looked_at_again(tmp_path: Pa
     )
     libraries = Libraries(open_database(tmp_path / "curator.db"))
     assert libraries.plan(1, walk(tmp_path / "music")) == ["A"]
-    assert libraries.stale(1, "A") == {"1.wv", "2.WV", "3.wv"}
+    # The MP3 since schema 37.
+    assert libraries.stale(1, "A") == {"1.wv", "2.WV", "3.wv", "5.mp3"}
     # Not known to be faulty until then: Duplicates doesn't go by it.
     [found] = libraries.albums(1)
     assert {f["name"]: f["looked"] for f in found["files"]} == {
@@ -165,7 +166,7 @@ async def test_wavpack_files_said_to_stop_early_are_looked_at_again(tmp_path: Pa
         "2.WV": False,
         "3.wv": False,
         "4.wv": True,
-        "5.mp3": True,
+        "5.mp3": False,
     }
     from gexis_curator.scan import read_folder
 
@@ -177,8 +178,52 @@ async def test_wavpack_files_said_to_stop_early_are_looked_at_again(tmp_path: Pa
     wrong = {f["name"]: f["wrong"] for f in found["files"]}
     assert (wrong["1.wv"], wrong["2.WV"], wrong["4.wv"]) == (None, None, None)
     assert wrong["3.wv"] == {**stops, "left": True}
-    assert wrong["5.mp3"]["why"] == "Stops early."
+    assert wrong["5.mp3"]["why"] == "Stops early: 0:02 of 0:20 are there."
     assert libraries.plan(1, walk(tmp_path / "music")) == []
+
+
+async def test_files_said_not_to_play_are_looked_at_again_after_an_update(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """By itself as the service starts, and only what was judged by its beginning and end."""
+    folder = tmp_path / "share" / "old" / "Band" / "Tide"
+    for n in range(1, 6):
+        track(folder / f"0{n}.mp3", n, WHOLE)
+    data = (folder / "02.mp3").read_bytes()
+    (folder / "02.mp3").write_bytes(data[: len(data) // 2])
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    short = "Stops early: 0:30 of 1:00 are there."
+    assert await listed(client) == {"Band/Tide/02.mp3": short}
+    inside = {"kind": "damaged", "why": "Damaged 0:40 into it: players skip there, or stop."}
+    before = {
+        "01.mp3": ({"kind": "short", "why": "Stops early: 0:50 of 1:00 are there."}, None),
+        "02.mp3": ({"kind": "short", "why": short}, None),
+        "03.mp3": ({"kind": "open", "why": "Can’t be opened."}, None),
+        "04.mp3": (inside | {"at": 40}, "2026-12-27T10:00:00+00:00"),
+        "05.mp3": ({"kind": "checksum", "why": "Plays, but"}, "2026-12-27T10:00:00+00:00"),
+    }
+    conn = client.app[SERVICE_KEY].libraries.conn
+    for name, (wrong, played) in before.items():
+        conn.execute(
+            "UPDATE files SET wrong = ?, played = ? WHERE name = ?",
+            (json.dumps(wrong), played, name),
+        )
+    for statement in SCHEMA[36]:
+        conn.execute(statement)
+    client.app[SERVICE_KEY].libraries.touched(1, shape=False)
+    # What playing it whole told stays; one that only has another checksum plays.
+    assert client.app[SERVICE_KEY].libraries.stale(1, "Band/Tide") == {"01.mp3", "02.mp3", "03.mp3"}
+    await unread._renew(client.app)
+    assert await listed(client) == {"Band/Tide/02.mp3": short, "Band/Tide/04.mp3": inside["why"]}
+    assert client.app[SERVICE_KEY].libraries.stale(1) == set()
+    report = (await said(client, "/api/libraries/1/report"))["report"]
+    told = {s["section"]: [f.get("file") for f in s["findings"]] for s in report["sections"]}
+    assert (told["unreadable"], told["flaws"]) == (["02.mp3", "04.mp3"], ["05.mp3"])
+    # Its disk away, what is known stays, to be looked at another time.
+    conn.execute("UPDATE files SET read_v = 5 WHERE name = '02.mp3'")
+    folder.rename(folder.parent / "Elsewhere")
+    await unread._renew(client.app)
+    assert client.app[SERVICE_KEY].libraries.stale(1, "Band/Tide") == {"02.mp3"}
 
 
 @pytest.fixture(autouse=True)
@@ -196,7 +241,7 @@ async def test_the_list_looks_at_them_again_too(
     conn = client.app[SERVICE_KEY].libraries.conn
     conn.execute('UPDATE files SET read_v = 5, wrong = \'{"kind": "short", "why": "Stops early"}\'')
     found = await said(client, "/api/libraries/1/unreadable")
-    assert (found["files"], found["well"], found["mended"]) == ([], 1, ["Band/Tide"])
+    assert (found["files"], found["well"], found["mended"]) == ([], 1, [])
     assert conn.execute("SELECT wrong, played FROM files").fetchall() == [(None, None)]
 
 

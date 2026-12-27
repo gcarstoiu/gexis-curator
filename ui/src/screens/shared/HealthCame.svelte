@@ -22,7 +22,7 @@
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
   const count = (/** @type {number} */ x, /** @type {string} */ what) => `${n(x)} ${x === 1 ? what : what + 's'}`;
 
-  // Read while it goes on, a few seconds apart, once something doesn't play, and once it ends;
+  // Read while it goes on, a few seconds apart, once something doesn't play, and as it ends;
   // and again once files were written, as those put in quarantine are.
   const written = $derived(endedMark((j) => ['apply', 'undo'].includes(j.kind)));
   const reading = marked(async (mark) => {
@@ -32,10 +32,12 @@
     return isOk(result.status) || result.status === 404;
   });
   $effect(() => {
-    if (run.failed) reading.to(`${run.job}|${run.state}|${run.failed}|${written}`, run.state === 'done');
+    if (run.failed || run.state === 'done') reading.to(`${run.job}|${run.state}|${run.failed}|${written}`, run.state === 'done');
   });
   $effect(() => reading.stop);
   const files = $derived((found?.files ?? []).filter((f) => !f.plays));
+  // Those that play, a little of them missing or skipped (decision 0124).
+  const small = $derived((found?.files ?? []).filter((f) => f.small));
   const folders = $derived([...new Set(files.map((f) => f.folder))]);
   const tiles = $derived([
     { n: run.written, label: run.written === 1 ? 'plays from beginning to end' : 'play from beginning to end', hint: '' },
@@ -60,6 +62,10 @@
       <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (putting = true)}>Put {files.length === 1 ? 'it' : 'them'} in quarantine…</button>
     </div>
   {/if}
+{/if}
+{#if small.length}
+  <p class="cq-sub" style="margin: 0;"><strong>{small.length === 1 ? 'One file plays, with a small fault.' : `${n(small.length)} files play, with a small fault.`}</strong> Nothing needs doing. {small.length === 1 ? 'It is' : 'They are'} listed in the health report.</p>
+  <SilentRows files={small} first={10} />
 {/if}
 {#if putting && found}
   <QuarantineSheet {library} {files} to={found.to} how={found.how} root={found.root} close={() => (putting = false)} />

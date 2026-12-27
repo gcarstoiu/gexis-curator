@@ -446,6 +446,17 @@ def unplayable(albums: Sequence[Album]) -> list[Finding]:
     return found
 
 
+def flaws(albums: Sequence[Album]) -> list[Finding]:
+    """Files that play with a small fault (decision 0124): a little of the end missing, a moment
+    skipped, or a checksum that is another."""
+    return [
+        {"album": album["folder"], "file": f["name"], "message": f"{f['name']}: {wrong['why']}"}
+        for album in albums
+        for f in _readable(album)
+        if (wrong := f.get("wrong") or {}).get("small")
+    ]
+
+
 def in_part(albums: Sequence[Album]) -> list[Finding]:
     """Files read without a part of them that couldn't be (scan.read_file), and which."""
     return [
@@ -550,6 +561,13 @@ BUILT_IN = (
         "Files that can’t be opened, stop early or are damaged inside. The Health check in "
         "Library plays every file whole; loading, their beginning and end.",
         unplayable,
+    ),
+    Check(
+        "flaws",
+        "Files that play, with a small fault",
+        "Up to 10 seconds missing at the end, a moment that players skip, or a FLAC file that no "
+        "longer matches its own checksum. Nothing needs doing: they stay as they are.",
+        flaws,
     ),
     Check(
         "parts",

@@ -9,7 +9,12 @@ beginning to end; a FLAC file's checksum then says whether it is still what was 
 
 fpcalc decodes with FFmpeg's decoders. It says nothing of an MP3 or Ogg file that stops early
 or skips (checked with version 1.5.1 on 26 December 2026), so those files' own parts, their
-frames and pages, are followed here."""
+frames and pages, are followed here.
+
+A look at the beginning and the end only gives reason to doubt a file (decision 0124): what a
+file says of its length can be wrong while its music is whole, and fpcalc gives up at the first
+thing it can't decode, which players pass over. Its music settles it: an MP3's frames counted, a
+FLAC file decoded by FLAC's own program, and whether the last of it was broken off."""
 
 from __future__ import annotations
 
@@ -38,6 +43,11 @@ FIRST = 5
 MISSING = 0.5
 # Nor zeros at the end, in a file that doesn't say how long it is, for less than this.
 SILENCE = 2.0
+# A file plays all the same with less than this missing, in seconds and as a share of it: that
+# is a small fault, for the health report alone.
+MUCH, SHARE = 10.0, 0.1
+# So does an MP3 or Ogg file whose damaged spots take less than this in all.
+SPOTS = 2.0
 # Nor an MP3's or Ogg file's damaged spots that take less than this in all.
 SKIPPED = 0.1
 TAIL = 1 << 17
@@ -111,38 +121,82 @@ def _flac_end(f: BinaryIO, size: int) -> End | None:
     begins = head.find(b"fLaC")
     if begins < 0 or len(head) < begins + 42:
         return None
-    info = head[begins + 8 : begins + 42]
-    block = int.from_bytes(info[:2], "big")
-    packed = int.from_bytes(info[10:18], "big")
+    packed = int.from_bytes(head[begins + 18 : begins + 26], "big")
     rate, total = packed >> 44, packed & ((1 << 36) - 1)
     if not rate or not total:
         return None
     end = _tags_at_the_end(f, size)
     whole = _zeros_from(f, begins + 42, end)
-    for back in (TAIL, 8 * TAIL):
+    block = _block(f, begins, whole)
+    for back in (TAIL, 8 * TAIL) if block else ():
         at = max(begins + 42, whole - back)
         f.seek(at)
         tail = f.read(whole - at)
         last: tuple[int, int] | None = None
-        pos = len(tail)
+        pos = begun = len(tail)
         while (pos := tail.rfind(b"\xff", 0, pos)) >= 0:
             if not _flac_frame(tail[pos : pos + 24]):
                 continue
-            found = _samples(tail[pos : pos + 24], block)
+            found = _samples(tail[pos : pos + 24], block, total)
             if found is None or found[0] > total:
                 continue
             if last is not None and found[0] + found[1] == last[0]:
                 break  # two frames in a row: both are what they look like
             if last is None or found[0] + found[1] > last[0]:
-                last = found
+                last, begun = found, pos
         if last is not None:
             there = min(total, last[0] + last[1])
+            if there < total and whole == end and not _crc16(tail[begun:]):
+                # Its last frame is whole, so nothing broke off: it was cut out of a longer file
+                # as it was, or its count is wrong.
+                return None
             return End(seconds=there / rate, share=there / total, zeros=whole < end)
     return End(share=(whole - begins) / max(1, end - begins), zeros=True) if whole < end else None
 
 
-def _samples(head: bytes, block: int) -> tuple[int, int] | None:
-    """Where a FLAC frame's sound begins, and how much it holds, in samples."""
+def _block(f: BinaryIO, begins: int, end: int) -> int:
+    """How many samples each frame but the last holds, by the first: what the file says of its
+    smallest and largest isn't always so. 0 where no first frame is found."""
+    pos, last = begins + 4, False
+    while not last and pos + 4 <= end:
+        f.seek(pos)
+        head = f.read(4)
+        last, pos = bool(head[0] & 0x80), pos + 4 + int.from_bytes(head[1:4], "big")
+    f.seek(pos)
+    music = f.read(TAIL)
+    at = music.find(b"\xff")
+    while at >= 0:
+        head = music[at : at + 24]
+        if _flac_frame(head) and (found := _samples(head, 1, 0)) is not None:
+            return found[1]
+        at = music.find(b"\xff", at + 1)
+    return 0
+
+
+def _table() -> tuple[int, ...]:
+    out = []
+    for n in range(256):
+        crc = n << 8
+        for _ in range(8):
+            crc = (crc << 1 ^ 0x8005 if crc & 0x8000 else crc << 1) & 0xFFFF
+        out.append(crc)
+    return tuple(out)
+
+
+_CRC16 = _table()
+
+
+def _crc16(data: bytes) -> int:
+    """FLAC's checksum of a frame, which is 0 over a whole one."""
+    crc = 0
+    for byte in data:
+        crc = (crc << 8 & 0xFF00) ^ _CRC16[crc >> 8 ^ byte]
+    return crc
+
+
+def _samples(head: bytes, block: int, total: int) -> tuple[int, int] | None:
+    """Where a FLAC frame's sound begins, and how much it holds, in samples. block: how much
+    each frame holds, for one that gives its number, not its place."""
     first = head[4]
     more = 0 if first < 0x80 else next((n for n in range(1, 7) if not first & (0x80 >> (n + 1))), 0)
     number = first if first < 0x80 else first & (0x3F >> more)
@@ -159,7 +213,10 @@ def _samples(head: bytes, block: int) -> tuple[int, int] | None:
         size = int.from_bytes(head[at : at + 2], "big") + 1
     else:
         size = 256 << (code - 8)
-    return (number if head[1] & 1 else number * block), size
+    if head[1] & 1:
+        return number, size
+    # Encoders before 2007 gave the place without saying so: the number of a frame it can't be.
+    return (number if number * block > total else number * block), size
 
 
 def _mp3_begins(f: BinaryIO, size: int) -> int | None:
@@ -221,32 +278,70 @@ def _mp3_end(f: BinaryIO, size: int) -> End | None:
     end = _tags_at_the_end(f, size)
     whole = _zeros_from(f, start, end)
     said = _said_of_itself(f, start)
+    if whole == end and (said is None or not said.size or end - start >= said.size):
+        return None  # nothing gives reason to doubt it
+    # Fewer bytes than it says, or zeros at its end: what is there is counted. Programs count
+    # tags as music, leave the count of a file they split, and fill files up with zeros.
+    f.seek(start)
+    data = f.read(end - start)
+    frames, at = _counted(data)
+    # As long as it says, and zeros at its end: they are where the rest of it was to be.
+    filled = whole < end and said is not None and 0 < end - start <= said.size
+    if not filled and not _broken_off(data, at):
+        return None
+    if said is not None and said.frames:
+        # The first frame holds the count, and isn't in it.
+        return End(share=min(1.0, (frames - 1) / said.frames), zeros=whole < end)
     if said is not None and said.size:
-        share = (whole - start) / said.size
-        if share < 1 and whole == end and _ends_whole(f, start, end):
-            # Nothing of it is cut: a program that split it left the old count standing.
-            return None
-        return End(share=_time_at(share, said.places), zeros=whole < end)
-    if whole < end:
-        return End(share=(whole - start) / (end - start), zeros=True)
-    return None
+        return End(share=_time_at(min(1.0, at / said.size), said.places), zeros=whole < end)
+    return End(share=at / len(data), zeros=True)
 
 
-def _ends_whole(f: BinaryIO, start: int, end: int) -> bool:
-    """Whether an MP3's last frame ends where the file does: a copy that broke off ends
-    anywhere in one."""
-    at = max(start, end - 8192)
-    f.seek(at)
-    tail = f.read(end - at)
-    pos = tail.find(b"\xff")
-    while 0 <= pos < len(tail) - 4:
-        here, frames = pos, 0
-        while (found := _frame(tail[here : here + 4])) is not None:
-            here, frames = here + found[0], frames + 1
-        if frames > 1 and here == len(tail):
-            return True
-        pos = tail.find(b"\xff", pos + 1)
-    return False
+def _counted(data: bytes) -> tuple[int, int]:
+    """How many frames an MP3 has, and where the last one that is there ends."""
+    pos = frames = at = 0
+    while pos + 4 <= len(data):
+        found = _frame(data[pos : pos + 4])
+        if found is None:
+            on = _frame_after(data, pos + 1, len(data))
+            if on is None:
+                break
+            pos = on
+            continue
+        if pos + found[0] > len(data):
+            break
+        pos += found[0]
+        frames, at = frames + 1, pos
+    # One that goes over into zeros isn't there: they took the place of the rest of it. One that
+    # was filled up with zeros is, and so are those before it.
+    music = len(data.rstrip(b"\0"))
+    if music < at:
+        last = _last_before(data, at)
+        if music < at - PADDING and data[last - PADDING : last].strip(b"\0"):
+            return frames - 1, last
+    return frames, at
+
+
+# Zeros enough at a frame's end to say that it was filled up with them.
+PADDING = 16
+
+
+def _last_before(data: bytes, end: int) -> int:
+    """Where the frame begins that ends here."""
+    pos = data.rfind(b"\xff", max(0, end - 4096), end)
+    while pos >= 0:
+        found = _frame(data[pos : pos + 4])
+        if found is not None and pos + found[0] == end:
+            return pos
+        pos = data.rfind(b"\xff", max(0, end - 4096), pos)
+    return end
+
+
+def _broken_off(data: bytes, at: int) -> bool:
+    """Whether an MP3 stops within a frame, after the last that is there: a copy that broke off
+    does. One that ends with a frame, or goes on with something else, is as it was made."""
+    rest = data[at : at + 4]
+    return bool(rest) and (_frame(rest) is not None or (len(rest) < 4 and rest[0] == 0xFF))
 
 
 def _boxes(f: BinaryIO, size: int) -> End | None:
@@ -440,6 +535,10 @@ def sort_of(path: Path) -> bytes:
     return b"mp3" if _frame(head) is not None else b""
 
 
+# What is said of a fault that few hear: the file plays, and only the health report tells of it.
+SMALL = {"plays": True, "small": True}
+
+
 def _early(end: End | None, length: float) -> dict[str, Any] | None:
     """What an end that comes too soon is told as."""
     if end is None:
@@ -454,11 +553,14 @@ def _early(end: End | None, length: float) -> dict[str, Any] | None:
         return None
     if length < 1 or round(length - missing) == round(length):
         return None
+    little = missing < MUCH and missing < SHARE * length
+    why = "Stops a little early: " if little else "Stops early: "
     if end.zeros:
-        why = f"Stops early: the last {clock(missing)} are zeros."
+        why += f"the last {clock(missing)} are zeros."
     else:
-        why = f"Stops early: {clock(length - missing)} of {clock(length)} are there."
-    return {"kind": "short", "why": why, "of": round(length), "have": round(length - missing)}
+        why += f"{clock(length - missing)} of {clock(length)} are there."
+    found = {"kind": "short", "why": why, "of": round(length), "have": round(length - missing)}
+    return found | SMALL if little else found
 
 
 # Decoding ------------------------------------------------------------------------------
@@ -490,6 +592,17 @@ def _decoded(path: Path, seconds: int, wait: float) -> _Heard | None:
         return None
 
 
+# What fpcalc says of a file FFmpeg finds no music in. Whatever else it stops at, such as what it
+# couldn't make of the sound for a fingerprint, or being stopped itself, says nothing of the file.
+_NO_MUSIC = (
+    "Could not open the input file",
+    "not find stream information",
+    "Could not find any audio stream",
+    "Could not open the codec",
+    "Not enough audio data",
+)
+
+
 def _said_by(done: subprocess.CompletedProcess[bytes]) -> _Heard:
     """What fpcalc said of the last file it came to. An "Input/output error" is no word of the
     disk's: FFmpeg gives it for a WavPack file that breaks off."""
@@ -498,8 +611,7 @@ def _said_by(done: subprocess.CompletedProcess[bytes]) -> _Heard:
         return _Heard()
     if "rror decoding" in said or "rror reading" in said:
         return _Heard(fault=True)
-    # Shorter than what a fingerprint is made of, about three seconds, it plays all the same.
-    return _Heard(opened="Empty fingerprint" in said)
+    return _Heard(opened=not any(words in said for words in _NO_MUSIC))
 
 
 NOT_OPENED = {"kind": "open", "why": "Can’t be opened: players make no music of it."}
@@ -535,14 +647,24 @@ def _at_first(path: Path, heard: _Heard | None) -> dict[str, Any] | None:
         return None
     try:
         _read(path, 8 * CHUNK)
+        sort = sort_of(path)
     except OSError:
         return None  # the disk's fault, which may pass
-    if not heard.opened:
+    # Heard with others in one go, or while much else went on: once more, alone.
+    heard = _decoded(path, FIRST, 25)
+    if heard is None or (heard.opened and not heard.fault):
+        return None
+    if sort == b"flac" and (found := _by_flac(path, 120)) is not None:
+        if found.same or found.fault is None:
+            return None  # all of its music is there, whatever stands before it or between
+        if found.fault > 2 * FIRST:
+            return _damaged(found.fault)
+    elif not heard.opened:
         return dict(NOT_OPENED)
-    if heard.fault and sort_of(path) != b"mp3":
-        why = "Damaged in its first seconds: players skip there, or don’t begin."
-        return {"kind": "damaged", "why": why, "at": 0}
-    return None
+    elif sort == b"mp3":
+        return None
+    why = "Damaged in its first seconds: players skip there, or don’t begin."
+    return {"kind": "damaged", "why": why, "at": 0}
 
 
 def ends(path: Path, length: float) -> dict[str, Any] | None:
@@ -555,27 +677,47 @@ def ends(path: Path, length: float) -> dict[str, Any] | None:
 _AFTER = re.compile(rb"after processing (\d+) samples")
 
 
-def _by_flac(path: Path, total: int, wait: float) -> tuple[str, int]:
-    """A FLAC file decoded by FLAC's own program, which compares it with its checksum: "well",
-    "another" for another checksum, or "fault" and after how many samples; "" where the
-    program isn't there, or didn't begin."""
+@dataclass(frozen=True)
+class _Flac:
+    """What FLAC's own program made of a file: how many seconds into it was the first it
+    couldn't decode, None where all was; and whether the music has the file's checksum, None
+    where it has none."""
+
+    fault: float | None
+    same: bool | None
+
+
+def _by_flac(path: Path, wait: float) -> _Flac | None:
+    """A FLAC file decoded by FLAC's own program, past what it can't decode, as players do; None
+    where the program isn't there, or can't begin."""
     try:
+        with path.open("rb") as f:
+            f.seek(playing_info(f) + 18)
+            packed = int.from_bytes(f.read(8), "big")
+        rate, total = packed >> 44, packed & ((1 << 36) - 1)
         done = subprocess.run(  # noqa: S603
-            ["flac", "--test", "--silent", str(path)],  # noqa: S607
+            ["flac", "--test", "--silent", "--decode-through-errors", str(path)],  # noqa: S607
             capture_output=True,
             timeout=wait,
             check=False,
         )
     except OSError, subprocess.SubprocessError:
-        return "", 0
-    if done.returncode == 0:
-        return "well", 0
-    found = _AFTER.search(done.stderr)
-    if found is not None:
-        after = int(found.group(1))
-        # What follows the last of the music, such as an old ID3 tag, is no fault of it.
-        return ("well", 0) if total and after >= total else ("fault", after) if after else ("", 0)
-    return ("another", 0) if b"MD5 signature mismatch" in done.stderr else ("", 0)
+        return None
+    if not rate:
+        return None
+    # What stands before the first of the music, or after the last of it that is heard, is no
+    # fault: players pass over it.
+    last = total - MISSING * rate if total else float("inf")
+    faults = [n for n in map(int, _AFTER.findall(done.stderr)) if 0 < n < last]
+    another = b"MD5 signature mismatch" in done.stderr
+    if done.returncode and not faults and not another:
+        return None  # it said nothing of the music
+    same = None if b"cannot check MD5" in done.stderr else not another
+    return _Flac(min(faults) / rate if faults else None, same)
+
+
+# What a tag begins with that is left where two files were made one.
+_LEFT = (b"ID3", b"TAG", b"APETAGEX")
 
 
 def _frames(data: bytes, start: int, end: int) -> tuple[float, list[tuple[float, float]], float]:
@@ -597,7 +739,7 @@ def _frames(data: bytes, start: int, end: int) -> tuple[float, list[tuple[float,
         lost = ((end if on is None else on) - pos) / mean * lasts if mean else 0.0
         if on is None:
             return played, breaks, lost
-        if data[pos : pos + 3] != b"ID3" and lost > lasts:
+        if not data.startswith(_LEFT, pos) and lost > lasts:
             breaks.append((played, lost))
         played, pos = played + lost, on
     return played, breaks, 0.0
@@ -676,8 +818,13 @@ def _inside(path: Path, sort: bytes, length: float) -> dict[str, Any] | None:
         if start is None:
             return None
         _played, breaks, _rest = _frames(data, start, end)
-        if sum(lost for _, lost in breaks) >= SKIPPED:
-            return _damaged(breaks[0][0], len(breaks))
+        if (lost := sum(lost for _, lost in breaks)) >= SKIPPED:
+            at, places = breaks[0][0], len(breaks)
+            if lost >= SPOTS:
+                return _damaged(at, places)
+            where = f"at {places:,} places, the first" if places > 1 else "for a moment"
+            why = f"Players skip {where} {clock(at)} into it."
+            return {"kind": "damaged", "why": why, "at": round(at)} | SMALL
     if sort == b"ogg":
         found = _pages(path.read_bytes(), length)
         if found is not None and found[1]:
@@ -695,7 +842,7 @@ def _damaged(at: float | None, places: int = 1) -> dict[str, Any]:
     return {"kind": "damaged", "why": why, "at": round(at)}
 
 
-ANOTHER = {
+ANOTHER = SMALL | {
     "kind": "checksum",
     "why": "Plays, but doesn’t hold what was recorded: its checksum is another.",
 }
@@ -708,22 +855,15 @@ def whole(path: Path, length: float, mended: Mended | None = None) -> dict[str, 
         sort = sort_of(playing)
         wait = 120 + length  # far slower than it plays, something else is wrong
         early = _early(end_of(playing, sort), length)
-        if sort == b"flac":
-            with playing.open("rb") as f:
-                f.seek(playing_info(f) + 18)
-                total = int.from_bytes(f.read(8), "big") & ((1 << 36) - 1)
-            came, after = _by_flac(playing, total, wait)
-            if came == "well":
-                return early
-            if came == "another":
-                return early or dict(ANOTHER)
-            if came == "fault":
+        if sort == b"flac" and (came := _by_flac(playing, wait)) is not None:
+            if came.same:
+                return None  # all that was recorded, whatever the file says of its length
+            if came.fault is not None:
                 _read(playing)
-                return (
-                    early
-                    if early and not _before(after, total, early)
-                    else _fault(after, total, length)
-                )
+                # Where it ends too soon is where nothing more could be decoded.
+                ends = early is not None and came.fault >= early.get("have", 0) - 1
+                return early if ends else _damaged(came.fault)
+            return early or (dict(ANOTHER) if came.same is False else None)
         heard = _decoded(playing, 0, wait)
         if heard is not None and not heard.opened:
             _read(playing)
@@ -821,15 +961,6 @@ def playing_info(f: BinaryIO) -> int:
     """Where a FLAC file's own beginning is: after an ID3 tag, in some."""
     f.seek(0)
     return max(0, f.read(1 << 16).find(b"fLaC"))
-
-
-def _before(after: int, total: int, early: Mapping[str, Any]) -> bool:
-    """Whether a FLAC's fault is before where it ends too soon."""
-    return bool(total and after / total * early.get("of", 0) < early.get("have", 0) - 1)
-
-
-def _fault(after: int, total: int, length: float) -> dict[str, Any]:
-    return _damaged(after / total * length if total else None)
 
 
 def today() -> str:

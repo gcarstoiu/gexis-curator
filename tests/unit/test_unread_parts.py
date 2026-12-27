@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "integration"))
 
 import sounds_for_tests as made
 
-from gexis_curator import faults, plays, unread
+from gexis_curator import diagnostics, faults, plays, unread
 
 SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 
@@ -142,3 +142,25 @@ def test_trying_again_plays_as_many_as_there_is_time_for(
         ("2.mp3", "well", False),
         ("3.mp3", "well", False),
     ]
+
+
+def test_what_diagnostics_say_of_files_that_dont_play() -> None:
+    """By sort and by what is wrong, without a name: a log said how many, and not why."""
+
+    def one(name: str, unread: bool = False, **wrong: object) -> dict[str, object]:
+        return {"name": name, "unread": unread, "wrong": wrong or None}
+
+    files = [
+        one("Song.MP3", kind="short", of=241, have=238, plays=True, small=True),
+        one("Other.mp3", kind="short", of=200, have=197, plays=True, small=True),
+        one("Third.mp3", kind="short", of=241, have=120, left=True),
+        one("A.flac", kind="damaged", at=0),
+        one("B.flac", kind="short", of=60, have=45),
+        one("C.mp3", unread=True, kind="file"),
+    ]
+    assert diagnostics._not_playing(files) == {
+        ".mp3: short, up to 5 s missing, small": 2,
+        ".mp3: short, more than a minute missing, left": 1,
+        ".flac: damaged": 1,
+        ".flac: short, up to 30 s missing": 1,
+    }

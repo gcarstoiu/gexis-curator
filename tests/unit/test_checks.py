@@ -331,6 +331,7 @@ def test_the_report_names_albums_and_counts_the_tiles() -> None:
         "names",
         "artwork",
         "unreadable",
+        "flaws",
         "parts",
         "shorter",
         "formats",

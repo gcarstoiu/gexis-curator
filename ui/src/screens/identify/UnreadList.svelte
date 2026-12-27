@@ -28,31 +28,44 @@
   let identifying = $state(false);
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
 
-  /** again: each played whole once more, not only those that can't be read. */
+  // Asked for while it is being read: once more after.
+  let missed = false;
+
+  /** again: each played whole once more, not only those that can't be read. What is listed stays
+   *  as it is while the list is read once more by itself: it was taken away and drawn anew every
+   *  few seconds while folders were identified (rc.32 findings). */
   async function read(again = false) {
-    if (busy) return;
+    if (busy) {
+      missed = true;
+      return;
+    }
+    const asked = library;
     busy = true;
     trying = again;
     fault = '';
-    const result = await api(`/api/libraries/${library}/unreadable${again ? '?again=1' : ''}`);
-    busy = false;
-    if (!isOk(result.status)) {
-      fault = sentence(result, 'The files couldn’t be looked at. Try once more.');
-      return;
+    const result = await api(`/api/libraries/${asked}/unreadable${again ? '?again=1' : ''}`);
+    const more = missed || asked !== library;
+    busy = trying = missed = false;
+    if (asked !== library) return read();
+    if (!isOk(result.status)) fault = sentence(result, 'The files couldn’t be looked at. Try once more.');
+    else {
+      found = /** @type {any} */ (result.data);
+      if (again) tried = { again: result.data.files.length + result.data.well - result.data.before, before: result.data.before };
+      if (result.data.well) {
+        mended = { files: mended.files + result.data.well, folders: [...new Set([...mended.folders, ...result.data.mended])] };
+        await changed();
+      }
     }
-    found = /** @type {any} */ (result.data);
-    if (again) tried = { again: result.data.files.length + result.data.well - result.data.before, before: result.data.before };
-    if (result.data.well) {
-      mended = { files: mended.files + result.data.well, folders: [...new Set([...mended.folders, ...result.data.mended])] };
-      await changed();
-    }
+    if (more) await read();
   }
   let of = untrack(() => library);
+  // Another library, or another number of files: by their values, as the page works out its
+  // counts anew each time any of them may have changed.
+  const mark = $derived(`${library} ${counted}`);
   $effect(() => {
-    void counted;
-    void library;
+    void mark;
     untrack(() => {
-      if (of !== library) [of, tried, mended] = [library, null, { files: 0, folders: [] }];
+      if (of !== library) [of, tried, mended, found] = [library, null, { files: 0, folders: [] }, null];
       read();
     });
   });
@@ -68,14 +81,17 @@
 
 {#if mended.files}
   <div class="un-all" role="status">
-    <p><strong>{mended.files === 1 ? 'One file plays again:' : `${n(mended.files)} files play again:`}</strong> {listed(mended.folders)}. Identify {mended.folders.length === 1 ? 'it' : 'them'} again to count {mended.files === 1 ? 'it' : 'them'} in.</p>
-    <button type="button" class="cq-btn cq-btn--primary" onclick={() => (identifying = true)}>Identify {mended.folders.length === 1 ? 'it' : 'them'} again</button>
+    <p>{#if mended.folders.length}<strong>{mended.files === 1 ? 'One file plays again:' : `${n(mended.files)} files play again:`}</strong> {listed(mended.folders)}. Identify {mended.folders.length === 1 ? 'it' : 'them'} again to count {mended.files === 1 ? 'it' : 'them'} in.{:else}<strong>{mended.files === 1 ? 'One file plays after all,' : `${n(mended.files)} files play after all,`}</strong> and {mended.files === 1 ? 'is' : 'are'} no longer listed.{/if}</p>
+    {#if mended.folders.length}<button type="button" class="cq-btn cq-btn--primary" onclick={() => (identifying = true)}>Identify {mended.folders.length === 1 ? 'it' : 'them'} again</button>{/if}
   </div>
 {/if}
 {#if fault}
   <p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>
   <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={() => read()}>Try again</button></div>
-{:else if !found || busy}
+{/if}
+{#if fault && !found}
+  <!-- Nothing to show but what went wrong. -->
+{:else if !found || trying}
   <p class="cq-hint" role="status" style="margin: 0;">{trying ? 'Playing each file again, from beginning to end…' : 'Looking at each file…'}</p>
 {:else if !all.length}
   <div class="cq-empty" style="margin: 12px auto;">

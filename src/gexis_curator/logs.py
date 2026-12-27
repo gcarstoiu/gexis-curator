@@ -67,6 +67,7 @@ _AREAS = {
     "checks": "Library",
     "folders": "Library",
     "albums": "Library",
+    "unread": "Library",
     "proposals": "Matching",
     "matching": "Matching",
     "mirror": "Matching",

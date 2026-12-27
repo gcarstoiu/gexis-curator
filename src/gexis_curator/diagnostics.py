@@ -21,7 +21,7 @@ import shutil
 import time
 import zipfile
 from collections import Counter, deque
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from importlib import metadata
@@ -98,7 +98,8 @@ Made by Settings → Diagnostics → Download diagnostics. It holds:
   about.json       the curator's version, and Python's, beets', Essentia's and aiohttp's
   settings.json    the settings; keys and anything that could hold a folder, an address
                    or a name are said to be set or not, without their values
-  libraries.json   each library by number: what it does, its players, its counts
+  libraries.json   each library by number: what it does, its players, its counts,
+                   and how many of its files don't play, by what is wrong with them
   profiles.json    each library profile by number (not its name): its settings and the
                    libraries that use it
   jobs.json        the last 200 jobs: kind, name, state, counts and why units failed
@@ -504,6 +505,24 @@ def _not_read(errors: Sequence[tuple[str, str]]) -> dict[str, int]:
     return dict(out.most_common(20))
 
 
+def _not_playing(files: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """How many files are said not to play, or to have a small fault, by their ending, what is
+    wrong with them and how much of them is missing: without a word of what they are called."""
+    out: Counter[str] = Counter()
+    for f in files:
+        wrong = f["wrong"] or {}
+        if f["unread"] or not wrong:
+            continue
+        said = str(wrong.get("kind"))
+        if "of" in wrong:
+            gone = wrong["of"] - wrong["have"]
+            most = next((n for n in (2, 5, 10, 30, 60) if gone <= n), None)
+            said += f", {f'up to {most} s' if most else 'more than a minute'} missing"
+        said += ", small" if wrong.get("small") else ", left" if wrong.get("left") else ""
+        out[f"{Path(f['name']).suffix.lower()}: {said}"] += 1
+    return dict(out.most_common(20))
+
+
 def _jobs(found: Diagnostics) -> list[dict[str, Any]]:
     """The last jobs, and why their units failed without a name in it. Read in a thread: a
     reason is compared with every name its job holds, of which there can be thousands."""
@@ -588,6 +607,7 @@ def _contents(
                 "profile": (library.get("profile") or {}).get("id"),
                 "counts": library.get("counts"),
                 "not_read": _not_read(found.libraries.errors(library["id"])),
+                "not_playing": _not_playing(found.libraries.wrong(library["id"])),
             }
         )
     # Library profiles (decision 0070), by number: their names are the user's words.
