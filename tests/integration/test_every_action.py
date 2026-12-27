@@ -284,7 +284,9 @@ async def curator(
     await curator.ask("/api/libraries/1/scan", {})
     await curator.idle()
     if copied:
-        await curator.ask("/api/libraries/1/move", {})
+        # With the albums marked for a file that doesn't play (decision 0125): one is only
+        # zeros, and those of two sorts are headers without a sound.
+        await curator.ask("/api/libraries/1/move", {"marked": True})
         await curator.idle()
     await curator.ask("/api/lyrics?profile=1", {"on": True})
     assert curator.failures() == []
