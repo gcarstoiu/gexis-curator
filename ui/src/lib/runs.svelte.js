@@ -6,7 +6,7 @@ import { lib, current } from './library.svelte.js';
 
 /**
  * @typedef {{ key: string, job: number, action: string, state: 'going' | 'done', done: number, total: number,
- *   paused: boolean, written: number, without: number, failed: number }} Run
+ *   paused: boolean, written: number, without: number, failed: number, hurt?: number }} Run
  */
 
 const LIVE = ['running', 'queued', 'paused'];
@@ -29,8 +29,9 @@ export const actionOf = (job) => (job?.kind === 'artists' || job?.kind === 'heal
 function counts(j) {
   const o = j.outcomes ?? {};
   const n = (/** @type {string[]} */ ...states) => states.reduce((sum, s) => sum + (o[s] ?? 0), 0);
-  // A health check writes nothing: what plays, what doesn't, and what was renamed under it.
-  if (j.kind === 'health') return { written: n('plays'), without: n('waiting'), failed: n('broken') + (j.units?.failed ?? 0) };
+  // A health check writes nothing: what is whole, what plays though it is damaged, what
+  // doesn't, and what was renamed under it.
+  if (j.kind === 'health') return { written: n('plays'), without: n('waiting'), failed: n('broken') + (j.units?.failed ?? 0), hurt: n('hurt') };
   const written = n('applied', 'written');
   const without = n('nothing', 'no old tags', 'already named', 'kept');
   return { written, without, failed: Math.max(0, (j.units?.done ?? 0) + (j.units?.failed ?? 0) - written - without) };

@@ -13,7 +13,7 @@ import { size } from './applying.svelte.js';
  * @typedef {{ albums: number, tracks: number, covers: number, made: number, scans: number, lyrics: number, artist: number, other: number, bytes: number, owners?: number }} Carried what went with the albums, by kind (0104)
  * @typedef {{ folder: string, file: string, why: 'unread' | 'extra', of: string | null }} Left a music file that stays, and why
  * @typedef {{ mode: 'move' | 'copy', folder: string, to: string, ready: string[], stayed: { folder: string, reason: string }[],
- *   behind: Left[], waiting: number, sizes: Record<string, number>, free: number | null, renames: boolean, there: Record<string, string>, releases: Record<string, string> }} Plan
+ *   marked: string[], hurt: string[], without: Record<string, number>, behind: Left[], waiting: number, sizes: Record<string, number>, free: number | null, renames: boolean, there: Record<string, string>, releases: Record<string, string> }} Plan
  */
 
 export const moving = $state({
@@ -122,9 +122,9 @@ export async function movePlan(source) {
   return isOk(status) ? /** @type {Plan} */ (data) : null;
 }
 
-/** Move or copy albums into the library: those named, or every one that is ready. @param {number} source @param {string[]} [folders] */
-export async function moveAlbums(source, folders) {
-  const result = await api(`/api/libraries/${source}/move`, folders ? { folders } : {});
+/** Move or copy albums into the library: those named, or every one that is ready; marked: also those marked as damaged. @param {number} source @param {string[]} [folders] @param {boolean} [marked] */
+export async function moveAlbums(source, folders, marked = false) {
+  const result = await api(`/api/libraries/${source}/move`, { ...(folders ? { folders } : {}), ...(marked ? { marked } : {}) });
   await Promise.all([pokeJobs(), loadMoving()]);
   return result;
 }

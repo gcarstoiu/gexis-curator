@@ -1840,7 +1840,11 @@ async def use_many(request: web.Request) -> web.Response:
     of their release, or with one picked; the others are left as they are. One whose files
     changed since it was identified is left out, and counted (left_out)."""
     service = request.app[APPLY_KEY]
-    body = await read_json(request, {"proposals": list, "beside": bool}, optional=("beside",))
+    body = await read_json(
+        request,
+        {"proposals": list, "beside": bool, "marked": bool},
+        optional=("beside", "marked"),
+    )
     library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
@@ -1854,7 +1858,11 @@ async def use_many(request: web.Request) -> web.Response:
         and service.place_of(found := {**b, "library": library["id"]}) == "identify"
     ]
     chosen = [found for found in usable if not _changed(found)]
-    whole_ones = await asyncio.to_thread(service.unmarked, library["id"], chosen)
+    # Those marked as damaged stay, unless the user has them go too (decision 0125).
+    too = bool(body.get("marked"))
+    whole_ones = (
+        chosen if too else await asyncio.to_thread(service.unmarked, library["id"], chosen)
+    )
     if chosen and not whole_ones:
         return refuse(
             "marked",
@@ -1881,7 +1889,7 @@ async def use_many(request: web.Request) -> web.Response:
     if why := await _away(service, library):
         return refuse("away", why, 409)
     beside = bool(body.get("beside"))
-    job = queue_apply(service, library, chosen, tags_only=True, beside=beside)
+    job = queue_apply(service, library, chosen, tags_only=True, beside=beside, marked=too)
     service.poke(request)
     left_out = len(usable) - len(chosen) - marked
     return web.json_response(

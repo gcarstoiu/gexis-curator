@@ -32,7 +32,7 @@
     return isOk(result.status) || result.status === 404;
   });
   $effect(() => {
-    if (run.failed || run.state === 'done') reading.to(`${run.job}|${run.state}|${run.failed}|${written}`, run.state === 'done');
+    if (run.failed || run.hurt || run.state === 'done') reading.to(`${run.job}|${run.state}|${run.failed}|${run.hurt}|${written}`, run.state === 'done');
   });
   $effect(() => reading.stop);
   const files = $derived((found?.files ?? []).filter((f) => !f.plays));
@@ -41,8 +41,9 @@
   const small = $derived(found?.small ?? 0);
   const folders = $derived([...new Set(files.map((f) => f.folder))]);
   const tiles = $derived([
-    { n: run.written, label: run.written === 1 ? 'plays from beginning to end' : 'play from beginning to end', hint: '' },
-    ...(run.failed ? [{ n: run.failed, label: run.failed === 1 ? 'has files that don’t' : 'have files that don’t', hint: run.state === 'done' && files.length ? count(files.length, 'file') : '', warn: true }] : []),
+    { n: run.written, label: run.written === 1 ? 'is whole' : 'are whole', hint: '' },
+    ...(run.hurt ? [{ n: run.hurt, label: run.hurt === 1 ? 'is damaged, but plays' : 'are damaged, but play', hint: run.state === 'done' && small ? count(small, 'file') : '', warn: true }] : []),
+    ...(run.failed ? [{ n: run.failed, label: run.failed === 1 ? 'has files that don’t play' : 'have files that don’t play', hint: run.state === 'done' && files.length ? count(files.length, 'file') : '', warn: true }] : []),
     ...(run.without ? [{ n: run.without, label: 'gone or renamed since', hint: '' }] : []),
     ...(run.state === 'going' ? [{ n: run.total - run.done, label: 'to come', hint: '' }] : []),
   ]);
