@@ -16,7 +16,9 @@
   import { carryOn } from './lib/duplicates.svelte.js';
   import { listen, unlisten } from './lib/events.svelte.js';
   import { api, isOk } from './lib/api.js';
-  import { session } from './lib/session.svelte.js';
+  import { session, told } from './lib/session.svelte.js';
+  import { first } from './lib/first.svelte.js';
+  import { profiles } from './lib/profiles.svelte.js';
   import { onTop } from './lib/onTop.js';
   import Home from './screens/Home.svelte';
   import Identify from './screens/Identify.svelte';
@@ -25,6 +27,7 @@
   import Settings from './screens/Settings.svelte';
   import Plugins from './screens/Plugins.svelte';
   import Start from './screens/Start.svelte';
+  import LogIn from './screens/start/LogIn.svelte';
   import LibraryPicker from './screens/shared/LibraryPicker.svelte';
   import JobsMenu from './screens/shared/JobsMenu.svelte';
   import JobsPanel from './screens/shared/JobsPanel.svelte';
@@ -48,23 +51,29 @@
       again = setTimeout(begin, 5000);
       return;
     }
-    session.state = data.state;
-    session.wait = data.wait ?? 0;
-    session.home = data.home ?? false;
-    session.askAtHome = data.askAtHome ?? true;
-    session.otherName = data.otherName ?? false;
-    if (data.state === 'setup' && route.page !== 'start') go('start');
+    told(data);
+    if (data.state === 'setup' && route.page !== 'start') go('start', true);
     else if (data.state === 'login' && route.page !== 'login') go('login');
   }
   onMount(() => {
     begin();
     return () => clearTimeout(again);
   });
-  // Logged in: the library and its checks. Where no library was ever added, first start
-  // carries on at its library step (Phase 4); once the last was removed, the curator stays
-  // open, with its profiles, keys and settings (decision 0093).
+  // Logged in: the library and its checks. Where no library was ever added, first start is all
+  // there is, at any address (decision 0123); once the last was removed, the curator stays open,
+  // with its profiles, keys and settings (decision 0093).
+  const setup = $derived(session.state === 'in' && session.first);
+  $effect(() => {
+    if (session.state !== 'in') return;
+    // Replaced, so that the browser's Back doesn't come to a page that isn't to be seen.
+    if (setup) {
+      if (route.page !== 'start') untrack(() => go('start', true));
+    } else if (route.page === 'start' || route.page === 'login') untrack(() => go('home', true));
+  });
+  let begun = $state(false);
   $effect(() => {
     if (session.state !== 'in') {
+      begun = false;
       unwatch();
       unfollow();
       unlisten();
@@ -74,18 +83,19 @@
     listen();
     untrack(async () => {
       await loadLibraries();
-      if (!current() && lib.first) {
-        if (route.page !== 'start') go('start');
-        return;
-      }
-      if (route.page === 'start' || route.page === 'login') go('home');
+      begun = session.state === 'in';
+    });
+  });
+  $effect(() => {
+    if (!begun || setup) return;
+    untrack(() => {
       watch();
       follow();
       // A delete asked for before a reload is still told when it ends (decision 0087).
       carryOn();
     });
   });
-  const outside = $derived(route.page === 'start' || route.page === 'login');
+  const outside = $derived(setup || route.page === 'start' || route.page === 'login');
   const library = $derived(shownLibrary());
   // What the page is about: on Identify, the folder the library's music comes from (0092).
   const about = $derived(current());
@@ -161,14 +171,11 @@
   // else; with no library, that there is none.
   const ABOUT = ['home', 'health', 'identify', 'library'];
 
-  /** @param {{ load: 'identify' | 'load', name: string, identifies: boolean } | null} added what first start added; null for a log in */
+  /** @param {{ load: 'identify' | 'load', name: string, identifies: boolean }} added what first start added */
   async function startDone(added) {
-    if (added) {
-      await loadLibraries();
-      watch();
-    }
-    go('home');
-    say(added ? addedSaid(`${added.name} added · loading it`, added.load, added.identifies) : 'Logged in');
+    const sure = profiles.list.find((p) => p.id === first.profile)?.sure === 'apply';
+    await loadLibraries();
+    say(addedSaid(`${added.name} added · loading it`, added.load, added.identifies, sure));
   }
 </script>
 
@@ -213,7 +220,7 @@
       </div></div>
     {/if}
   {:else if outside}
-    <Start mode={route.page === 'login' ? 'login' : 'first'} from={session.state === 'in' ? 1 : 0} done={startDone} />
+    {#if route.page === 'login'}<LogIn done={() => say('Logged in')} />{:else}<Start done={startDone} />{/if}
   {:else}
     <div class="cq-frame">
       <aside class="cq-side" aria-label="Sections">

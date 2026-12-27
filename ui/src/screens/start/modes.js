@@ -1,0 +1,3 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What happens to a library's files, as first start and New library offer it: id, title, note.
+export const MODES = [['inplace', 'Clean in place', 'Changes the files where they are, when you use a release or start an action. What each file had is kept for Undo.'], ['move', 'Move into another folder', 'Each identified album moves into another folder, named by the library’s pattern. What isn’t identified stays where it is.'], ['copy', 'Build a clean copy', 'Leaves the originals untouched, and works on a copy of each identified album in another folder. Needs room for both.']];

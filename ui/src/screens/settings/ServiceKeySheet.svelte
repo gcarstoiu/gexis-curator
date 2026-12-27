@@ -7,6 +7,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { say, failed, sentence } from '../../lib/toast.svelte.js';
   import { onTop } from '../../lib/onTop.js';
+  import SecretField from '../shared/SecretField.svelte';
 
   /** @type {{ service: 'fanart' | 'theaudiodb', shown: { set: boolean, end: string | null }, changed: (service: 'fanart' | 'theaudiodb', next: { set: boolean, end: string | null }) => void, close: () => void }} */
   let { service, shown, changed, close } = $props();
@@ -91,17 +92,7 @@
     <p class="cq-sub" style="margin: 0;">{t.intro}</p>
     <div class="cq-field">
       <label class="cq-label" for="svc-key">{t.label}</label>
-      <input
-        id="svc-key"
-        class="cq-input {error ? 'is-bad' : ''}"
-        type="password"
-        autocomplete="off"
-        spellcheck="false"
-        bind:value={key}
-        placeholder={shown.set ? `•••• •••• ${shown.end}` : 'Paste the key'}
-        aria-invalid={error ? 'true' : 'false'}
-        aria-describedby="svc-err"
-      />
+      <SecretField id="svc-key" placeholder={shown.set ? `•••• •••• ${shown.end}` : 'Paste the key'} bad={!!error} describedby="svc-err" bind:value={key} />
       {#if error}<p id="svc-err" class="cq-fielderr" role="alert">{error}</p>{/if}
       {#if checking}<p class="cq-hint">Asking {t.title} whether it takes the key…</p>{/if}
     </div>

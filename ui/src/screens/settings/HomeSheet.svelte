@@ -8,6 +8,7 @@
   import { say } from '../../lib/toast.svelte.js';
   import { session, unanswered } from '../../lib/session.svelte.js';
   import { onTop } from '../../lib/onTop.js';
+  import SecretField from '../shared/SecretField.svelte';
 
   /** @type {{ close: () => void }} */
   let { close } = $props();
@@ -85,7 +86,7 @@
     <p class="cq-hint" style="margin: 0;">Behind a proxy: it must send X-Forwarded-For, or visitors from outside count as devices at home.</p>
     <div class="cq-field">
       <label class="cq-label" for="hm-now">Current password</label>
-      <input id="hm-now" class="cq-input {wrong || waitLeft > 0 ? 'is-bad' : ''}" type="password" autocomplete="current-password" aria-invalid={wrong || waitLeft > 0 ? 'true' : 'false'} aria-describedby="hm-err" bind:value={current} />
+      <SecretField id="hm-now" autocomplete="current-password" bad={wrong || waitLeft > 0} describedby="hm-err" bind:value={current} />
       {#if msg}<p id="hm-err" class="cq-fielderr" role="alert">{msg}</p>{/if}
     </div>
     <div class="cq-row">

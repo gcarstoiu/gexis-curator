@@ -9,6 +9,7 @@
   import { session } from '../lib/session.svelte.js';
   import Libraries from './settings/Libraries.svelte';
   import { settingsView } from '../lib/library.svelte.js';
+  import { cameBack } from '../lib/acoustid.svelte.js';
   import Profiles from './settings/Profiles.svelte';
   import Held from './shared/Held.svelte';
   import NotRead from './settings/NotRead.svelte';
@@ -128,9 +129,13 @@
     keysRead = true;
     return true;
   }
-  onMount(() => {
+  onMount(async () => {
     api('/api/health').then(({ status, data }) => (version = isOk(status) ? data.version : 'Couldn’t be read'));
-    read('keys', loadKeys);
+    // Back from acoustid.org: the AcoustID sheet as it was left.
+    const back = cameBack();
+    if (back) tab = 'keys';
+    await read('keys', loadKeys);
+    if (back) keySheet = 'open';
   });
 
   async function logOut() {

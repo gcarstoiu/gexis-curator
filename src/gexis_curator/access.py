@@ -282,6 +282,8 @@ class Access:
         self.sessions = sessions
         self.breach_check = breach_check
         self.settings = settings
+        # Whether no library was ever added: first start then goes on after the password.
+        self.first: Callable[[], bool] = lambda: False
         self.throttle = Throttle()
         # One hash at a time: each takes about 128 MiB.
         self.hashing = asyncio.Lock()
@@ -389,6 +391,7 @@ async def session_state(request: web.Request) -> web.Response:
         body["home"] = home
         body["askAtHome"] = access.asks_at_home()
         body["address"] = seen_as(request)
+        body["first"] = access.first()
     elif state == "login" and access.name_shuts_out(request):
         body["otherName"] = True
     if state == "login" and access.throttle.seconds_left():

@@ -17,6 +17,7 @@ QUIET = frozenset(
     {
         "diagnostics.debug_until",
         "covers.rights",
+        "first.start",
         "match.changed_before",
         "one_go.adopted",
         "players.reworking",

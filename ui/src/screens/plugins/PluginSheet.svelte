@@ -10,6 +10,7 @@
   import { say, fail, failed, sentence } from '../../lib/toast.svelte.js';
   import { when } from '../../lib/library.svelte.js';
   import { onTop } from '../../lib/onTop.js';
+  import SecretField from '../shared/SecretField.svelte';
   import { usedOf } from './mock.js';
 
   /** @typedef {import('./types').Row} Row */
@@ -197,19 +198,22 @@
             {:else}
               <div class="cq-field" style="padding: 12px 4px 4px;">
                 <label class="cq-label" for="ps-{row.key}">{row.label}</label>
-                <input
-                  id="ps-{row.key}"
-                  class="cq-input {bad ? 'is-bad' : ''}"
-                  type="text"
-                  inputmode={row.type === 'number' ? 'decimal' : 'text'}
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder={row.secret && row.set ? `•••• ${row.end}` : ''}
-                  aria-invalid={bad ? 'true' : 'false'}
-                  aria-describedby="ps-{row.key}-said"
-                  bind:value={draft}
-                  onkeydown={(event) => event.key === 'Enter' && submit(row)}
-                />
+                {#if row.secret}
+                  <SecretField id="ps-{row.key}" placeholder={row.set ? `•••• ${row.end}` : ''} bad={!!bad} describedby="ps-{row.key}-said" bind:value={draft} enter={() => submit(row)} />
+                {:else}
+                  <input
+                    id="ps-{row.key}"
+                    class="cq-input {bad ? 'is-bad' : ''}"
+                    type="text"
+                    inputmode={row.type === 'number' ? 'decimal' : 'text'}
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-invalid={bad ? 'true' : 'false'}
+                    aria-describedby="ps-{row.key}-said"
+                    bind:value={draft}
+                    onkeydown={(event) => event.key === 'Enter' && submit(row)}
+                  />
+                {/if}
                 {#if bad}
                   <p id="ps-{row.key}-said" class="cq-fielderr" role="alert">{bad}</p>
                 {:else if takes(row)}

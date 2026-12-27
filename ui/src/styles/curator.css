@@ -140,6 +140,8 @@
 /* modal and toast */
 /* every dialog scrolls when it is taller than the window */
 .cq-modal { position: fixed; z-index: 30; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; padding: 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; }
+/* A sheet opened from another dims that one too. */
+.cq-modal ~ .cq-scrim:has(+ .cq-modal) { z-index: 30; }
 .cq-input { min-height: 44px; width: 100%; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.45); color: var(--ink); font-family: var(--font-mono); font-size: 15px; }
 .cq-label { font-size: 15px; font-weight: 600; }
 /* The messages at the bottom: an ordinary one above an error's (decision 0061), each as wide as
@@ -272,6 +274,8 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 /* A hint marked as good or as a warning keeps that colour. */
 .cq-hint.cq-ok { color: var(--accent-lms); }
 .cq-hint.cq-warn { color: var(--accent-warn); }
+/* rows in one frame, such as the choices of a step */
+.cq-box { border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--fill-card); overflow: hidden; }
 
 @media (hover: hover) {
   .cq-navitem:hover, .cq-seg button:hover { background: var(--fill-raised); color: var(--ink); }

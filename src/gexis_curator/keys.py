@@ -15,16 +15,19 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
 from . import acoustid, fanart, theaudiodb
-from .body import read_json, refuse
+from .body import UNEXPECTED, read_json, refuse
 from .outside import CLIENT_KEY
 
 # Printable ASCII without spaces. AcoustID publishes no format for its keys,
 # so this only keeps what can't be a key from being sent at all.
 _KEY_SHAPE = re.compile(r"[!-~]{1,128}")
+# The curator's pages that send someone to acoustid.org, and get them back.
+BACK = frozenset({"/start", "/settings"})
 
 _hidden: set[str] = set()
 # What isn't a secret, such as a server's address: only where it stands as a word of its own.
@@ -118,6 +121,8 @@ class KeyService:
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     # A key requested from AcoustID and waiting for the user's approval.
     linking: acoustid.Link | None = None
+    # Whether the last one was approved: a second page that asks about it is told so too.
+    linked: bool = False
 
     def __post_init__(self) -> None:
         if self.app_key:
@@ -179,6 +184,7 @@ async def set_acoustid(request: web.Request) -> web.Response:
         )
     service.keys.put("acoustid", key)
     service.linking = None
+    service.linked = False
     return _answer({"acoustid": service.keys.shown("acoustid")})
 
 
@@ -186,6 +192,7 @@ async def remove_acoustid(request: web.Request) -> web.Response:
     service = request.app[KEYS_KEY]
     await read_json(request, {})
     service.keys.remove("acoustid")
+    service.linked = False
     return _answer({"acoustid": service.keys.shown("acoustid")})
 
 
@@ -261,13 +268,34 @@ async def remove_theaudiodb(request: web.Request) -> web.Response:
     return _answer({"theaudiodb": service.keys.shown("theaudiodb")})
 
 
+def _own_page(back: str) -> bool:
+    """Whether it can be the address of one of the curator's pages that connect AcoustID."""
+    try:
+        parts = urlsplit(back)
+        return (
+            parts.scheme in ("http", "https")
+            and bool(parts.hostname)
+            and "@" not in parts.netloc
+            and parts.path in BACK
+            and not parts.query
+            and not parts.fragment
+            and len(back) <= 300
+        )
+    except ValueError:  # no address at all
+        return False
+
+
 async def start_link(request: web.Request) -> web.Response:
-    """Ask AcoustID for a key and the page where the user approves it."""
+    """Ask AcoustID for a key and the page where the user approves it. back: the curator's own
+    page that asks, by the address the browser knows it by, where acoustid.org then sends the
+    user (decision 0123)."""
     service = request.app[KEYS_KEY]
-    await read_json(request, {})
+    back = (await read_json(request, {"back": str}, optional=("back",))).get("back")
+    if back is not None and not _own_page(back):
+        return refuse("back", UNEXPECTED, 422)
     if not service.app_key:
         return refuse("unavailable", NO_APP_KEY, 503)
-    link = await acoustid.request_link(request.app[CLIENT_KEY], service.app_key, service.api)
+    link = await acoustid.request_link(request.app[CLIENT_KEY], service.app_key, service.api, back)
     if link is None:
         return refuse(
             "unreachable",
@@ -275,7 +303,7 @@ async def start_link(request: web.Request) -> web.Response:
             503,
         )
     hide(link.key)
-    service.linking = link
+    service.linking, service.linked = link, False
     return _answer(dict(_waiting(link)))
 
 
@@ -283,6 +311,8 @@ async def link_state(request: web.Request) -> web.Response:
     """Whether the user has approved the key yet; the screens ask every few seconds."""
     service = request.app[KEYS_KEY]
     link = service.linking
+    if link is None and service.linked:
+        return _answer({"state": "approved", "acoustid": service.keys.shown("acoustid")})
     if link is None or not service.app_key:
         return _answer({"state": "none"})
     if service.clock() >= link.expires:
@@ -298,6 +328,7 @@ async def link_state(request: web.Request) -> web.Response:
     service.linking = None
     if state == "approved":
         service.keys.put("acoustid", link.key)
+        service.linked = True
         return _answer({"state": "approved", "acoustid": service.keys.shown("acoustid")})
     # Declined on acoustid.org, or the key is gone (expired, revoked, unknown).
     return _answer({"state": "declined" if state == "declined" else "expired"})

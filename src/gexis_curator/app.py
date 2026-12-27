@@ -31,6 +31,7 @@ from . import (
     fanart,
     filters,
     finding,
+    first_start,
     jobs,
     keys,
     letting_go,
@@ -323,6 +324,8 @@ def create_app(
     )
     libraries = Libraries(conn)
     libraries.changed = live.store("libraries")
+    app[ACCESS_KEY].first = libraries.first
+    app[first_start.FIRST_KEY] = settings
     libraries.reported = live.store("report")
     folders = (
         list(config.folders)
@@ -532,6 +535,7 @@ def create_app(
     pictures.add_routes(app)
     sources.add_routes(app)
     library_profiles.add_routes(app)
+    first_start.add_routes(app)
     sound.add_routes(app)
     lyrics.add_routes(app)
     duplicates.add_routes(app)

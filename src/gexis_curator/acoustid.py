@@ -73,9 +73,13 @@ async def key_state(
     return state if isinstance(state, str) and state in STATES else None
 
 
-async def request_link(client: ClientSession, app_key: str, api: str = API) -> Link | None:
-    """A new user key and the acoustid.org page where the user approves it."""
-    answer = await _call(client, api, "user/request_link", app_key, form={"device": DEVICE})
+async def request_link(
+    client: ClientSession, app_key: str, api: str = API, back: str | None = None
+) -> Link | None:
+    """A new user key and the acoustid.org page where the user approves it. back: where that
+    page sends the user once they have decided."""
+    form = {"device": DEVICE, **({"return_url": back} if back else {})}
+    answer = await _call(client, api, "user/request_link", app_key, form=form)
     if answer is None:
         return None
     try:

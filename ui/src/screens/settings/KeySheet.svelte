@@ -1,14 +1,16 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Ports the AcoustID key sheet of design/screens/Settings.dc.html (approved
      15 December 2026), reached from one Settings row since George asked for one
-     entry on 16 December 2026: the sheet then asks how to give the key, as first
-     start's AcoustID step does (K-AcoustID.dc.html, canvas version 75). -->
+     entry on 16 December 2026: the sheet then asks how to give the key
+     (K-AcoustID.dc.html, canvas version 75). acoustid.org opens in the curator's place and
+     sends the user back here (decision 0123). -->
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { DECLINED, EXPIRED, UNKNOWN, linker, saveKey } from '../../lib/acoustid.svelte.js';
+  import { DECLINED, EXPIRED, UNKNOWN, leaving, linker, saveKey } from '../../lib/acoustid.svelte.js';
   import { onTop } from '../../lib/onTop.js';
+  import SecretField from '../shared/SecretField.svelte';
 
   /**
    * @type {{
@@ -36,11 +38,16 @@
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
 
-  const linkMsg = $derived(link.state === 'declined' || link.state === 'expired' || link.state === 'unreachable' ? LINK_MSG[link.state] : '');
+  const linkMsg = $derived(link.state === 'declined' || link.state === 'expired' || link.state === 'unreachable' ? link.said || LINK_MSG[link.state] : '');
   const pasteMsg = $derived(paste === 'unknown' || paste === 'unreachable' ? PASTE_MSG[paste] : '');
 
-  onMount(() => dialog?.focus());
-  onDestroy(() => connecting.pause());
+  onMount(async () => {
+    dialog?.focus();
+    // Asked for before, such as by this page as it left for acoustid.org.
+    const { status, data } = await api('/api/keys');
+    if (isOk(status) && data.linking && link.state === '') connecting.take(data.linking);
+  });
+  onDestroy(() => connecting.end());
 
   async function save() {
     if (paste === 'checking') return;
@@ -83,7 +90,7 @@
     <span class="cq-label">How to give the key</span>
     <div class="cq-stack" role="radiogroup" aria-label="How to give the key" style="gap: 10px;">
       <button type="button" role="radio" aria-checked={way === 'connect' ? 'true' : 'false'} class="cq-choice {way === 'connect' ? 'is-on' : ''}" onclick={() => (way = 'connect')}
-        ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Connect with AcoustID</strong><span class="cq-hint">Opens acoustid.org to approve. The key arrives by itself.</span></span></button
+        ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Connect with AcoustID</strong><span class="cq-hint">Opens acoustid.org to approve, and brings you back here with the key.</span></span></button
       >
       <button type="button" role="radio" aria-checked={way === 'paste' ? 'true' : 'false'} class="cq-choice {way === 'paste' ? 'is-on' : ''}" onclick={() => ((way = 'paste'), connecting.cancel())}
         ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Paste a key</strong><span class="cq-hint">Copy it from acoustid.org after signing in.</span></span></button
@@ -93,31 +100,20 @@
     {#if way === 'connect'}
       {#if link.state === 'waiting'}
         <div class="cq-row">
-          {#if link.url}<a class="cq-btn cq-btn--primary" href={link.url} target="_blank" rel="noopener noreferrer">Open acoustid.org to approve</a>{/if}
+          {#if link.url}<a class="cq-btn cq-btn--primary" href={link.url} onclick={leaving}>Open acoustid.org to approve</a>{/if}
           <button type="button" class="cq-btn cq-btn--ghost" onclick={() => connecting.cancel()}>Cancel</button>
         </div>
         {#if link.url}
           <p class="cq-hint cq-row" style="gap: 8px; flex-wrap: nowrap;" role="status"><span class="cq-livedot" aria-hidden="true"></span>Waiting for your approval. The link works until {link.until}.</p>
         {/if}
       {:else}
-        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onclick={() => { paste = ''; connecting.start(); }}>{linkMsg ? 'Connect again' : 'Connect with AcoustID'}</button></div>
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onclick={() => { paste = ''; connecting.leave('/settings'); }}>{linkMsg ? 'Connect again' : 'Connect with AcoustID'}</button></div>
       {/if}
       {#if linkMsg}<p class="cq-fielderr" role="alert">{linkMsg}</p>{/if}
     {:else}
       <div class="cq-field">
         <label class="cq-label" for="ks-key">Key</label>
-        <input
-          id="ks-key"
-          class="cq-input {paste === 'unknown' ? 'is-bad' : ''}"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="from acoustid.org, after signing in"
-          aria-invalid={paste === 'unknown' ? 'true' : 'false'}
-          aria-describedby="ks-key-err"
-          bind:value={pasted}
-          onkeydown={(event) => event.key === 'Enter' && save()}
-        />
+        <SecretField id="ks-key" placeholder="From acoustid.org, after signing in" bad={paste === 'unknown'} describedby="ks-key-err" bind:value={pasted} enter={save} />
         {#if pasteMsg}<p id="ks-key-err" class="cq-fielderr" role="alert">{pasteMsg}</p>{/if}
       </div>
       <div class="cq-row">

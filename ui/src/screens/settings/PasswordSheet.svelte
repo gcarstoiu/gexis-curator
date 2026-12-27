@@ -9,6 +9,7 @@
   import { say } from '../../lib/toast.svelte.js';
   import { unanswered } from '../../lib/session.svelte.js';
   import { onTop } from '../../lib/onTop.js';
+  import SecretField from '../shared/SecretField.svelte';
 
   /** @type {{ close: () => void }} */
   let { close } = $props();
@@ -91,18 +92,18 @@
       submit();
     }}
   >
-    <div class="cq-row" style="justify-content: space-between;">
+    <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap;">
       <h2 id="pw-title" class="cq-h2">Change the password</h2>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
     <div class="cq-field">
       <label class="cq-label" for="pw-now">Current password</label>
-      <input id="pw-now" class="cq-input {fault === 'wrong' ? 'is-bad' : ''}" type="password" autocomplete="current-password" aria-invalid={fault === 'wrong' ? 'true' : 'false'} aria-describedby="pw-now-err" bind:value={current} />
+      <SecretField id="pw-now" autocomplete="current-password" bad={fault === 'wrong'} describedby="pw-now-err" bind:value={current} />
       {#if nowMsg}<p id="pw-now-err" class="cq-fielderr" role="alert">{nowMsg}</p>{/if}
     </div>
     <div class="cq-field">
       <label class="cq-label" for="pw-new">New password</label>
-      <input id="pw-new" class="cq-input {newMsg ? 'is-bad' : ''}" type="password" autocomplete="new-password" aria-invalid={newMsg ? 'true' : 'false'} aria-describedby="pw-new-note" bind:value={password} />
+      <SecretField id="pw-new" autocomplete="new-password" bad={!!newMsg} describedby="pw-new-note" bind:value={password} />
       {#if newMsg}
         <p id="pw-new-note" class="cq-fielderr" role="alert">{newMsg}</p>
       {:else}
@@ -111,7 +112,7 @@
     </div>
     <div class="cq-field">
       <label class="cq-label" for="pw-again">The same again</label>
-      <input id="pw-again" class="cq-input {fault === 'differ' ? 'is-bad' : ''}" type="password" autocomplete="new-password" aria-invalid={fault === 'differ' ? 'true' : 'false'} aria-describedby="pw-again-err" bind:value={again} />
+      <SecretField id="pw-again" autocomplete="new-password" bad={fault === 'differ'} describedby="pw-again-err" bind:value={again} />
       {#if fault === 'differ'}<p id="pw-again-err" class="cq-fielderr" role="alert">The two passwords aren’t the same.</p>{/if}
     </div>
     <p class="cq-hint">Other browsers are logged out. This one stays logged in.</p>

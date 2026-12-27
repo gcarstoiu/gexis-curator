@@ -59,11 +59,12 @@ export const route = $state({
 /** The tab Plugins opens at, where another page sends there. */
 export const pluginsAt = $state({ tab: '' });
 
-/** Show a screen. @param {Page} page */
-export function go(page) {
+/** Show a screen. @param {Page} page @param {boolean} [instead] of the one there, which Back then doesn't return to */
+export function go(page, instead = false) {
   const found = [...PAGES, ...OUTSIDE].find(([id]) => id === page);
   if (!found) return;
-  if (location.pathname !== found[2] || route.opened) history.pushState(null, '', found[2]);
+  if (instead) history.replaceState(null, '', found[2]);
+  else if (location.pathname !== found[2] || route.opened) history.pushState(null, '', found[2]);
   route.page = page;
   route.opened = null;
   window.scrollTo(0, 0);
