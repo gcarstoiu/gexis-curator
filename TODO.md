@@ -24,7 +24,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Say when release candidate 23 is tagged, with duplicate releases (#151) and copies no longer called split albums (#152): tagged at George's word, 23 December 2026.
 - [x] Say when release candidate 24 is tagged, with his findings on rc.23 (#154 to #157): tagged at George's word, 23 December 2026.
 - [x] Say when release candidate 25 is tagged, with his findings on rc.24 (#159, #160): tagged at George's word, 24 December 2026.
-- [ ] Say when release candidate 34 is tagged: the health check in Identify, and what is damaged ([0125](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0125-how-damaged-music-is-and-what-that-marks)).
+- [x] Say when release candidate 34 is tagged: the health check in Identify, and what is damaged ([0125](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0125-how-damaged-music-is-and-what-that-marks)): tagged at George’s word, 27 December 2026.
 - [ ] Run the health check over the folder his music comes from, before anything is copied, and say whether what it calls hardly, probably and clearly audible sounds so.
 - [ ] Review Claude's calls in [0125](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0125-how-damaged-music-is-and-what-that-marks), listed on its page.
 - [ ] Check release candidate 34 on Unraid, first start on an empty `/config` and AcoustID’s way back; with what release candidates 22 to 31 brought: identifying a large library, Sort out on a folder of loose tracks, and moving a library into another folder, tried on a few albums first. Back up `/config` before updating: release candidate 33 and those before it can’t open its database afterwards.
