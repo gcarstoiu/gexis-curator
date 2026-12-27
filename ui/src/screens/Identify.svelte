@@ -796,7 +796,6 @@
       acts.push(
         { label: 'Leave one where it is', cls: 'cq-btn--primary', go: () => pairChoice(/** @type {number} */ (r.proposal), 'leave') },
         { label: 'Keep them apart', cls: 'cq-btn--quiet', go: () => pairChoice(/** @type {number} */ (r.proposal), 'apart') },
-        { label: 'Put them together', cls: 'cq-btn--quiet', go: () => pairChoice(/** @type {number} */ (r.proposal), 'together') },
       );
       // One of them can be another release after all.
       if (first?.canUse && first.other && c) useOne = { part: 0, label: `Use ${editionOf(c)}`, go: () => use(r, [first]) };

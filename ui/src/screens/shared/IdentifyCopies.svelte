@@ -76,12 +76,11 @@
   /** Why a copy can't go in the other's favour now. @param {Copy} d @param {Copy} k */
   const held = (d, k) => (d.why ? `This copy ${d.why}` : k.unkeepable ? `This copy can’t go yet: the copy kept ${k.unkeepable}` : '');
 
-  // Same new folder's four choices (0075), as they are for two copies in Identify.
+  // Same new folder's choices (0075, 0122), as they are for two copies in Identify.
   const SAME = /** @type {Record<string, string>} */ ({
     leave: 'It is set to Leave one where it is: the better copy is the one to use, and the other stays where it is, unchanged.',
     apart: 'It is set to Keep them apart: each gets a folder of its own.',
     wait: 'It is set to Wait for you: you choose on their rows.',
-    together: 'It is set to Put them together: both go into one folder.',
   });
   /** @param {Release} r */
   function pairNote(r) {

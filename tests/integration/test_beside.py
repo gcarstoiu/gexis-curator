@@ -70,6 +70,22 @@ async def test_another_edition_goes_beside_and_the_same_release_when_asked(
     assert out["albums"] == 1 and snapshot(old) == before
 
 
+async def test_kept_apart_the_same_release_goes_beside_by_itself(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """With Keep them apart, the second copy comes along without being asked about (0108)."""
+    old, new = tmp_path / "share" / "old", tmp_path / "share" / "new"
+    album(old / "1", "rel-1", kind="flac")
+    album(old / "2 again", "rel-1")
+    client = await service(aiohttp_client, tmp_path, "copy")
+    held = [lib["profile"] for lib in (await said(client, "/api/libraries"))["libraries"]]
+    [profile] = [p["id"] for p in held if p]
+    path = f"/api/matching?profile={profile}"
+    assert (await posted(client, path, {"same": "apart"}))[1]["same"] == "apart"
+    assert (await posted(client, "/api/libraries/1/move", {}))[0] == 202
+    assert folders(new) == ["Band/2001 - Tide", "Band/2001 - Tide (MP3)"]
+
+
 async def test_rename_never_puts_two_albums_into_one_folder(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:

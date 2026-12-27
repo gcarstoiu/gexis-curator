@@ -105,6 +105,7 @@ from .proposals import (
     identify_after,
     match_hooks,
     pick_hooks,
+    together_no_more,
 )
 from .settings import Settings
 from .slots import SlotServer
@@ -247,6 +248,7 @@ def _queue(
             log.info(said)
         duplicates.recover(app[duplicates.DUPLICATES_KEY])
         moving.adopt(app[SERVICE_KEY], app[MATCH_KEY])
+        together_no_more(app[MATCH_KEY])
         one_go.adopt_once(
             app[filters.FILTERS_KEY],
             partial(one_go.adopt, app[MATCH_KEY], app[JOBS_KEY], write_waiting(app[APPLY_KEY])),
