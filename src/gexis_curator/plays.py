@@ -648,13 +648,14 @@ def _at_first(path: Path, heard: _Heard | None) -> dict[str, Any] | None:
     try:
         _read(path, 8 * CHUNK)
         sort = sort_of(path)
+        wait = 120 + path.stat().st_size / (5 * CHUNK)  # hours of high resolution take minutes
     except OSError:
         return None  # the disk's fault, which may pass
     # Heard with others in one go, or while much else went on: once more, alone.
     heard = _decoded(path, FIRST, 25)
     if heard is None or (heard.opened and not heard.fault):
         return None
-    if sort == b"flac" and (found := _by_flac(path, 120)) is not None:
+    if sort == b"flac" and (found := _by_flac(path, wait)) is not None:
         if found.same or found.fault is None:
             return None  # all of its music is there, whatever stands before it or between
         if found.fault > 2 * FIRST:
