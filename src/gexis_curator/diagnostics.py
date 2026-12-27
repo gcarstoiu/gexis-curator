@@ -195,7 +195,7 @@ def lifecycle() -> Callable[[web.Application], AsyncIterator[None]]:
         with contextlib.suppress(OSError):
             marker.write_text(found.started.isoformat(), encoding="utf-8")
         found.until()
-        log.info("gexis curator %s started", __version__)
+        log.info("gexis curator %s started", release())
         task = asyncio.create_task(_every_minute(found))
         try:
             yield
@@ -203,7 +203,7 @@ def lifecycle() -> Callable[[web.Application], AsyncIterator[None]]:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-            log.info("gexis curator %s stopped", __version__)
+            log.info("gexis curator %s stopped", release())
             with contextlib.suppress(OSError):
                 marker.unlink()
             pipeline.detach()
@@ -461,7 +461,7 @@ async def status_of(app: web.Application, named_too: bool = True) -> dict[str, A
         )
     size, oldest = await asyncio.to_thread(found.pipeline.size)
     return {
-        "version": __version__,
+        "version": release(),
         "started": found.started.isoformat(timespec="seconds"),
         "uptime": round((now - found.started).total_seconds()),
         "debug_until": until.isoformat() if until else None,
@@ -477,6 +477,13 @@ async def status_of(app: web.Application, named_too: bool = True) -> dict[str, A
 
 
 # ── The zip ────────────────────────────────────────────────────────────────────
+
+
+def release() -> str:
+    """The version that runs, as its image was tagged: 0.1.0-rc.33 for one built from
+    v0.1.0-rc.33+<commit>. Every candidate called itself 0.1.0 (rc.33 findings)."""
+    tagged = re.fullmatch(r"v(\d[\w.-]*)\+[0-9a-f]+", os.environ.get("CURATOR_BUILD", ""))
+    return tagged[1] if tagged else __version__
 
 
 def _version(package: str) -> str | None:
@@ -506,12 +513,15 @@ def _not_read(errors: Sequence[tuple[str, str]]) -> dict[str, int]:
 
 
 def _not_playing(files: Sequence[Mapping[str, Any]]) -> dict[str, int]:
-    """How many files are said not to play, or to have a small fault, by their ending, what is
-    wrong with them and how much of them is missing: without a word of what they are called."""
+    """How many files are said not to play, or to be damaged, by their ending, what is wrong with
+    them and how much of them is missing: without a word of what they are called."""
     out: Counter[str] = Counter()
     for f in files:
         wrong = f["wrong"] or {}
         if f["unread"] or not wrong:
+            continue
+        if not f.get("looked", True):
+            out["to be looked at again"] += 1
             continue
         said = str(wrong.get("kind"))
         if "of" in wrong:
@@ -607,7 +617,7 @@ def _contents(
                 "profile": (library.get("profile") or {}).get("id"),
                 "counts": library.get("counts"),
                 "not_read": _not_read(found.libraries.errors(library["id"])),
-                "not_playing": _not_playing(found.libraries.wrong(library["id"])),
+                "not_playing": _not_playing(found.libraries.wrong(library["id"], unlooked=True)),
             }
         )
     # Library profiles (decision 0070), by number: their names are the user's words.
