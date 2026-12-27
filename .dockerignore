@@ -4,6 +4,7 @@
 !requirements.lock
 !README.md
 !LICENSE
+!native/hear.c
 !src/
 !tools/licences.py
 !tools/debian_licences.py
