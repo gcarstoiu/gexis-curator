@@ -92,17 +92,20 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-  # The tests take half an hour, and main's have mostly passed on the commit a tag names.
+  # The tests take half an hour, and have mostly passed on what a tag names: main's on that very
+  # commit, or a pull request's on one that holds exactly the same files (the same tree), as the
+  # merge of it does while nothing else went into main.
   tested:
     name: Tested before
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:
       actions: read
+      contents: read
     outputs:
       passed: ${{ steps.look.outputs.passed }}
     steps:
-      - name: Look for main's tests of this commit
+      - name: Look for passed tests of these files
         id: look
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -110,6 +113,14 @@ jobs:
           runs="repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs"
           passed=$(gh api "$runs?head_sha=$GITHUB_SHA&event=push&branch=main&status=success" --jq .total_count)
           echo "Main's tests passed on $GITHUB_SHA $passed times"
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq .commit.tree.sha)
+          for parent in $(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[].sha'); do
+            same=$(gh api "repos/$GITHUB_REPOSITORY/commits/$parent" --jq .commit.tree.sha)
+            [ "$same" = "$tree" ] || continue
+            its=$(gh api "$runs?head_sha=$parent&event=pull_request&status=success" --jq .total_count)
+            echo "The same files' tests passed on $parent, of its pull request, $its times"
+            passed=$((passed + its))
+          done
           if [ "$passed" -gt 0 ]; then echo "passed=true"; else echo "passed=false"; fi >> "$GITHUB_OUTPUT"
 
   tests:

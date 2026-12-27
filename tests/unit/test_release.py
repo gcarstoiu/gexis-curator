@@ -89,7 +89,9 @@ def test_nothing_is_published_before_the_tests_of_that_commit_pass() -> None:
     [look] = image["jobs"]["tested"]["steps"]
     for asked in ("tests.yml/runs", "head_sha=$GITHUB_SHA", "event=push", "branch=main"):
         assert asked in look["run"]
-    assert "status=success" in look["run"]
+    assert look["run"].count("status=success") == 2
+    # Or a pull request's, on a commit with exactly the same files.
+    assert '[ "$same" = "$tree" ] || continue' in look["run"]
     assert image["jobs"]["tests"]["uses"] == "./.github/workflows/tests.yml"
     assert image["jobs"]["tests"]["needs"] == "tested"
     runs = "github.ref_type == 'tag' && needs.tested.outputs.passed == 'false'"
