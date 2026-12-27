@@ -3,6 +3,7 @@
 stand-ins for the matching units (Phase 5, criteria 1 and 3)."""
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,9 +18,9 @@ from kinds_for_tests import fake_match
 from mediafile import MediaFile
 
 from gexis_curator.access import Scrypt
-from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.app import CONFIG_KEY, JOBS_KEY, create_app
 from gexis_curator.config import Config
-from gexis_curator.proposals import MATCH_KEY, match_hooks, pick_hooks
+from gexis_curator.proposals import MATCH_KEY, match_hooks, pick_hooks, together_no_more
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -751,7 +752,7 @@ async def test_copies_bound_for_one_folder_follow_same_new_folder(client: Client
     await setting("wait")
     rows = await two()
     assert [rows[f]["state"] for f in rows] == ["review", "review"]
-    # What the rows show the three choices by, and why Use waits for one of them.
+    # What the rows show the choices by, and why Use waits for one of them.
     assert [rows[f]["pair"]["how"] for f in rows] == ["wait", "wait"]
     pid = rows["Lanterns"]["proposal"]
     both = [rows[f]["proposal"] for f in rows]
@@ -766,11 +767,11 @@ async def test_copies_bound_for_one_folder_follow_same_new_folder(client: Client
     # Another release is another matter.
     other = await client.post(f"/api/proposals/{both[1]}/use", json={"release": "00000000"})
     assert other.status == 422
-    chose = await client.post(f"/api/proposals/{pid}/pair", json={"how": "together"})
+    chose = await client.post(f"/api/proposals/{pid}/pair", json={"how": "apart"})
     assert chose.status == 200
     rows = await two()
     assert [(rows[f]["state"], rows[f]["chose"]) for f in rows] == [("sure", True)] * 2
-    assert rows["Lanterns MP3"]["to"] == ["Duo/2012 - Lanterns"]
+    assert rows["Lanterns MP3"]["to"] == ["Duo/2012 - Lanterns (MP3)"]
     await client.post(f"/api/proposals/{pid}/pair", json={"how": "wait"})
     assert [r["state"] for r in (await two()).values()] == ["review", "review"]
     await setting("leave")
@@ -779,8 +780,70 @@ async def test_copies_bound_for_one_folder_follow_same_new_folder(client: Client
     changes = client.app[MATCH_KEY].proposals.changes
     client.app[MATCH_KEY].pairs(1)
     assert client.app[MATCH_KEY].proposals.changes == changes
-    bad = await client.post(f"/api/matching?profile={profile}", json={"same": "maybe"})
+    # Both into one folder isn't offered any more (decision 0122).
+    for same in ("maybe", "together"):
+        bad = await client.post(f"/api/matching?profile={profile}", json={"same": same})
+        assert bad.status == 422
+    await setting("wait")
+    bad = await client.post(f"/api/proposals/{pid}/pair", json={"how": "together"})
     assert bad.status == 422
+    assert [r["state"] for r in (await two()).values()] == ["review", "review"]
+
+
+@pytest.mark.parametrize("by", ["profile", "choice"])
+async def test_copies_put_together_before_are_kept_apart_from_the_next_start(
+    client: Client, aiohttp_client: ClientMaker, by: str
+) -> None:
+    """Decision 0122: a profile, or a choice for two copies, that put both into one folder
+    keeps them apart once the curator starts, without the user doing anything."""
+    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    music, profile = Path(library["folder"]), library["profile"]["id"]
+    two = ("Lanterns", "Lanterns MP3")
+    for folder, name in zip(two, ("01.flac", "01.mp3"), strict=True):
+        make(music / folder / name, title="tmp", album="Lanterns")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await client.post(f"/api/matching?profile={profile}", json={"same": "wait"})
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    # As a version before left them: both bound for one folder.
+    service = client.app[MATCH_KEY]
+    conn = service.proposals.conn
+    pair = {"how": "together", "mode": "together" if by == "profile" else "wait"}
+    if by == "profile":
+        held = json.dumps({"match.same_folder": "together"})
+        conn.execute("UPDATE library_profiles SET settings = ? WHERE id = ?", (held, profile))
+    for b in service.proposals.briefs(1):
+        if b["folder"] in two:
+            whole = service.proposals.get(b["id"])
+            assert whole is not None
+            other = next(f for f in two if f != b["folder"])
+            detail = {**whole["detail"], "pair": {**pair, "with": [other], "best": False}}
+            if by == "choice":
+                detail["pair_choice"] = "together"
+            if b["folder"] == two[1]:
+                detail["pair_chosen"] = whole["chosen"]
+            service.proposals.restore(b["id"], "sure", whole["chosen"], detail)
+    rows = await folder_rows(client)
+    assert [rows[f]["to"] for f in two] == [["Duo/2012 - Lanterns"]] * 2
+
+    config = client.app[CONFIG_KEY]
+    await client.close()
+    again = await aiohttp_client(
+        create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached, kinds=KINDS)
+    )
+    await again.post("/api/login", json={"password": "a fairly long test passphrase"})
+    shown = await (await again.get(f"/api/matching?profile={profile}")).json()
+    assert shown["same"] == ("apart" if by == "profile" else "wait")
+    rows = await folder_rows(again)
+    assert [(rows[f]["state"], rows[f]["pair"]["how"]) for f in two] == [("sure", "apart")] * 2
+    assert [rows[f]["chose"] for f in two] == [by == "choice"] * 2
+    assert [rows[f]["to"] for f in two] == [["Duo/2012 - Lanterns"], ["Duo/2012 - Lanterns (MP3)"]]
+    # Done once: the next start finds nothing to change.
+    proposals = again.app[MATCH_KEY].proposals
+    changes = proposals.changes
+    together_no_more(again.app[MATCH_KEY])
+    assert proposals.changes == changes
 
 
 @pytest.mark.parametrize(

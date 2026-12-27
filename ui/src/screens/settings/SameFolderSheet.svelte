@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Same new folder, as the whole-app prototype draws it (design/screens/Proto.dc.html,
-     canvas version 192; decision 0075): what happens when two albums match the same
+<!-- Same new folder, as the canvas page "One release twice" draws it (version 248;
+     decisions 0075 and 0122): what happens when two albums match the same
      release and would be renamed into one folder. A library profile's setting; Leave one
      where it is by default. Albums waiting now follow it at once. -->
 <script>

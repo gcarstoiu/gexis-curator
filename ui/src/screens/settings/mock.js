@@ -23,7 +23,6 @@ export const SAME = [
   ['leave', 'Leave one where it is', 'The better copy is used: lossless first, then the higher bit rate. The other keeps its folder, names and tags.'],
   ['apart', 'Keep them apart', 'The second copy gets a folder of its own, named after its format, such as 2012 - Paper Lanterns (MP3).'],
   ['wait', 'Wait for you', 'Neither is used until you choose what happens to the two; both wait in Identify.'],
-  ['together', 'Put them together', 'Both go into one folder, and players show every track twice.'],
 ];
 
 // The topics whose sources come in an order the user sets (K-SourceOrder.dc.html, canvas

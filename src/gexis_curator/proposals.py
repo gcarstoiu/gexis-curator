@@ -75,8 +75,11 @@ THRESHOLD_KEY = "match.threshold"
 SURE = ("preview", "apply")
 SURE_KEY = "match.sure"
 # Two albums that would be renamed into one folder, copies of one release (decision 0075):
-# leave one where it is (the default), keep them apart, wait for the user, or put them together.
-SAME = ("leave", "apart", "wait", "together")
+# leave one where it is (the default), keep them apart, or wait for the user.
+SAME = ("leave", "apart", "wait")
+# A fourth choice until decision 0122, which put both into one folder. Rename kept them apart
+# all the same (0108), which is what a profile or a choice from before means now.
+TOGETHER = "together"
 SAME_KEY = "match.same_folder"
 # Why a match takes an album, in the order a plan names them: "again" for albums the user
 # chose to match again, from the Library page (Phase 12).
@@ -296,6 +299,11 @@ def _apart(detail: Any) -> tuple[Any, dict[str, Any], list[str]]:
         else:
             large[key], light[key] = value, _marked(key, value)
     return light, large, same
+
+
+def _apart_now(how: Any) -> Any:
+    """A choice for two copies, as it counts now (decision 0122)."""
+    return "apart" if how == TOGETHER else how
 
 
 def _quiet(_library: int | None = None) -> None:
@@ -1170,9 +1178,9 @@ class MatchService:
         """Copies of one release that would be renamed into one folder (decision 0075), as
         the library's profile says, or as the user chose for them: the better copy moves
         and the other is left where it is (leave), the other gets a folder named after its
-        format (apart), both wait in Review (wait), or both go in (together). The better
-        copy: one written there already, else lossless, else the higher bit rate. What a
-        pair changed is put back first, so a copy no longer paired waits as it did.
+        format (apart), or both wait in Review (wait). The better copy: one written there
+        already, else lossless, else the higher bit rate. What a pair changed is put back
+        first, so a copy no longer paired waits as it did.
 
         Told of after every pick, on the service's own thread, where every page waits for
         it: which albums share a folder is read from their briefs, and only those are read
@@ -1224,7 +1232,7 @@ class MatchService:
                     "state": detail.get("pair_was") or b["state"],
                     "chosen": chosen,
                     "detail": {k: v for k, v in detail.items() if not k.startswith("pair")},
-                    "choice": detail.get("pair_choice"),
+                    "choice": _apart_now(detail.get("pair_choice")),
                     "written": b["state"] in ("applied", "up to date"),
                     "where": (to[0] if to and to[0] is not None else b["folder"]).casefold(),
                     "tracks": {
@@ -1275,9 +1283,9 @@ class MatchService:
                 state = "review"
             elif m is not best and choice == "leave":
                 state = "left"
-            elif m is not best and choice in ("apart", "together"):
+            elif m is not best and choice == "apart":
                 detail["pair_chosen"] = chosen
-                chosen = self._moved_apart(library, m, best, ranked, choice)
+                chosen = self._moved_apart(library, m, best, ranked)
             self._waits(m, state, chosen, detail)
 
     def _quality(self, library: int, m: dict[str, Any]) -> tuple[int, int]:
@@ -1296,10 +1304,8 @@ class MatchService:
         m: dict[str, Any],
         best: dict[str, Any],
         ranked: list[dict[str, Any]],
-        choice: str,
     ) -> dict[str, Any]:
-        """A copy's changes kept apart (its folder named after its format, else numbered) or
-        put together (its file names numbered where the better copy's would clash)."""
+        """A copy's changes kept apart: its folder named after its format, else numbered."""
         album = self.libraries.album(library, m["folder"]) or {}
         formats = sorted({str(f.get("format") or "").upper() for f in album.get("files") or []})
         theirs = self.libraries.album(library, best["folder"]) or {}
@@ -1310,9 +1316,6 @@ class MatchService:
             if len(formats) == 1 and formats[0] and formats[0] not in best_formats
             else f" ({place})"
         )
-        taken = {
-            c["path"]["to"].casefold() for c in best["chosen"].get("changes") or [] if c.get("path")
-        }
         changes = []
         for change in m["chosen"].get("changes") or []:
             path = change.get("path")
@@ -1320,12 +1323,7 @@ class MatchService:
                 changes.append(change)
                 continue
             folder, _, name = path["to"].rpartition("/")
-            if choice == "apart":
-                to = f"{folder}{mark}/{name}" if folder else f"{name}"
-            else:
-                stem, dot, ext = name.rpartition(".")
-                clash = path["to"].casefold() in taken
-                to = f"{folder}/{stem} ({place}).{ext}" if clash and dot else path["to"]
+            to = f"{folder}{mark}/{name}" if folder else name
             changes.append({**change, "path": {**path, "to": to}})
         return {**m["chosen"], "changes": changes}
 
@@ -1645,6 +1643,25 @@ def match_hooks(service: MatchService) -> Hooks:
         return state not in _UNDER_WAY and job["id"] > spared
 
     return Hooks(prepare=prepare, record=record, again=again)
+
+
+def together_no_more(service: MatchService) -> None:
+    """As the service starts: a profile that put two copies of one release together keeps them
+    apart from now on, and copies that waited to go into one folder do too (decision 0122)."""
+    conn = service.proposals.conn
+    if service.settings is not None:
+        for (profile,) in conn.execute(
+            "SELECT id FROM library_profiles WHERE json_extract(settings, ?) = ?",
+            (f'$."{SAME_KEY}"', TOGETHER),
+        ).fetchall():
+            if (store := service.settings.of_profile(int(profile))) is not None:
+                store.put(SAME_KEY, _apart_now(TOGETHER))
+    for (library,) in conn.execute(
+        "SELECT DISTINCT library_id FROM proposals WHERE state IN ('sure', 'picked', 'left')"
+        " AND json_extract(detail, '$.pair.how') = ?",
+        (TOGETHER,),
+    ).fetchall():
+        service.pairs(int(library))
 
 
 def as_it_ends(service: MatchService) -> Callable[[Any, dict[str, Any]], Awaitable[None]]:
