@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -212,7 +213,7 @@ def test_what_is_damaged_inside(tmp_path: Path) -> None:
     found = plays.whole(tmp_path / "a.mp3", 200)
     assert found is not None
     assert found["why"].startswith("Damaged at 2 places, the first 0:50 into it")
-    # Less than two seconds of it is a small fault.
+    # Less than two seconds of it is skipped, and the file plays.
     data = bytearray(SORTS["a.mp3"])
     data[at : at + spot // 5] = lost[: spot // 5]
     (tmp_path / "a.mp3").write_bytes(data)
@@ -284,6 +285,99 @@ def test_a_flac_files_own_checksum(tmp_path: Path) -> None:
     path.write_bytes(other)
     found = plays.whole(path, 200)
     assert found is not None and found["why"].startswith("Damaged 0:")
+
+
+def hurt_flac(gone: tuple[int, int] = (0, 0), spots: Iterable[int] = ()) -> bytes:
+    """A minute of frames of a twentieth of a second, some of them gone, zeros in their place, and
+    a byte changed in others. Its checksum isn't silence's, which FLAC's program puts there."""
+    data = bytearray(made.flac(60, block=400))
+    data[30] ^= 1
+    at = [m.start() for m in re.finditer(rb"\xff\xf8", bytes(data))]
+    assert len(at) == 1200
+    for n in spots:
+        data[at[n] + (at[n + 1] - at[n]) - 4] ^= 0x55  # its sound
+    data[at[gone[0]] : at[gone[1]]] = bytes(at[gone[1]] - at[gone[0]])
+    return bytes(data)
+
+
+@pytest.mark.skipif(not HAS_FLAC, reason="needs flac, which the image has")
+@pytest.mark.parametrize(
+    ("gone", "spots", "why", "small"),
+    [
+        ((0, 0), (), plays.ANOTHER["why"], True),
+        ((0, 0), (100,), "Players skip for a moment 0:05 into it.", True),
+        ((0, 0), (100, 300, 302, 900), "Players skip at 4 places, the first 0:05 into it.", True),
+        ((0, 0), (0,), "Players skip for a moment 0:00 into it.", True),
+        ((0, 0), range(0, 780, 20), "Players skip at 39 places, the first 0:00 into it.", True),
+        (
+            (0, 0),
+            range(100, 1000, 20),
+            "Damaged at 45 places, the first 0:05 into it: players skip there.",
+            False,
+        ),
+        # Those in a row are one place, told of once.
+        ((0, 0), range(100, 139), "Players skip for a moment 0:05 into it.", True),
+        ((0, 0), range(100, 145), "Damaged 0:05 into it: players skip there, or stop.", False),
+        ((100, 130), (), "Players skip for a moment 0:05 into it.", True),
+        ((100, 160), (), "Damaged 0:05 into it: players skip there, or stop.", False),
+        ((100, 130), range(130, 145), "Damaged 0:05 into it: players skip there, or stop.", False),
+        ((0, 60), (), "Damaged 0:00 into it: players skip there, or stop.", False),
+        ((0, 30), (900, 902), "Players skip at 3 places, the first 0:00 into it.", True),
+        ((100, 130), (900,), "Players skip at 2 places, the first 0:05 into it.", True),
+        # In its last moment, which no one hears.
+        ((0, 0), (1195,), plays.ANOTHER["why"], True),
+    ],
+)
+def test_what_damage_takes_of_a_flac_file(
+    tmp_path: Path, gone: tuple[int, int], spots: Iterable[int], why: str, small: bool
+) -> None:
+    """Hundreds of damaged FLAC files that play were said not to (rc.33 findings)."""
+    (tmp_path / "a.flac").write_bytes(hurt_flac(gone, spots))
+    found = plays.whole(tmp_path / "a.flac", 60)
+    assert found is not None
+    assert (found["why"], found.get("small", False), found.get("plays", False)) == (
+        why,
+        small,
+        small,
+    )
+
+
+@pytest.mark.skipif(not (HAS_FLAC and HAS_FPCALC), reason="needs both, which the image has")
+def test_a_damaged_flac_file_that_plays_is_told_apart_as_it_is_loaded(tmp_path: Path) -> None:
+    for name, gone in (("little", (20, 50)), ("much", (20, 70))):
+        (tmp_path / f"{name}.flac").write_bytes(hurt_flac(gone))
+    found = plays.begin(dict.fromkeys(sorted(tmp_path.iterdir())))
+    assert [w and (w["kind"], w.get("small", False)) for w in found.values()] == [
+        ("damaged", True),
+        ("damaged", False),
+    ]
+
+
+def test_which_of_a_flac_files_frames_are_gone(tmp_path: Path) -> None:
+    path = tmp_path / "a.flac"
+    data = made.flac(60, block=400)
+    at = [m.start() for m in re.finditer(rb"\xff\xf8", data)]
+
+    def walked(changed: bytes, total: int = 480_000) -> tuple[int, int, dict[int, int]]:
+        path.write_bytes(changed)
+        block, frames, gaps = plays._walked(path, total)
+        ends = [f.end for f in frames.values()]
+        assert ends.count(None) == len(gaps) - (0 in gaps)  # of the frame before each
+        return block, len(frames), gaps
+
+    # All but the last, shorter than any but silence is.
+    assert walked(data) == (400, 1199, {})
+    assert walked(data[: at[5]] + data[at[9] :]) == (400, 1195, {2000: 3600})
+    # Something before its music, or bytes in it that look like a frame's, are no gap.
+    assert walked(data[:42] + b"left" * 900 + data[42:]) == (400, 1199, {})
+    like = data[at[900] : at[900] + 12]
+    assert walked(data[: at[5]] + like + data[at[5] :]) == (400, 1199, {})
+    # Its beginning gone is one; numbers that go on from a longer file's, whole, aren't.
+    assert walked(data[:42] + bytes(at[9] - 42) + data[at[9] :]) == (400, 1190, {0: 3600})
+    assert walked(data[:42] + data[at[9] :]) == (400, 1190, {})
+    assert plays._walked(path, 480_000)[1][0].at == 42
+    path.write_bytes(data[:42])
+    assert plays._walked(path, 480_000) == (0, {}, {0: 480_000})
 
 
 @pytest.mark.skipif(not (HAS_FLAC and HAS_FPCALC), reason="needs both, which the image has")
