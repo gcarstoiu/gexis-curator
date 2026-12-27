@@ -16,7 +16,7 @@
    * @type {{ run: Run, library: number, one?: boolean, show?: ((folders: string[]) => void) | null }} */
   let { run, library, one = false, show = null } = $props();
 
-  let found = $state.raw(/** @type {{ files: Silent[], to: string, how: 'copy' | 'move', root: string } | null} */ (null));
+  let found = $state.raw(/** @type {{ files: Silent[], small: number, few: Silent[], to: string, how: 'copy' | 'move', root: string } | null} */ (null));
   let fault = $state('');
   let putting = $state(false);
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
@@ -36,8 +36,9 @@
   });
   $effect(() => reading.stop);
   const files = $derived((found?.files ?? []).filter((f) => !f.plays));
-  // Those that play, a little of them missing or skipped (decision 0124).
-  const small = $derived((found?.files ?? []).filter((f) => f.small));
+  // Those that play though they are damaged (decision 0124): how many, and the first of them,
+  // as they can be thousands.
+  const small = $derived(found?.small ?? 0);
   const folders = $derived([...new Set(files.map((f) => f.folder))]);
   const tiles = $derived([
     { n: run.written, label: run.written === 1 ? 'plays from beginning to end' : 'play from beginning to end', hint: '' },
@@ -63,9 +64,9 @@
     </div>
   {/if}
 {/if}
-{#if small.length}
-  <p class="cq-sub" style="margin: 0;"><strong>{small.length === 1 ? 'One file plays, with a small fault.' : `${n(small.length)} files play, with a small fault.`}</strong> Nothing needs doing. {small.length === 1 ? 'It is' : 'They are'} listed in the health report.</p>
-  <SilentRows files={small} first={10} />
+{#if found && small}
+  <p class="cq-sub" style="margin: 0;"><strong>{small === 1 ? 'One file plays, but is damaged.' : `${n(small)} files play, but are damaged.`}</strong> That can’t be repaired; a new copy from the original source would be whole. {small === 1 ? 'It is' : 'They are'} listed in the health report.</p>
+  <SilentRows files={found.few} first={10} />
 {/if}
 {#if putting && found}
   <QuarantineSheet {library} {files} to={found.to} how={found.how} root={found.root} close={() => (putting = false)} />

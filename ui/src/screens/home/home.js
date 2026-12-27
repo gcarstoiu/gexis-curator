@@ -13,6 +13,7 @@ export const AREA = {
   artwork: 'is-covers',
   split: 'is-files',
   unreadable: 'is-files',
+  flaws: 'is-files',
   shorter: 'is-files',
   formats: 'is-files',
   parts: 'is-files',
