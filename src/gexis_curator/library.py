@@ -2444,10 +2444,10 @@ def standing(libraries: Libraries, library: int, report: dict[str, Any]) -> dict
             "file": name,
             "message": f"{name}: {wrong.get('why') or f['error']}",
         }
-        if wrong.get("small"):
-            flaws.append(found)
+        if f["name"] in ignored.get(f["folder"], ()):
+            left.append(found)
         else:
-            (left if f["name"] in ignored.get(f["folder"], ()) else told).append(found)
+            (flaws if wrong.get("small") else told).append(found)
     now = {"unreadable": told, "flaws": flaws}
     sections = [{**s, "findings": now.get(s["section"], s["findings"])} for s in report["sections"]]
     if flaws and all(s["section"] != "flaws" for s in sections):
@@ -2462,7 +2462,7 @@ def standing(libraries: Libraries, library: int, report: dict[str, Any]) -> dict
             {
                 "section": "ignored",
                 "title": "Albums with files left as they are",
-                "about": "Files that don’t play, no longer flagged at your choice. "
+                "about": "Files that don’t play or are damaged, no longer flagged at your choice. "
                 "Identifying and editing skip those that can’t be read.",
                 "source": "built in",
                 "findings": left,

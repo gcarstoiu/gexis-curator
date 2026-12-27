@@ -169,16 +169,17 @@ async def show(request: web.Request) -> web.Response:
     folders: list[str] | None = None
     if (job := request.query.get("job", "")).isdigit():
         folders = await asyncio.to_thread(_played_by, service, number, int(job))
-    files = await asyncio.to_thread(_files, service, number, folders, folders is not None)
-    if "name" in request.query:  # one of them, from the health report
+    one = "name" in request.query  # one of them, from the health report
+    files = await asyncio.to_thread(_files, service, number, folders, one or folders is not None)
+    if one:
         asked = f"{request.query.get('folder', '')}/{request.query['name']}"
         files = [f for f in files if f"{f['folder']}/{f['name']}" == asked]
     looked: list[dict[str, Any]] = []
     again = request.query.get("again") == "1"
     # Damaged ones that play can be thousands: a health check's are told by their number, and the
     # first of them as they are known; the health report has them all.
-    small = [f for f in files if (f["wrong"] or {}).get("small")]
-    files = [f for f in files if not (f["wrong"] or {}).get("small")]
+    small = [f for f in files if not one and (f["wrong"] or {}).get("small")]
+    files = [f for f in files if one or not (f["wrong"] or {}).get("small")]
     if files:
         params = {"root": library["folder"], "files": files, "again": again}
         outcome, looked, _ = await request.app[SCHEDULER_KEY].ask("unread", "unread", "", params)
@@ -187,7 +188,7 @@ async def show(request: web.Request) -> web.Response:
     _keep(service, number, looked)
 
     def fine(f: Mapping[str, Any]) -> bool:
-        return f["kind"] == "well" or bool(f.get("small"))
+        return f["kind"] == "well" or (not one and bool(f.get("small")))
 
     kept = request.app[SOURCES_KEY].get(SETTING)
     to = await asyncio.to_thread(place_for, service, library, kept)
@@ -302,7 +303,7 @@ async def quarantine(request: web.Request) -> web.Response:
         settings.put(SETTING, str(to))
     if not _may(to):
         return refuse("readonly", "nothing can be written there. Choose another folder.", 422)
-    there = {(f["folder"], f["name"]) for f in _files(service, int(library["id"]))}
+    there = {(f["folder"], f["name"]) for f in _files(service, int(library["id"]), small=True)}
     names: dict[str, list[str]] = {}
     whys: dict[str, dict[str, str]] = {}
     for one in body["files"]:

@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 import sounds_for_tests as made
 from mediafile import MediaFile
-from test_health import WHOLE, albums, damaged, listed, track
+from test_health import WHOLE, damaged, listed, track
 from test_health import wrong as counted
 from test_unread import BROKEN, Client, ClientMaker, album, posted, rows, said, service
 
@@ -102,7 +102,8 @@ async def test_a_file_only_left_for_quarantine_goes_by_what_is_wrong_with_it(
     data = (folder / "02.mp3").read_bytes()
     (folder / "02.mp3").write_bytes(data[: len(data) // 2])
     client = await service(aiohttp_client, tmp_path, "copy")
-    found = (await said(client, "/api/libraries/1/unreadable"))["files"]
+    [(name, why)] = (await listed(client)).items()
+    found = [{"folder": "Band/Tide", "name": name.rsplit("/", 1)[1], "why": why}]
     await posted(client, "/api/libraries/1/quarantine", {"files": found})
     retagged(folder / "02.mp3")
     await posted(client, "/api/libraries/1/scan", {})
@@ -213,22 +214,22 @@ async def test_files_said_not_to_play_are_looked_at_again_after_an_update(
             (json.dumps(wrong), played, name),
         )
     for statement in (*SCHEMA[36], *SCHEMA[37]):
-        conn.execute(statement)
+        if not statement.startswith("CREATE"):
+            conn.execute(statement)
     client.app[SERVICE_KEY].libraries.touched(1, shape=False)
-    told_now = {"Band/Tide/04.mp3": inside["why"]}
-    assert (await listed(client), await counted(client)) == (told_now, 1)
-    assert (await rows(client))["Band/Tide"]["broken"] == ["04.mp3"]
-    assert (await albums(client))["Tide"]["wrong"] == 1
+    names = [f"0{n}.mp3" for n in range(1, 6)]
+    assert (await listed(client), await counted(client)) == ({}, 0)
+    assert (await rows(client))["Band/Tide"]["broken"] == []
     asked = client.app[SERVICE_KEY].libraries.wrong(1, unlooked=True)
-    assert [f["name"] for f in asked if not f["looked"]] == ["01.mp3", "02.mp3", "03.mp3"]
-    # What playing it whole told stays; one that only has another checksum plays.
-    assert client.app[SERVICE_KEY].libraries.stale(1, "Band/Tide") == {"01.mp3", "02.mp3", "03.mp3"}
+    assert [f["name"] for f in asked if not f["looked"]] == names
+    assert client.app[SERVICE_KEY].libraries.stale(1, "Band/Tide") == set(names)
+    # Those a health check played are played whole once more.
     await unread._renew(client.app)
-    assert await listed(client) == {"Band/Tide/02.mp3": short, "Band/Tide/04.mp3": inside["why"]}
+    assert await listed(client) == {"Band/Tide/02.mp3": short}
     assert client.app[SERVICE_KEY].libraries.stale(1) == set()
     report = (await said(client, "/api/libraries/1/report"))["report"]
     told = {s["section"]: [f.get("file") for f in s["findings"]] for s in report["sections"]}
-    assert (told["unreadable"], told["flaws"]) == (["02.mp3", "04.mp3"], ["05.mp3"])
+    assert (told["unreadable"], told["flaws"]) == ([], ["02.mp3"])
     # Also in a report from before there was a section for them.
     libraries = client.app[SERVICE_KEY].libraries
     old = {**report, "sections": [s for s in report["sections"] if s["section"] != "flaws"]}
@@ -283,23 +284,25 @@ async def test_flac_files_said_to_be_damaged_are_measured_after_an_update(
     conn.execute("UPDATE files SET wrong = ?", (before,))
     conn.execute("UPDATE files SET played = '2026-12-27T10:00:00+00:00' WHERE name < '3'")
     for statement in SCHEMA[37]:
-        conn.execute(statement)
+        if not statement.startswith("CREATE"):
+            conn.execute(statement)
     libraries.touched(1, shape=False)
     assert (await listed(client), await counted(client)) == ({}, 0)
     with caplog.at_level("INFO"):
         await unread._renew(client.app)
     assert "3 files said to be damaged are looked at again" in caplog.text
-    assert "of 3 files looked at again 0 are whole, 1 play but are damaged, 2 don’t play" in (
+    assert "of 3 files looked at again 0 are whole, 3 play but are damaged, 0 don’t play" in (
         caplog.text
     )
     assert await listed(client) == {
-        "Band/Tide/2.flac": "Damaged 0:15 into it: players skip there, or stop.",
-        "Band/Tide/3.flac": "Damaged 0:00 into it: players skip there, or stop.",
+        "Band/Tide/1.flac": "A dropout of 0.5 s, 0:15 into it.",
+        "Band/Tide/2.flac": "A dropout of 5.0 s, 0:15 into it.",
+        "Band/Tide/3.flac": "A dropout of 3.0 s, 0:00 into it.",
     }
-    assert await counted(client) == 2
+    assert await counted(client) == 0
     report = (await said(client, "/api/libraries/1/report"))["report"]
     told = {s["section"]: [f.get("file") for f in s["findings"]] for s in report["sections"]}
-    assert (told["unreadable"], told["flaws"]) == (["2.flac", "3.flac"], ["1.flac"])
+    assert (told["unreadable"], told["flaws"]) == ([], ["1.flac", "2.flac", "3.flac"])
     played = conn.execute("SELECT name FROM files WHERE played > '2026-12-27T11'").fetchall()
     assert [str(row[0]) for row in played] == ["1.flac", "2.flac"]
 

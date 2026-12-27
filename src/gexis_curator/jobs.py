@@ -2032,6 +2032,7 @@ CAME = {
     "partly deleted": "deleted in part",
     "plays": "playing from beginning to end",
     "broken": "with files that don't play",
+    "hurt": "damaged, though they play",
     "refused": "left as they are",
 }
 

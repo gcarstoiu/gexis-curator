@@ -436,6 +436,14 @@ def told(f: Mapping[str, Any]) -> str:
     return "" if wrong.get("plays") or wrong.get("left") else faulty(f)
 
 
+def hurt(f: Mapping[str, Any]) -> str:
+    """What is said of the damage in a file that plays all the same."""
+    wrong = f.get("wrong") or {}
+    if not wrong.get("small") or wrong.get("left") or not f.get("looked", True):
+        return ""
+    return str(wrong["why"])
+
+
 def unplayable(albums: Sequence[Album]) -> list[Finding]:
     """Files that don't play, by how far they were looked at: their beginning and end as they
     are loaded, all of them by the health check."""
@@ -452,10 +460,10 @@ def flaws(albums: Sequence[Album]) -> list[Finding]:
     """Files that play though they are damaged (decision 0124): a moment skipped, a little of the
     end missing, or a checksum that is another."""
     return [
-        {"album": album["folder"], "file": f["name"], "message": f"{f['name']}: {wrong['why']}"}
+        {"album": album["folder"], "file": f["name"], "message": f"{f['name']}: {why}"}
         for album in albums
         for f in _readable(album)
-        if (wrong := f.get("wrong") or {}).get("small") and f.get("looked", True)
+        if (why := hurt(f))
     ]
 
 

@@ -7,29 +7,21 @@ As a file is loaded, its first seconds are decoded and its end is looked for: wh
 is to end by what the file says of itself, and what is there. The health check decodes it from
 beginning to end; a FLAC file's checksum then says whether it is still what was recorded.
 
-fpcalc decodes with FFmpeg's decoders. It says nothing of an MP3 or Ogg file that stops early
-or skips (checked with version 1.5.1 on 26 December 2026), so those files' own parts, their
-frames and pages, are followed here.
-
 A look at the beginning and the end only gives reason to doubt a file (decision 0124): what a
 file says of its length can be wrong while its music is whole, and fpcalc gives up at the first
-thing it can't decode, which players pass over. Its music settles it: an MP3's frames counted, a
-FLAC file decoded by FLAC's own program, and whether the last of it was broken off.
+thing it can't decode, which players pass over. Its music settles it: an MP3's frames counted,
+whether the last of it was broken off, and the file decoded whole.
 
-A file can be damaged and play: players skip what they can't decode, often a tenth of a second
-here and there. How much is lost is measured, and such a file is told apart from one that doesn't
-play."""
+A file can be damaged and play: players skip what they can't decode. How much of it is lost, and
+how likely that is heard, is measured (hear.py, decision 0125)."""
 
 from __future__ import annotations
 
 import contextlib
 import json
-import re
 import struct
 import subprocess
 import time
-import zlib
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -38,6 +30,7 @@ from typing import Any, BinaryIO
 
 import mutagen
 
+from .hear import CLEARLY, HARDLY, PROBABLY, SILENT, Gap, Heard, hear, patience
 from .mend import _RATES, Mended, _first_frame, _flac_frame, _frame, begins_well
 from .mend import of as mended
 from .slots import SlotClient
@@ -48,12 +41,10 @@ FIRST = 5
 MISSING = 0.5
 # Nor zeros at the end, in a file that doesn't say how long it is, for less than this.
 SILENCE = 2.0
-# A file plays all the same with less than this missing, in seconds and as a share of it: it is
-# damaged, but only the health report tells of it.
-MUCH, SHARE = 10.0, 0.1
-# So does one whose damaged spots take less than this in all.
-SPOTS = 2.0
-# Nor an MP3's or Ogg file's damaged spots that take less than this in all.
+# Missing at the end, in seconds and as a share of the file: anyone hears it; less than SOME is
+# hardly heard.
+MUCH, SHARE, SOME = 10.0, 0.1, 2.0
+# Nor what an MP3 loses in all where two were made one, with a tag left between them.
 SKIPPED = 0.1
 TAIL = 1 << 17
 CHUNK = 1 << 20
@@ -157,6 +148,20 @@ def _flac_end(f: BinaryIO, size: int) -> End | None:
                 return None
             return End(seconds=there / rate, share=there / total, zeros=whole < end)
     return End(share=(whole - begins) / max(1, end - begins), zeros=True) if whole < end else None
+
+
+def _first(f: BinaryIO, begins: int) -> tuple[int, int] | None:
+    """Where the first frame a FLAC file has begins in its music, and how much it holds, in
+    samples; None where none is found."""
+    size = _block(f, begins)
+    f.seek(_music(f, begins))
+    music = f.read(TAIL)
+    at = music.find(b"\xff")
+    while at >= 0:
+        if _flac_frame(music[at : at + 24]):
+            return _samples(music[at : at + 24], size, 1 << 40)
+        at = music.find(b"\xff", at + 1)
+    return None
 
 
 def _block(f: BinaryIO, begins: int) -> int:
@@ -535,7 +540,8 @@ def sort_of(path: Path) -> bytes:
     return b"mp3" if _frame(head) is not None else b""
 
 
-# What is said of damage that few hear: the file plays, and only the health report tells of it.
+# What a file that plays though it is damaged is told by: the health report's and Identify's lists
+# of those, by how likely it is heard (grade, hear.py).
 SMALL = {"plays": True, "small": True}
 
 
@@ -545,7 +551,7 @@ def _early(end: End | None, length: float) -> dict[str, Any] | None:
         return None
     if end.share is None:
         why = f"Stops early, after {clock(length)}: the rest of it is missing."
-        return {"kind": "short", "why": why, "have": round(length)}
+        return {"kind": "short", "why": why, "have": round(length), "grade": PROBABLY} | SMALL
     missing = (1 - end.share) * length
     if end.seconds is not None:
         missing = max(0.0, length - end.seconds)
@@ -554,13 +560,14 @@ def _early(end: End | None, length: float) -> dict[str, Any] | None:
     if length < 1 or round(length - missing) == round(length):
         return None
     little = missing < MUCH and missing < SHARE * length
+    grade = (HARDLY if missing < SOME else PROBABLY) if little else CLEARLY
     why = "Stops a little early: " if little else "Stops early: "
     if end.zeros:
         why += f"the last {clock(missing)} are zeros."
     else:
         why += f"{clock(length - missing)} of {clock(length)} are there."
-    found = {"kind": "short", "why": why, "of": round(length), "have": round(length - missing)}
-    return found | SMALL if little else found
+    of = {"of": round(length), "have": round(length - missing)}
+    return {"kind": "short", "why": why, **of, "grade": grade} | SMALL
 
 
 # Decoding ------------------------------------------------------------------------------
@@ -614,7 +621,11 @@ def _said_by(done: subprocess.CompletedProcess[bytes]) -> _Heard:
     return _Heard(opened=not any(words in said for words in _NO_MUSIC))
 
 
-NOT_OPENED = {"kind": "open", "why": "Can’t be opened: players make no music of it."}
+NOT_OPENED = {
+    "kind": "open",
+    "why": "Can’t be opened: players make no music of it.",
+    "grade": SILENT,
+}
 
 
 def begin(paths: Mapping[Path, Mended | None]) -> dict[Path, dict[str, Any] | None]:
@@ -647,27 +658,16 @@ def _at_first(path: Path, heard: _Heard | None) -> dict[str, Any] | None:
         return None
     try:
         _read(path, 8 * CHUNK)
+        # Heard with others in one go, or while much else went on: once more, alone, and whole.
+        came = hear(path, patience(path))
         sort = sort_of(path)
-        wait = 120 + path.stat().st_size / (5 * CHUNK)  # hours of high resolution take minutes
+        if came is not None:
+            came = _with_what_was_skipped(came, path, sort)
     except OSError:
         return None  # the disk's fault, which may pass
-    # Heard with others in one go, or while much else went on: once more, alone.
-    heard = _decoded(path, FIRST, 25)
-    if heard is None or (heard.opened and not heard.fault):
-        return None
-    if sort == b"flac":
-        try:
-            found = _by_flac(path, wait)
-        except OSError:
-            return None
-        if found is not None:
-            return found.told()  # nothing where all its music is there, whatever stands before it
-    if not heard.opened:
-        return dict(NOT_OPENED)
-    if sort == b"mp3":
-        return None
-    why = "Damaged in its first seconds: players skip there, or don’t begin."
-    return {"kind": "damaged", "why": why, "at": 0}
+    if came is None:
+        return None if heard.opened else dict(NOT_OPENED)
+    return _damage(came, sort)
 
 
 def ends(path: Path, length: float) -> dict[str, Any] | None:
@@ -677,34 +677,11 @@ def ends(path: Path, length: float) -> dict[str, Any] | None:
     return None
 
 
-_AFTER = re.compile(rb"after processing (\d+) samples")
-
-
-@dataclass(frozen=True)
-class _Flac:
-    """What FLAC's own program made of a file: the places in its music it couldn't decode, in
-    seconds, and how much is lost there; and whether the music has the file's checksum, None
-    where it has none."""
-
-    same: bool | None
-    places: tuple[float, ...] = ()
-    lost: float = 0.0
-
-    def told(self) -> dict[str, Any] | None:
-        if self.same or not self.places:
-            return None
-        tell = _skips if self.lost < SPOTS else _damaged
-        return tell(self.places[0], len(self.places))
-
-
-def _by_flac(path: Path, wait: float) -> _Flac | None:
-    """A FLAC file decoded by FLAC's own program, past what it can't decode, as players do; None
-    where the program isn't there, or can't begin."""
+def _same(path: Path, wait: float) -> bool | None:
+    """Whether a FLAC file's music has the checksum it was made with, by FLAC's own program, which
+    passes over what it can't decode, as players do; None where it has none, or the program isn't
+    there or didn't end."""
     try:
-        with path.open("rb") as f:
-            f.seek(playing_info(f) + 18)
-            packed = int.from_bytes(f.read(8), "big")
-        rate, total = packed >> 44, packed & ((1 << 36) - 1)
         done = subprocess.run(  # noqa: S603
             ["flac", "--test", "--silent", "--decode-through-errors", str(path)],  # noqa: S607
             capture_output=True,
@@ -713,125 +690,11 @@ def _by_flac(path: Path, wait: float) -> _Flac | None:
         )
     except OSError, subprocess.SubprocessError:
         return None
-    if not rate:
+    if b"MD5 signature mismatch" in done.stderr:
+        return False
+    if done.returncode or b"cannot check MD5" in done.stderr:
         return None
-    errors = sorted({int(n) for n in _AFTER.findall(done.stderr)})
-    another = b"MD5 signature mismatch" in done.stderr
-    if done.returncode and not any(errors) and not another:
-        return None  # it said nothing of the music
-    same = None if b"cannot check MD5" in done.stderr else not another
-    if same or not errors:
-        return _Flac(same)
-    return _Flac(same, *_skipped(path, errors, rate, total))
-
-
-def _skipped(
-    path: Path, errors: Sequence[int], rate: int, total: int
-) -> tuple[tuple[float, ...], float]:
-    """The places a FLAC file is damaged at, and how much of its music is lost there, in seconds.
-    errors: after how many samples FLAC's program came to something it couldn't decode. It names
-    the first of several in a row, so those that follow are looked at until one is whole. Once
-    too much is lost for the file to play as it should, how much isn't gone after further."""
-    block, frames, gaps = _walked(path, total)
-    # What stands after the last of the music that is heard is no damage to it: players pass over
-    # it, and over what stands before the first, where every frame is whole.
-    last = total - MISSING * rate if total else float("inf")
-    lost, places = 0, dict[int, int]()  # where each begins, and where whole frames go on
-
-    def through(f: BinaryIO, n: int) -> int:
-        """From a place on, past what is lost there: where the next whole frame begins."""
-        nonlocal lost
-        if lost >= SPOTS * rate or (n not in gaps and n not in frames):
-            lost += block
-            return n + block
-        now = n
-        while lost < SPOTS * rate:
-            if now in gaps:
-                lost, now = lost + gaps[now] - now, gaps[now]
-                continue
-            frame = frames.get(now)
-            if frame is None or _is_whole(f, frame, told=now == n):
-                break
-            lost, now = lost + frame.size, now + frame.size
-        return now
-
-    with path.open("rb") as f:
-        begun = through(f, 0) if 0 in gaps or 0 in errors else 0
-        if begun:
-            places[0] = begun
-        done = begun
-        # Lost at the beginning, it isn't counted by FLAC's program; further in, it is.
-        for n in sorted({*(e + begun for e in errors if e), *gaps}):
-            if done <= n < last and (on := through(f, n)) > n:
-                places[n] = done = on
-    return tuple(n / rate for n in places), lost / rate
-
-
-@dataclass(frozen=True)
-class _FlacFrame:
-    """Where a FLAC frame begins and ends in its file, the end None where what follows isn't the
-    next one; and how many samples it holds."""
-
-    at: int
-    end: int | None
-    size: int
-
-
-def _is_whole(f: BinaryIO, frame: _FlacFrame, told: bool) -> bool:
-    """By its checksum; one whose end isn't known by whether it was told of."""
-    if frame.end is None:
-        return not told
-    f.seek(frame.at)
-    return not _crc16(f.read(frame.end - frame.at))
-
-
-# Where a FLAC frame may begin.
-_SYNC = re.compile(rb"\xff[\xf8\xf9]")
-
-
-def _walked(path: Path, total: int) -> tuple[int, dict[int, _FlacFrame], dict[int, int]]:
-    """How many samples most of a FLAC file's frames hold; its frames, by the first of theirs;
-    and the samples no frame is there for, from the first to the one after the last, by the
-    numbers the others give. Found by their first bytes, which are few: a file's sound isn't gone
-    through here."""
-    heads: list[tuple[int, bytes]] = []
-    with path.open("rb") as f:
-        pos = begins = _music(f, playing_info(f))
-        f.seek(pos)
-        piece = f.read(8 * CHUNK)
-        while piece:
-            more = f.read(8 * CHUNK)
-            held = piece + more[:32]
-            for m in _SYNC.finditer(held):
-                if m.start() >= len(piece):
-                    break
-                if _flac_frame(head := held[m.start() : m.start() + 32]):
-                    heads.append((pos + m.start(), head))
-            pos, piece = pos + len(piece), more
-    sizes = Counter(one[1] for _at, head in heads if (one := _samples(head, 1, 0)))
-    if not sizes:
-        return 0, {}, {0: total} if total else {}
-    [(block, _n)] = sizes.most_common(1)
-    found = [(at, *(_samples(head, block, total or 1 << 40) or (0, 0))) for at, head in heads]
-    # Cut out of a longer file as it was, it goes on with that one's numbers.
-    now = first = found[0][1] if found[0][0] == begins else 0
-    frames: dict[int, _FlacFrame] = {}
-    gaps: dict[int, int] = {}
-    before: tuple[int, int, int] | None = None
-    for n, (at, start, size) in enumerate(found):
-        if start < now:
-            continue  # bytes that look like a frame's
-        if start > now:
-            # So may these: the next one there goes on from it, if it is one.
-            if not any(start + size == other for _at, other, _size in found[n + 1 : n + 4]):
-                continue
-            gaps[now - first] = start - first
-        if before is not None:
-            frames[before[1]] = _FlacFrame(before[0], at if start == now else None, before[2])
-        before, now = (at, start - first, size), start + size
-    if before is not None:
-        frames[before[1]] = _FlacFrame(before[0], pos, before[2])
-    return block, frames, gaps
+    return True
 
 
 def _music(f: BinaryIO, begins: int) -> int:
@@ -890,93 +753,69 @@ def _frame_after(data: bytes, pos: int, end: int) -> int | None:
     return None
 
 
-# Each byte with its bits in the other order: Ogg's checksum is zlib's the other way round.
-_TURNED = bytes(int(f"{n:08b}"[::-1], 2) for n in range(256))
-
-
-def _ogg_sum(page: bytes) -> int:
-    turned = (page[:22] + b"\0\0\0\0" + page[26:]).translate(_TURNED)
-    found = zlib.crc32(turned, 0xFFFFFFFF) ^ 0xFFFFFFFF
-    return int(f"{found:032b}"[::-1], 2)
-
-
-def _pages(data: bytes, length: float) -> tuple[float, bool, bool] | None:
-    """An Ogg file's pages from the first to the last: where the first damaged one is, as a
-    share of its time, whether any is, and whether the last is there. A recording of a station
-    begins with the pages that say what it is, and goes on where the station was: the numbers
-    leap there, and nothing is missing."""
-    pos = last = top = 0
-    first: int | None = None
-    final, numbers = False, dict[bytes, int]()
-    begun: set[bytes] = set()  # the streams whose music has begun
-    while pos + 27 <= len(data):
-        head = data[pos : pos + 27]
-        end = pos + 27 + head[26] + sum(data[pos + 27 : pos + 27 + head[26]])
-        stream, number = head[14:18], int.from_bytes(head[18:22], "little")
-        good = (
-            head[:4] == b"OggS"
-            and end <= len(data)
-            and _ogg_sum(data[pos:end]) == int.from_bytes(head[22:26], "little")
-        )
-        before = numbers.get(stream, number - 1)
-        if good and (before == number - 1 or (before < number and stream not in begun)):
-            granule = int.from_bytes(head[6:14], "little", signed=True)
-            if granule > 0:
-                begun.add(stream)
-                last = granule
-            top = max(top, last)
-        elif first is None:
-            first = last
-        if good:
-            numbers[stream], final, pos = number, bool(head[5] & 4), end
-            continue
-        final = False
-        pos = data.find(b"OggS", pos + 1)
-        if pos < 0:
-            break
-    if first is None:
-        return None if final else (length, False, False)
-    return (length * first / top if top else 0.0, True, final)
-
-
-def _inside(path: Path, sort: bytes, length: float) -> dict[str, Any] | None:
-    """What fpcalc doesn't tell: where an MP3's frames or an Ogg file's pages break off."""
+def _with_what_was_skipped(came: Heard, path: Path, sort: bytes) -> Heard:
+    """What the decoder passes over without a word: bytes in an MP3 that are no frame's, from
+    which it goes on as if nothing had been there; and a FLAC file's beginning, where the first
+    frame there is isn't the first by its number."""
+    if not came.opened:
+        return came
     if sort == b"mp3":
         data = path.read_bytes()
         with path.open("rb") as f:
             start, end = _mp3_begins(f, len(data)), _tags_at_the_end(f, len(data))
-        if start is None:
-            return None
-        _played, breaks, _rest = _frames(data, start, end)
-        if (lost := sum(lost for _, lost in breaks)) >= SKIPPED:
-            tell = _skips if lost < SPOTS else _damaged
-            return tell(breaks[0][0], len(breaks))
-    if sort == b"ogg":
-        found = _pages(path.read_bytes(), length)
-        if found is not None and found[1]:
-            return _damaged(found[0])
-    return None
+        breaks = _frames(data, start, end)[1] if start is not None else []
+        if sum(lost for _at, lost in breaks) > came.lost:
+            return came.but([Gap(at, lost, 0.0) for at, lost in breaks])
+    if sort == b"flac" and came.end < came.length:
+        with path.open("rb") as f:
+            begins = playing_info(f)
+            first = _first(f, begins)
+            f.seek(begins + 18)
+            rate = int.from_bytes(f.read(8), "big") >> 44
+        # What stood there instead can have been taken for a frame.
+        lead = came.gaps[0].took if came.gaps and not came.gaps[0].at else 0.0
+        took = first[0] / rate if first is not None and rate else 0.0
+        # No more than is missing: cut out of a longer file, it goes on with that one's numbers.
+        if 0 < took <= came.length - came.end + lead + 0.1:
+            later = [Gap(g.at + took - lead, g.took, g.loud) for g in came.gaps if g.at]
+            return came.but([Gap(0.0, took, 0.0), *later], came.end + took - lead)
+    return came
 
 
-def _damaged(at: float | None, places: int = 1) -> dict[str, Any]:
-    if at is None:
-        return {"kind": "damaged", "why": "Damaged inside: players skip there, or stop."}
-    if places > 1:
-        why = f"Damaged at {places:,} places, the first {clock(at)} into it: players skip there."
+def _damage(came: Heard, sort: bytes) -> dict[str, Any] | None:
+    """What a file's damage inside is told as, by what came of it as it was decoded whole."""
+    if not came.opened:
+        return dict(NOT_OPENED)
+    if came.gaps and not came.more and came.gaps[-1].at >= came.length - MISSING > 0:
+        came = came.but(came.gaps[:-1])  # in its last moment, which no one hears
+    grade = came.grade()
+    if not grade or (sort == b"mp3" and grade == HARDLY and came.lost < SKIPPED):
+        return None
+    places, first = came.places, came.gaps[0].at if came.gaps else 0.0
+    if not places:
+        why = "Loud noise in it, where it is damaged."
+    elif places == 1:
+        why = f"A dropout of {came.lost:.1f} s, {clock(first)} into it."
     else:
-        why = f"Damaged {clock(at)} into it: players skip there, or stop."
-    return {"kind": "damaged", "why": why, "at": round(at)}
-
-
-def _skips(at: float, places: int = 1) -> dict[str, Any]:
-    """Damage that takes a moment: the file plays."""
-    where = f"at {places:,} places, the first" if places > 1 else "for a moment"
-    why = f"Players skip {where} {clock(at)} into it."
-    return {"kind": "damaged", "why": why, "at": round(at)} | SMALL
+        why = (
+            f"{places:,} dropouts, {came.lost:.1f} s lost in all, the longest {came.longest:.1f} s,"
+            f" the first {clock(first)} into it."
+        )
+    return {
+        "kind": "damaged",
+        "why": why,
+        "at": round(first),
+        "grade": grade,
+        "count": places,
+        "lost": round(came.lost, 2),
+        "longest": round(came.longest, 2),
+        "places": came.line(),
+    } | SMALL
 
 
 ANOTHER = SMALL | {
     "kind": "checksum",
+    "grade": HARDLY,
     "why": "Plays, but doesn’t hold what was recorded: its checksum is another.",
 }
 
@@ -986,36 +825,29 @@ def whole(path: Path, length: float, mended: Mended | None = None) -> dict[str, 
     nothing. An error of the disk is raised, as it says nothing of the file."""
     with begins_well(path, mended) as playing:
         sort = sort_of(playing)
-        wait = 120 + length  # far slower than it plays, something else is wrong
+        wait = patience(playing)
+        same = _same(playing, wait) if sort == b"flac" else None
+        if same:
+            return None  # all that was recorded, whatever the file says of its length
         early = _early(end_of(playing, sort), length)
-        if sort == b"flac" and (came := _by_flac(playing, wait)) is not None:
-            if came.same:
-                return None  # all that was recorded, whatever the file says of its length
-            hurt = came.told()
-            if hurt is not None:
-                _read(playing)
-            # Where it ends too soon is where nothing more could be decoded; and that is told
-            # before a moment's damage.
-            if early is not None and (
-                hurt is None
-                or hurt["at"] >= early.get("have", 0) - 1
-                or (hurt.get("small") and not early.get("small"))
-            ):
-                return early
-            return hurt or (dict(ANOTHER) if came.same is False else None)
-        heard = _decoded(playing, 0, wait)
-        if heard is not None and not heard.opened:
-            _read(playing)
-            return dict(NOT_OPENED)
-        inside = _inside(playing, sort, length)
-        if early is not None and (inside is None or inside["at"] >= early.get("have", 0) - 1):
-            return early
-        if inside is not None:
-            return inside
-        if heard is not None and heard.fault and sort not in (b"mp3", b"ogg"):
-            _read(playing)
-            return _damaged(None)
-        return None
+        came = hear(playing, wait)
+        if came is None:
+            return early or (dict(ANOTHER) if same is False else None)
+        came = _with_what_was_skipped(came, playing, sort)
+        hurt = _damage(came, sort)
+        if hurt is not None:
+            _read(playing)  # the disk's own errors are raised
+        if hurt is not None and hurt["kind"] == "open":
+            return hurt
+        if early is None and came.errors and sort != b"mp3" and 0 < came.end < came.length:
+            # Nothing came after a while, though the file goes on. An MP3's own length is often
+            # wrong, and its frames are counted.
+            share = came.end / came.length
+            early = _early(End(share=share, seconds=came.end), came.length)
+        if early is not None and hurt is not None:
+            told = f"{early['why']} And inside: {hurt['why'][0].lower()}{hurt['why'][1:]}"
+            return {**hurt, **early, "why": told, "grade": max(early["grade"], hurt["grade"])}
+        return early or hurt or (dict(ANOTHER) if same is False else None)
 
 
 def carried(files: Sequence[Mapping[str, Any]], was: Sequence[Mapping[str, Any]]) -> list[Known]:
