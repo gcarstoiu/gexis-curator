@@ -84,13 +84,27 @@ def workflow(name: str) -> dict[Any, Any]:
 
 def test_nothing_is_published_before_the_tests_of_that_commit_pass() -> None:
     image, tests = workflow("image.yml"), workflow("tests.yml")
-    # Part of the tag's own run, so of the same commit, and only there.
+    # Either main's, on the very commit the tag names, which aren't run again (they take half an
+    # hour), or those of the tag's own run.
+    [look] = image["jobs"]["tested"]["steps"]
+    for asked in ("tests.yml/runs", "head_sha=$GITHUB_SHA", "event=push", "branch=main"):
+        assert asked in look["run"]
+    assert "status=success" in look["run"]
     assert image["jobs"]["tests"]["uses"] == "./.github/workflows/tests.yml"
-    assert image["jobs"]["tests"]["if"] == "github.ref_type == 'tag'"
-    assert set(image["jobs"]["publish"]["needs"]) == {"build", "tests"}
-    # No condition that goes on after a failure.
-    assert image["jobs"]["publish"]["if"] == "github.ref_type == 'tag'"
+    assert image["jobs"]["tests"]["needs"] == "tested"
+    runs = "github.ref_type == 'tag' && needs.tested.outputs.passed == 'false'"
+    assert image["jobs"]["tests"]["if"] == runs
+    publish = image["jobs"]["publish"]
+    assert set(publish["needs"]) == {"build", "tested", "tests"}
+    # Skipped is only good enough where they were found to have passed: a look that failed skips
+    # them too.
+    assert " ".join(publish["if"].split()) == (
+        "!cancelled() && github.ref_type == 'tag' && needs.build.result == 'success' && "
+        "(needs.tests.result == 'success' || "
+        "(needs.tests.result == 'skipped' && needs.tested.outputs.passed == 'true'))"
+    )
     assert "workflow_call" in tests["on"]
-    # A tag's push doesn't start them a second time: the two runs would cancel each other.
-    assert tests["on"]["push"] == {"branches": ["**"]}
+    # A branch's are its pull request's, and a tag's the Image workflow's: each commit's run once.
+    assert tests["on"]["push"] == {"branches": ["main"]}
+    assert tests["on"]["pull_request"] == {"branches": ["main"]}
     assert "tags" in image["on"]["push"]

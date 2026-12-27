@@ -1,12 +1,13 @@
-# Test tiers 0 to 2 (the wiki's Development page, "Test tiers") on every push and
-# every pull request into main (Phase 3, criterion 1). CI never calls a live
+# Test tiers 0 to 2 (the wiki's Development page, "Test tiers") on every pull request
+# into main, and on main after each merge (Phase 3, criterion 1). CI never calls a live
 # service, and no test touches a real library.
 name: Tests
 
 on:
-  # Not a tag's: the Image workflow runs these for it, and publishes only once they pass.
+  # Not a branch's, whose pull request runs them; nor a tag's: the Image workflow publishes it
+  # only once they have passed on its commit, and runs them where they haven't.
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_call:
