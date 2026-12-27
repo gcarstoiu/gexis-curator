@@ -11,9 +11,11 @@ no longer listed.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 import os
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +30,8 @@ from .scan import read_file
 from .slots import SlotClient
 from .sources import SOURCES_KEY
 
+log = logging.getLogger(__name__)
+
 # The hidden folder of a library that files were moved aside to before 0105, and still are
 # where no other folder can be made beside the library.
 INSIDE = ".quarantine"
@@ -37,13 +41,18 @@ SETTING = "quarantine.folder"
 
 # How long the files are played for, in all; those left are known by their beginning and end.
 LONG = 60.0
+# How long those an earlier version judged are looked at again, before the list shows.
+SOON = 5.0
 
 
-def look_at(root: Path, f: Mapping[str, Any], again: bool, until: float) -> dict[str, Any]:
+def look_at(
+    root: Path, f: Mapping[str, Any], again: bool, until: float, soon: float | None = None
+) -> dict[str, Any]:
     """What is wrong with one file: as was found before, where it hasn't changed since, or
     looked at again. kind: "well" where it plays now, "gone", else plays.py's or faults.py's.
     read: the file as the index is to have it, where it was looked at. before: as was found
-    before, though it was to be looked at again: there was no time left for it."""
+    before, though it was to be looked at again: there was no time left for it, until then, or
+    soon for one an earlier version judged."""
     path = root / f["folder"] / f["name"]
     known = f.get("wrong")
     try:
@@ -58,7 +67,7 @@ def look_at(root: Path, f: Mapping[str, Any], again: bool, until: float) -> dict
     size = stat.st_size if stat is not None else f["size"]
     # Its end is all there is to look at again: what was found there was the curator's mistake.
     ending = same and not again and not f.get("looked", True)
-    if known and not ending and time.monotonic() >= until:
+    if known and time.monotonic() >= (soon if ending and soon is not None else until):
         return {**known, "size": size, "before": True}
     try:
         opened: dict[str, Mended | None] = {}
@@ -85,13 +94,13 @@ def look(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> list[d
     """The question the list asks as it opens: what is wrong with every file that doesn't
     play; again: each looked at once more, whether it changed or not, and those played the
     longest ago first, as there may not be time for all."""
-    root, until = Path(params["root"]), time.monotonic() + LONG
+    root, now = Path(params["root"]), time.monotonic()
     again, files = bool(params.get("again")), params["files"]
     out: list[dict[str, Any]] = [{} for _ in files]
     for n in sorted(range(len(files)), key=lambda n: files[n].get("played") or ""):
         f = files[n]
         out[n] = {"folder": f["folder"], "name": f["name"], "unread": f["unread"]}
-        out[n] |= look_at(root, f, again, until)
+        out[n] |= look_at(root, f, again, now + LONG, now + SOON)
     return out
 
 
@@ -99,15 +108,18 @@ def look(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> list[d
 
 
 def _files(
-    service: LibraryService, library: int, folders: Iterable[str] | None = None
+    service: LibraryService, library: int, folders: Iterable[str] | None = None, small: bool = False
 ) -> list[dict[str, Any]]:
-    """The library's files that don't play, or can't be read, but for those the user left."""
+    """The library's files that don't play, or can't be read, but for those the user left; small:
+    with those that play with a small fault."""
     libraries = service.libraries
     ignored = libraries.ignored(library)
     return [
         f
         for f in libraries.wrong(library, folders)
-        if f["name"] not in ignored.get(f["folder"], ()) and not (f["wrong"] or {}).get("left")
+        if f["name"] not in ignored.get(f["folder"], ())
+        and not (wrong := f["wrong"] or {}).get("left")
+        and (small or not wrong.get("small"))
     ]
 
 
@@ -156,7 +168,7 @@ async def show(request: web.Request) -> web.Response:
     folders: list[str] | None = None
     if (job := request.query.get("job", "")).isdigit():
         folders = await asyncio.to_thread(_played_by, service, number, int(job))
-    files = await asyncio.to_thread(_files, service, number, folders)
+    files = await asyncio.to_thread(_files, service, number, folders, folders is not None)
     if "name" in request.query:  # one of them, from the health report
         asked = f"{request.query.get('folder', '')}/{request.query['name']}"
         files = [f for f in files if f"{f['folder']}/{f['name']}" == asked]
@@ -167,18 +179,21 @@ async def show(request: web.Request) -> web.Response:
         outcome, looked, _ = await request.app[SCHEDULER_KEY].ask("unread", "unread", "", params)
         if outcome != "done":
             return refuse("failed", f"the files couldn’t be read again: {plain(str(looked))}", 502)
-    # The library has each as it is now.
-    for one in looked:
-        if (read := one.pop("read", None)) is not None:
-            service.libraries.keep(number, one["folder"], [read])
+    _keep(service, number, looked)
+
+    def fine(f: Mapping[str, Any]) -> bool:
+        # A small fault is told where a health check ends, and in the health report.
+        return f["kind"] == "well" or (folders is None and bool(f.get("small")))
+
     kept = request.app[SOURCES_KEY].get(SETTING)
     to = await asyncio.to_thread(place_for, service, library, kept)
     return web.json_response(
         {
-            "files": [f for f in looked if f["kind"] not in ("well", "gone")],
-            "well": sum(1 for f in looked if f["kind"] == "well"),
-            # Where those are that play now, whose folders are to be identified again.
-            "mended": sorted({f["folder"] for f in looked if f["kind"] == "well"}),
+            "files": [f for f in looked if f["kind"] != "gone" and not fine(f)],
+            "well": sum(map(fine, looked)),
+            # Where those are that can be read now, whose folders are to be identified again: one
+            # that could be was identified with its album all the same.
+            "mended": sorted({f["folder"] for f in looked if fine(f) and f["unread"]}),
             # Those there was no time for, which are as they were.
             "before": sum(1 for f in looked if f.get("before")),
             "to": str(to),
@@ -186,6 +201,64 @@ async def show(request: web.Request) -> web.Response:
             "root": library["folder"],
         }
     )
+
+
+def _keep(service: LibraryService, library: int, looked: Iterable[dict[str, Any]]) -> None:
+    """The library has each file looked at as it is now."""
+    read: dict[str, list[dict[str, Any]]] = {}
+    for one in looked:
+        if (found := one.pop("read", None)) is not None:
+            read.setdefault(one["folder"], []).append(found)
+    for folder, files in read.items():
+        service.libraries.keep(library, folder, files)
+
+
+# How many are looked at in one go after an update: a list someone opens meanwhile waits for one.
+FEW = 20
+
+
+async def _renew(app: web.Application) -> None:
+    """What an earlier version said of files is looked at again as the service starts, where this
+    one judges them otherwise (decision 0124): until then they are said not to play, and nothing
+    but a check of the library or the list itself would tell."""
+    service = app[SERVICE_KEY]
+    for library in service.libraries.all(counts=False):
+        number = int(library["id"])
+        found = await asyncio.to_thread(service.libraries.wrong, number)
+        files = [f for f in found if not f["looked"]]
+        settled = 0
+        for at in range(0, len(files), FEW):
+            params = {"root": library["folder"], "files": files[at : at + FEW], "again": False}
+            outcome, looked, _ = await app[SCHEDULER_KEY].ask("unread", "unread", "", params)
+            # Removed meanwhile, or its disk isn't there: at the next start.
+            if outcome != "done" or service.libraries.found(number) is None:
+                break
+            settled += sum(1 for f in looked if f["kind"] == "well" or f.get("small"))
+            _keep(service, number, looked)
+        if files:
+            log.info(
+                "Library %d: %d files said not to play were looked at again, %d of them play",
+                number,
+                len(files),
+                settled,
+            )
+
+
+def renewing() -> Callable[[web.Application], AsyncIterator[None]]:
+    async def run(app: web.Application) -> AsyncIterator[None]:
+        async def look_again() -> None:
+            try:
+                await _renew(app)
+            except Exception:
+                log.exception("Looking again at files said not to play failed")
+
+        task = asyncio.create_task(look_again())
+        yield
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    return run
 
 
 async def quarantine(request: web.Request) -> web.Response:

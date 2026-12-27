@@ -146,6 +146,7 @@ async def test_nothing_of_the_music_or_a_key_reaches_the_log_or_the_zip(
         ".mp3: UnreadableFileError: can't sync to MPEG frame": 1,
         ".flac: UnreadableFileError: is not a valid FLAC file": 1,
     }
+    assert kept["not_playing"] == {}
     assert any(n.startswith("logs/curator-") for n in names)
     out, err = capfd.readouterr()
 

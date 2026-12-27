@@ -472,6 +472,18 @@ SCHEMA: list[list[str]] = [
         "CREATE INDEX undo_by_folder ON undo (folder, library_id)",
         "CREATE INDEX units_by_subject ON units (job_id, subject, seq)",
     ],
+    # 37: files said to stop early, to be damaged at their beginning or not to open are looked at
+    # again, as whole ones were among them (plays.py, decision 0124); and one that only has another
+    # checksum plays.
+    [
+        "UPDATE files SET read_v = MIN(read_v, 5), played = NULL"
+        " WHERE error IS NULL AND wrong IS NOT NULL"
+        " AND (json_extract(wrong, '$.kind') IN ('short', 'open')"
+        " OR (json_extract(wrong, '$.kind') = 'damaged' AND played IS NULL))",
+        "UPDATE files SET wrong ="
+        " json_set(wrong, '$.plays', json('true'), '$.small', json('true'))"
+        " WHERE error IS NULL AND json_extract(wrong, '$.kind') = 'checksum'",
+    ],
 ]
 
 

@@ -2417,17 +2417,19 @@ def _named(report: dict[str, Any]) -> dict[str, Any]:
 
 
 def standing(libraries: Libraries, library: int, report: dict[str, Any]) -> dict[str, Any]:
-    """A report as it stands: its checks as they were, but for the files that don't play, which
-    are those known of now (decision 0113), as a health check finds them after it and they can
-    be put in quarantine; those the user said to leave as they are, in a section of their own."""
+    """A report as it stands: its checks as they were, but for the files that don't play, and
+    those with a small fault, which are those known of now (decision 0113), as a health check
+    finds them after it and they can be put in quarantine; those the user said to leave as they
+    are, in a section of their own."""
     report = _named(report)
     album_of = {p: album for album, pieces in libraries.discs(library).items() for p in pieces}
     ignored = libraries.untold(library)
     told: list[dict[str, Any]] = []
     left: list[dict[str, Any]] = []
+    flaws: list[dict[str, Any]] = []
     for f in libraries.wrong(library):
         wrong = f["wrong"] or {}
-        if wrong.get("plays"):
+        if wrong.get("plays") and not wrong.get("small"):
             continue
         album = album_of.get(f["folder"], f["folder"])
         disc = "" if album == f["folder"] else f["folder"].rsplit("/", 1)[-1] + "/"
@@ -2437,10 +2439,19 @@ def standing(libraries: Libraries, library: int, report: dict[str, Any]) -> dict
             "file": name,
             "message": f"{name}: {wrong.get('why') or f['error']}",
         }
-        (left if f["name"] in ignored.get(f["folder"], ()) else told).append(found)
-    sections = [
-        {**s, "findings": told} if s["section"] == "unreadable" else s for s in report["sections"]
-    ]
+        if wrong.get("small"):
+            flaws.append(found)
+        else:
+            (left if f["name"] in ignored.get(f["folder"], ()) else told).append(found)
+    now = {"unreadable": told, "flaws": flaws}
+    sections = [{**s, "findings": now.get(s["section"], s["findings"])} for s in report["sections"]]
+    if flaws and all(s["section"] != "flaws" for s in sections):
+        # A report from before small faults had a section.
+        title, about = _NAMED["flaws"]
+        section = {"section": "flaws", "title": title, "about": about, "source": "built in"}
+        places = (n for n, s in enumerate(sections, 1) if s["section"] == "unreadable")
+        at = next(places, len(sections))
+        sections.insert(at, {**section, "findings": flaws, "error": None})
     if left:
         sections.append(
             {
@@ -2454,7 +2465,7 @@ def standing(libraries: Libraries, library: int, report: dict[str, Any]) -> dict
             }
         )
     albums = dict(report["albums"])
-    for folder in {f["album"] for f in (*told, *left)} - albums.keys():
+    for folder in {f["album"] for f in (*told, *left, *flaws)} - albums.keys():
         if (named := libraries.named_one(library, folder)) is not None:
             albums[folder] = named
     outside = _left_out(libraries.passed(library))

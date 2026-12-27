@@ -37,7 +37,15 @@ WHOLE = mp3(60)
 def damaged() -> bytes:
     data = bytearray(mp3(80))
     at = len(data) // 2
-    data[at : at + 9000] = bytes(range(1, 251)) * 36
+    data[at : at + 40000] = bytes(range(1, 251)) * 160
+    return bytes(data)
+
+
+def skips() -> bytes:
+    """A tenth of a second of it is lost, or a little more."""
+    data = bytearray(mp3(80))
+    at = len(data) // 4
+    data[at : at + 3000] = bytes(range(1, 251)) * 12
     return bytes(data)
 
 
@@ -153,6 +161,39 @@ async def test_what_doesnt_play_is_known_from_loading_and_from_playing_it_whole(
     assert (await listed(client), await wrong(client)) == ({}, 0)
     assert await flagged(client) == {"ignored": [f"{names[inside]}: {inside}"]}
     assert (await albums(client))["Tide"]["played"] is False
+
+
+async def test_a_small_fault_is_told_in_the_report_alone(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """Files that play were listed as ones that don't (rc.32 findings)."""
+    folder = tmp_path / "share" / "old" / "Band" / "Tide"
+    track(folder / "01.mp3", 1, mp3(100))
+    data = (folder / "01.mp3").read_bytes()
+    (folder / "01.mp3").write_bytes(data[: len(data) * 97 // 100])
+    track(folder / "02.mp3", 2, skips())
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    little = "Stops a little early: 1:37 of 1:40 are there."
+
+    async def report() -> dict[str, list[str]]:
+        found = (await said(client, "/api/libraries/1/report"))["report"]
+        return {s["section"]: [f["message"] for f in s["findings"]] for s in found["sections"]}
+
+    now = await report()
+    assert (now["unreadable"], now["flaws"]) == ([], [f"01.mp3: {little}"])
+    assert (await listed(client), await wrong(client)) == ({}, 0)
+    row = (await rows(client))["Band/Tide"]
+    assert (row["unread"], row["broken"]) == ([], [])
+    assert (await albums(client))["Tide"]["wrong"] == 0
+    # A health check says what it came to, and that the album plays.
+    _, body = await posted(client, "/api/libraries/1/health", {"folders": ["Band/Tide"]})
+    job = client.app[JOBS_KEY].get(body["job"]["id"])
+    assert job is not None and job["outcomes"] == {"plays": 1}
+    came = await listed(client, f"?job={job['id']}")
+    assert came["Band/Tide/01.mp3"] == little
+    assert came["Band/Tide/02.mp3"] == "Players skip for a moment 0:20 into it."
+    assert (await listed(client), await wrong(client)) == ({}, 0)
+    assert len((await report())["flaws"]) == 2
 
 
 async def test_a_copy_breaks_off_where_its_original_does(

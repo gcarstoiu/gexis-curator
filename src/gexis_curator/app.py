@@ -506,6 +506,7 @@ def create_app(
         )
     )
     app.cleanup_ctx.append(watch.poller())
+    app.cleanup_ctx.append(unread.renewing())
     app.cleanup_ctx.append(cover_rights.lifecycle())
     app.cleanup_ctx.append(changed_before.lifecycle())
     # Libraries removed whose records are still going (decision 0093).

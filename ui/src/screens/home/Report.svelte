@@ -78,7 +78,7 @@
       return { label: 'Put together', go: () => (together = { title, folders }) };
     }
     const a = known.get(f.album);
-    if (a && ['shorter', 'formats', 'parts'].includes(section)) return { label: 'Open the album', go: () => ((albums.open = a.folder), go('library')) };
+    if (a && ['shorter', 'formats', 'parts', 'flaws'].includes(section)) return { label: 'Open the album', go: () => ((albums.open = a.folder), go('library')) };
     if (!a || !EDITABLE.includes(section) || ['working', 'editing', 'applying'].includes(a.state ?? '')) return null;
     if (section === 'artwork') return { label: 'Add a cover', go: () => (editing = { folder: a.folder, browse: true }) };
     if (section === 'unmatched' && !a.state) return { label: 'Identify', go: () => (matching = [a.folder]) };

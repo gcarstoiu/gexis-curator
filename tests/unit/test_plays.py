@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Whether a file plays (decision 0113): where its music ends beside where it says it does, in
-each sort of file; what is damaged inside; what is no fault; and what is known of a file as it
-is written, renamed and copied."""
+"""Whether a file plays (decisions 0113, 0124): where its music ends beside where it says it
+does, in each sort of file; what is damaged inside; what is no fault; and what is known of a
+file as it is written, renamed and copied."""
 
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -116,6 +117,77 @@ def test_a_file_that_doesnt_say_how_long_it_is_isnt_called_short(tmp_path: Path)
     assert why(tmp_path / "c.mp3", said[: -2 * frame + 40]) == ""
 
 
+def says(data: bytes, frames: int = 0, size: int = 0) -> bytes:
+    """An MP3 whose first frame says that it has so many more frames, and bytes, than it has."""
+    at = data.index(b"Info") + 8
+    more = (
+        int.from_bytes(data[at + n : at + n + 4], "big") + m for n, m in ((0, frames), (4, size))
+    )
+    return data[:at] + b"".join(n.to_bytes(4, "big") for n in more) + data[at + 8 :]
+
+
+# A tag as large as one with a cover in it, and what a program put after the music.
+COVER = b"ID3\3\0\0\0\2\x20\0" + bytes(2 * 16384 + 32 * 128)
+JUNK = b"made by some program" * 20
+
+
+def test_a_whole_mp3_that_says_too_much_of_itself_plays(tmp_path: Path) -> None:
+    """Hundreds of whole files were said not to play (rc.32 findings)."""
+    data = made.mp3(200)
+    # Its tag counted as music, and something after the last of it.
+    counted = says(data, size=len(COVER) + 200_000)
+    for whole in (counted, COVER + counted, counted + JUNK, COVER + counted + TAGS["ID3v1"]):
+        assert why(tmp_path / "a.mp3", whole) == ""
+    # Cut out of a longer one between two frames, with something after it.
+    assert why(tmp_path / "a.mp3", says(data, 9000, 3_000_000) + JUNK, 435) == ""
+    # Filled up with zeros after its last frame, whether it says how long it is or not.
+    for whole in (data, counted, made.mp3(200, says=False)):
+        assert why(tmp_path / "a.mp3", whole + bytes(300_000), 220) == ""
+    # As long as it says, with zeros where the rest was to be, also from between two frames on.
+    for at in (len(data) // 2, len(made.MP3_FRAME) * 4000):
+        assert "zeros" in why(tmp_path / "a.mp3", data[:at] + bytes(len(data) - at))
+    # One that broke off is told, by its frames, whatever it says of its bytes.
+    for hurt in (data, counted, says(data, size=-(len(data) // 2))):
+        said = why(tmp_path / "a.mp3", hurt[: len(data) // 2 + 90])
+        assert said in ("Stops early: 1:40 of 3:20 are there.", "")
+    assert why(tmp_path / "a.mp3", counted[: len(data) // 2 + 90]) != ""
+
+
+def flac_info(data: bytes, least: int, most: int) -> bytes:
+    return data[:8] + least.to_bytes(2, "big") + most.to_bytes(2, "big") + data[12:]
+
+
+def test_a_whole_flac_file_that_says_the_wrong_block_sizes_plays(tmp_path: Path) -> None:
+    data = SORTS["a.flac"]
+    path = tmp_path / "a.flac"
+    for least, most in ((16, 400), (100, 400), (16, 65535), (400, 4096)):
+        other = flac_info(data, least, most)
+        assert why(path, other) == ""
+        assert why(path, other[: len(data) // 2]).startswith("Stops early: 1:4")
+    # Cut out of a longer one as it is: the length it says is that one's, its last frame whole.
+    at = data.index(b"\xff\xf8", len(data) // 2)
+    assert why(path, data[:at]) == ""
+    assert why(path, data[: at + 5]) != ""
+
+
+def test_a_little_missing_is_a_small_fault(tmp_path: Path) -> None:
+    data = made.mp3(200)
+    frame = len(made.MP3_FRAME)
+
+    def found(cut: float, length: float = 200) -> dict[str, Any]:
+        gone = round(cut / made.MP3_SECONDS)
+        (tmp_path / "a.mp3").write_bytes(data[: -gone * frame + 40])
+        return plays.ends(tmp_path / "a.mp3", length) or {}
+
+    few = found(4)
+    assert few["why"] == "Stops a little early: 3:16 of 3:20 are there."
+    assert few["plays"] is few["small"] is True
+    assert "plays" not in found(12)
+    # A tenth of a short one is much.
+    data = made.mp3(30)
+    assert "plays" not in found(4, 30) and found(2, 30)["small"]
+
+
 def test_an_mp3_of_varied_rate_is_timed_by_its_own_list() -> None:
     # Its first half takes a quarter of its bytes.
     places = bytes([round(n * 1.28) for n in range(50)] + [64 + round(n * 3.84) for n in range(50)])
@@ -127,21 +199,33 @@ def test_an_mp3_of_varied_rate_is_timed_by_its_own_list() -> None:
 def test_what_is_damaged_inside(tmp_path: Path) -> None:
     data = bytearray(SORTS["a.mp3"])
     at = len(data) // 2
-    data[at : at + 20000] = bytes(range(1, 251)) * 80
+    spot = len(made.MP3_FRAME) * 100  # 2.6 seconds of it
+    lost = (bytes(range(1, 251)) * (spot // 250 + 1))[:spot]
+    data[at : at + 9 * spot // 10] = lost[: 9 * spot // 10]
     (tmp_path / "a.mp3").write_bytes(data)
     assert plays.ends(tmp_path / "a.mp3", 200) is None  # not seen by its ends
     found = plays.whole(tmp_path / "a.mp3", 200)
     assert found is not None
     assert found["why"] == "Damaged 1:40 into it: players skip there, or stop."
-    data[at // 2 : at // 2 + 20000] = bytes(range(1, 251)) * 80
+    data[at // 2 : at // 2 + spot] = lost
     (tmp_path / "a.mp3").write_bytes(data)
     found = plays.whole(tmp_path / "a.mp3", 200)
     assert found is not None
     assert found["why"].startswith("Damaged at 2 places, the first 0:50 into it")
-    # An ID3 tag between two files made one is no damage.
-    tag = b"ID3\4\0\0\0\0\x20\0" + bytes(4096)
-    (tmp_path / "b.mp3").write_bytes(made.mp3(60, says=False) + tag + made.mp3(60, says=False))
-    assert plays.whole(tmp_path / "b.mp3", 120) is None
+    # Less than two seconds of it is a small fault.
+    data = bytearray(SORTS["a.mp3"])
+    data[at : at + spot // 5] = lost[: spot // 5]
+    (tmp_path / "a.mp3").write_bytes(data)
+    found = plays.whole(tmp_path / "a.mp3", 200)
+    assert (
+        found is not None
+        and found["small"]
+        and found["why"] == "Players skip for a moment 1:40 into it."
+    )
+    # A tag between two files made one is no damage.
+    for tag in (b"ID3\4\0\0\0\0\x20\0" + bytes(4096), TAGS["ID3v1"], b"APETAGEX" + bytes(9000)):
+        (tmp_path / "b.mp3").write_bytes(made.mp3(60, says=False) + tag + made.mp3(60, says=False))
+        assert plays.whole(tmp_path / "b.mp3", 120) is None
 
 
 def test_the_pages_of_an_ogg_file() -> None:
@@ -202,6 +286,45 @@ def test_a_flac_files_own_checksum(tmp_path: Path) -> None:
     assert found is not None and found["why"].startswith("Damaged 0:")
 
 
+@pytest.mark.skipif(not (HAS_FLAC and HAS_FPCALC), reason="needs both, which the image has")
+def test_a_flac_file_with_something_before_its_music_plays(tmp_path: Path) -> None:
+    """fpcalc stops at the first it can't decode; players pass over it (rc.32 findings)."""
+    data = made.flac(20)
+    for name, before in (("zeros", bytes(4096)), ("junk", bytes(range(1, 251)) * 40)):
+        (tmp_path / f"{name}.flac").write_bytes(data[:42] + before + data[42:])
+    (tmp_path / "well.flac").write_bytes(data)
+    # Hurt in its music, it is told. FLAC's program puts silence where it can't decode, which is
+    # what these hold: another checksum says that they held something else.
+    hurt = bytearray(data)
+    hurt[30] ^= 1
+    hurt[42 + 14 * 9 : 42 + 14 * 9 + 20] = bytes(range(1, 21))
+    (tmp_path / "hurt.flac").write_bytes(hurt)
+    files = sorted(tmp_path.iterdir())
+    heard = [plays._decoded(p, 5, 25) for p in files]
+    assert [h.fault for h in heard if h] == [True, True, False, True]  # hurt, junk, well, zeros
+    found = {p.stem: w for p, w in plays.begin(dict.fromkeys(files)).items()}
+    assert {n for n, w in found.items() if w} == {"hurt"}
+    assert [plays.whole(p, 20) is None for p in files] == [False, True, True, True]
+    # One without a checksum of its music, too.
+    bare = bytearray((tmp_path / "junk.flac").read_bytes())
+    bare[26:42] = bytes(16)
+    (tmp_path / "junk.flac").write_bytes(bare)
+    assert plays.begin({tmp_path / "junk.flac": None}) == {tmp_path / "junk.flac": None}
+
+
+def test_what_the_decoder_stops_at_says_little_of_the_file(tmp_path: Path) -> None:
+    """Killed, or at a loss with the sound it was given, it isn't the file that doesn't open."""
+
+    def said(code: int, text: str) -> tuple[bool, bool]:
+        heard = plays._said_by(subprocess.CompletedProcess([], code, b"", text.encode()))
+        return heard.opened, heard.fault
+
+    assert said(-9, "") == said(2, "ERROR: Empty fingerprint") == (True, False)
+    assert said(2, "ERROR: Could not create an audio converter instance") == (True, False)
+    assert said(2, "ERROR: Could not open the input file (Invalid data)") == (False, False)
+    assert said(3, "ERROR: Error decoding the audio source (Invalid data)") == (True, True)
+
+
 @pytest.mark.skipif(not HAS_FPCALC, reason="needs fpcalc, which the image has")
 def test_the_first_seconds_of_a_folder(tmp_path: Path) -> None:
     names = ("silence.mp3", "silence.flac", "silence.ogg", "silence.wv")
@@ -211,6 +334,7 @@ def test_the_first_seconds_of_a_folder(tmp_path: Path) -> None:
     # decoder stops at each, and goes on with the rest.
     (tmp_path / "b.m4a").write_bytes(made.mp4(9000))
     damaged = bytearray(made.flac(20))
+    damaged[30] ^= 1  # not silent, so that what is lost of it isn't what it held
     damaged[42 + 14 * 9 : 42 + 14 * 9 + 20] = bytes(range(1, 21))
     (tmp_path / "c.flac").write_bytes(damaged)
     (tmp_path / "d.wav").write_bytes(made.wav(20))

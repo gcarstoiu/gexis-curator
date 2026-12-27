@@ -2330,7 +2330,10 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
     # The files that don't play, by folder: those that can't be read, and the others.
     silent: dict[str, list[tuple[bool, str]]] = {}
     for f in service.libraries.wrong(library):
-        if f["name"] not in ignored.get(f["folder"], ()) and not (f["wrong"] or {}).get("left"):
+        wrong = f["wrong"] or {}
+        if f["name"] not in ignored.get(f["folder"], ()) and not (
+            wrong.get("left") or wrong.get("small")
+        ):
             silent.setdefault(f["folder"], []).append((f["unread"], f["name"]))
 
     def listed(pieces: Sequence[str], discs: bool, unread: bool) -> list[str]:
