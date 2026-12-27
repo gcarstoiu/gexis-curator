@@ -1,7 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The AcoustID user key, for first start and the Settings sheet, as drawn in
-// design/screens/Start.dc.html and Settings.dc.html (approved 15 December 2026).
+// The AcoustID user key, for first start and the Settings sheet (canvas page "First setup",
+// decision 0123): acoustid.org opens in the curator's place, and sends the user back to the
+// page they left, which then asks whether the key was approved.
 import { api, isOk } from './api.js';
+import { sentence } from './toast.svelte.js';
+
+/** Set as the browser leaves Settings for acoustid.org, so that Settings opens where it was. */
+const LEFT = 'curator.acoustid';
+/** Whether this tab comes back from acoustid.org to Settings, said once. */
+export function cameBack() {
+  const left = sessionStorage.getItem(LEFT) !== null;
+  sessionStorage.removeItem(LEFT);
+  return left;
+}
 
 export const DECLINED = 'You declined on acoustid.org, so no key was added.';
 export const EXPIRED = 'The link ran out before it was approved. Connect again for a new one.';
@@ -26,11 +37,14 @@ export function linker(approved) {
     state: '',
     url: '',
     until: '',
+    /** Why it couldn't be asked for, in the service's words. */
+    said: '',
   });
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
-  // False while paused, so an answer that arrives after a pause asks no more.
+  // False once cancelled or over, so an answer that arrives after asks no more.
   let asking = false;
+  let over = false;
 
   /** @param {number} wait */
   function later(wait) {
@@ -53,30 +67,45 @@ export function linker(approved) {
     }
   }
 
+  /** @param {{ url: string, expires: string }} waiting @param {number} wait */
+  function waits(waiting, wait) {
+    if (over) return;
+    asking = true;
+    link.state = 'waiting';
+    link.url = waiting.url;
+    link.until = until(waiting.expires);
+    later(wait);
+  }
+
   return {
     link,
-    async start() {
+    /** Ask for a link and open it here; acoustid.org sends the user back to this page. Asking
+     * goes on meanwhile: a curator kept on a home screen may open it beside itself.
+     * @param {'/start' | '/settings'} page */
+    async leave(page) {
       clearTimeout(timer);
       asking = true;
       link.state = 'waiting';
-      link.url = '';
-      const { status, data } = await api('/api/keys/acoustid/link', {});
-      if (!isOk(status)) {
+      link.url = link.said = '';
+      const result = await api('/api/keys/acoustid/link', { back: location.origin + page });
+      if (!isOk(result.status)) {
+        link.said = sentence(result, '');
         link.state = 'unreachable';
         return;
       }
-      link.url = data.url;
-      link.until = until(data.expires);
-      later(3000);
+      // Cancelled, or gone from the page, meanwhile.
+      if (!asking) return;
+      waits(/** @type {{ url: string, expires: string }} */ (result.data), 3000);
+      if (page === '/settings') sessionStorage.setItem(LEFT, '1');
+      location.assign(result.data.url);
     },
-    /** Stop asking; resume() carries on with the same link. */
-    pause() {
+    /** Back from acoustid.org, or on another page: carry on with a link that waits. @param {{ url: string, expires: string }} waiting */
+    take: (waiting) => waits(waiting, 0),
+    /** Whoever shows it goes. */
+    end() {
+      over = true;
       asking = false;
       clearTimeout(timer);
-    },
-    resume() {
-      asking = true;
-      if (link.state === 'waiting' && link.url) later(0);
     },
     cancel() {
       asking = false;

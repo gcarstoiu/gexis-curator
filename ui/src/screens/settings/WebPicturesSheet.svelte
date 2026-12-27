@@ -7,6 +7,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { onTop } from '../../lib/onTop.js';
+  import SecretField from '../shared/SecretField.svelte';
 
   /** @typedef {{ kind: 'off' | 'searxng' | 'brave', url: string | null, key: { set: boolean, end: string | null } }} Web */
   /** @type {{ current: Web, changed: (next: Web) => void, close: () => void }} */
@@ -67,7 +68,7 @@
     {:else if kind === 'brave'}
       <div class="cq-field">
         <label class="cq-label" for="wp-key">Your Brave Search API key</label>
-        <input id="wp-key" class="cq-input {error ? 'is-bad' : ''}" type="password" autocomplete="off" spellcheck="false" placeholder={current.key.set ? `•••• •••• ${current.key.end}` : 'Paste the key'} aria-describedby="wp-err" aria-invalid={error ? 'true' : 'false'} bind:value={key} />
+        <SecretField id="wp-key" placeholder={current.key.set ? `•••• •••• ${current.key.end}` : 'Paste the key'} bad={!!error} describedby="wp-err" bind:value={key} />
         <p class="cq-hint">It stays on this server and is sent to Brave only; the curator shows its last four characters.</p>
       </div>
     {/if}

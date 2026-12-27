@@ -249,6 +249,7 @@ async def test_the_password_is_asked_at_home_unless_turned_off(client: Client) -
         "home": False,
         "askAtHome": True,
         "address": "127.0.0.1",
+        "first": True,
     }
     await client.post("/api/logout")
     assert await state(client) == "login"

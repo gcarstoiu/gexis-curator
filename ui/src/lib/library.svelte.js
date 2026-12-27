@@ -7,6 +7,7 @@ import { failed, sentence } from './toast.svelte.js';
 import { idleWait, paceOf } from './live.svelte.js';
 import { single } from './paced.js';
 import { route } from './router.svelte.js';
+import { session } from './session.svelte.js';
 import { nameOf, startedOf } from './jobNames.js';
 
 /**
@@ -42,8 +43,6 @@ export const lib = $state({
   loaded: false,
   /** The libraries couldn't be read, the last time they were asked for. */
   failed: false,
-  /** No library was ever added: first start asks for one (rc.25 findings). */
-  first: false,
   /** @type {number | null} */
   shown: Number(localStorage.getItem(SHOWN)) || null,
   /** @type {Library[]} */
@@ -140,7 +139,7 @@ export async function loadLibraries() {
       const home = l.source_for ? all.find((t) => t.id === l.source_for) : null;
       return home ? { ...l, name: home.name, profile: home.profile, players: home.players, player_names: home.player_names, template: home.template } : l;
     });
-    lib.first = !!data.first;
+    session.first = !!data.first;
   }
   lib.failed = !isOk(status);
   lib.loaded = true;

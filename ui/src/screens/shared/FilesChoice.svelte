@@ -5,7 +5,7 @@
      around it shows the explorer when a folder is to be picked. -->
 <script>
   import { landsIn } from '../../lib/library.svelte.js';
-  import { MODES } from '../start/mock.js';
+  import { MODES } from '../start/modes.js';
 
   /** settled: the folder can't be another one, as albums are there. @type {{ mode: string, dest: string, readOnly: boolean, id?: number, disabled?: boolean, settled?: boolean, change: (mode: string) => void, browse: () => void }} */
   let { mode, dest, readOnly, id, disabled = false, settled = false, change, browse } = $props();

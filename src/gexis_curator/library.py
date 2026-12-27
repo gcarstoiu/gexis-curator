@@ -53,6 +53,8 @@ log = logging.getLogger(__name__)
 MODES = ("inplace", "copy", "move")
 # The setting that holds the highest number of a library removed.
 LAST = "libraries.last"
+# What first start has asked so far (first_start.py), until the first library is added.
+FIRST = "first.start"
 # The setting that lists the libraries removed whose rows are still going (removing.py).
 LEAVING = "libraries.leaving"
 # The hint about a folder that it is an artist's, with whose, by the letters of the name, noted
@@ -456,6 +458,7 @@ class Libraries:
                 profile,
             ),
         )
+        self.conn.execute("DELETE FROM settings WHERE key = ?", (FIRST,))
         self.changed(int(cursor.lastrowid or 0))
         return int(cursor.lastrowid or 0)
 
@@ -2108,8 +2111,7 @@ async def add_library(request: web.Request) -> web.Response:
     """A library from a folder inside a mounted one, chosen by browsing (first start, or
     New library; decision 0040). What happens to its files, and where copies go, is the
     library's own (0090). With a profile (0070), how they are written is the profile's;
-    without one, as at first start, a profile is made from the players given, named after the
-    library."""
+    without one, a profile is made from the players given, named after the library."""
     service = request.app[SERVICE_KEY]
     body = await read_json(
         request,
