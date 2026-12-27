@@ -484,6 +484,16 @@ SCHEMA: list[list[str]] = [
         " json_set(wrong, '$.plays', json('true'), '$.small', json('true'))"
         " WHERE error IS NULL AND json_extract(wrong, '$.kind') = 'checksum'",
     ],
+    # 38: FLAC files said to be damaged are looked at once more: how much of their music is lost
+    # is measured now, and most play (plays.py, decision 0124).
+    [
+        "UPDATE files SET read_v = MIN(read_v, 5) WHERE error IS NULL AND name LIKE '%.flac'"
+        " AND json_extract(wrong, '$.kind') = 'damaged'",
+        # Their albums are counted again, by what is known of their files now.
+        "UPDATE folders SET named = NULL WHERE EXISTS (SELECT 1 FROM files"
+        " WHERE files.library_id = folders.library_id AND files.folder = folders.folder"
+        " AND files.error IS NULL AND files.wrong IS NOT NULL AND files.read_v < 6)",
+    ],
 ]
 
 

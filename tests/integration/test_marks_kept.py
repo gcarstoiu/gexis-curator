@@ -4,6 +4,8 @@ they stay so while the same is wrong with them; one repaired is its album's agai
 wrongly said not to play by an earlier version are looked at again, and no others."""
 
 import json
+import re
+import shutil
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -11,8 +13,9 @@ from typing import Any
 import pytest
 import sounds_for_tests as made
 from mediafile import MediaFile
-from test_health import WHOLE, damaged, listed, track
-from test_unread import BROKEN, Client, ClientMaker, album, posted, said, service
+from test_health import WHOLE, albums, damaged, listed, track
+from test_health import wrong as counted
+from test_unread import BROKEN, Client, ClientMaker, album, posted, rows, said, service
 
 from gexis_curator import library, plays, unread, watch
 from gexis_curator.db import SCHEMA, open_database
@@ -185,7 +188,8 @@ async def test_wavpack_files_said_to_stop_early_are_looked_at_again(tmp_path: Pa
 async def test_files_said_not_to_play_are_looked_at_again_after_an_update(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
-    """By itself as the service starts, and only what was judged by its beginning and end."""
+    """By itself as the service starts, and only what was judged by its beginning and end; until
+    then nothing is said of them (rc.33 findings)."""
     folder = tmp_path / "share" / "old" / "Band" / "Tide"
     for n in range(1, 6):
         track(folder / f"0{n}.mp3", n, WHOLE)
@@ -208,9 +212,15 @@ async def test_files_said_not_to_play_are_looked_at_again_after_an_update(
             "UPDATE files SET wrong = ?, played = ? WHERE name = ?",
             (json.dumps(wrong), played, name),
         )
-    for statement in SCHEMA[36]:
+    for statement in (*SCHEMA[36], *SCHEMA[37]):
         conn.execute(statement)
     client.app[SERVICE_KEY].libraries.touched(1, shape=False)
+    told_now = {"Band/Tide/04.mp3": inside["why"]}
+    assert (await listed(client), await counted(client)) == (told_now, 1)
+    assert (await rows(client))["Band/Tide"]["broken"] == ["04.mp3"]
+    assert (await albums(client))["Tide"]["wrong"] == 1
+    asked = client.app[SERVICE_KEY].libraries.wrong(1, unlooked=True)
+    assert [f["name"] for f in asked if not f["looked"]] == ["01.mp3", "02.mp3", "03.mp3"]
     # What playing it whole told stays; one that only has another checksum plays.
     assert client.app[SERVICE_KEY].libraries.stale(1, "Band/Tide") == {"01.mp3", "02.mp3", "03.mp3"}
     await unread._renew(client.app)
@@ -237,7 +247,7 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(watch, "TICK", 600.0)
 
 
-async def test_the_list_looks_at_them_again_too(
+async def test_the_list_leaves_them_to_the_renewal(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
     folder = tmp_path / "share" / "old" / "Band" / "Tide"
@@ -247,8 +257,51 @@ async def test_the_list_looks_at_them_again_too(
     conn = client.app[SERVICE_KEY].libraries.conn
     conn.execute('UPDATE files SET read_v = 5, wrong = \'{"kind": "short", "why": "Stops early"}\'')
     found = await said(client, "/api/libraries/1/unreadable")
-    assert (found["files"], found["well"], found["mended"]) == ([], 1, [])
-    assert conn.execute("SELECT wrong, played FROM files").fetchall() == [(None, None)]
+    assert (found["files"], found["well"], found["mended"]) == ([], 0, [])
+    assert conn.execute("SELECT read_v FROM files").fetchall() == [(5,)]
+    await unread._renew(client.app)
+    assert conn.execute("SELECT wrong, played, read_v FROM files").fetchall() == [(None, None, 6)]
+
+
+@pytest.mark.skipif(shutil.which("flac") is None, reason="needs flac, which the image has")
+async def test_flac_files_said_to_be_damaged_are_measured_after_an_update(
+    aiohttp_client: ClientMaker, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Those played whole are played whole again, as their beginning tells nothing of it."""
+    folder = tmp_path / "share" / "old" / "Band" / "Tide"
+    folder.mkdir(parents=True)
+    data = bytearray(made.flac(60, block=400))
+    data[30] ^= 1  # not silent: silence stands where FLAC's program can't decode
+    at = [m.start() for m in re.finditer(rb"\xff\xf8", bytes(data))]
+    for name, first, last in (("1.flac", 300, 310), ("2.flac", 300, 400), ("3.flac", 1, 60)):
+        hurt = bytes(data[: at[first]]) + bytes(at[last] - at[first]) + bytes(data[at[last] :])
+        (folder / name).write_bytes(hurt)
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    libraries = client.app[SERVICE_KEY].libraries
+    conn = libraries.conn
+    before = '{"kind": "damaged", "why": "Damaged 0:00 into it: players skip there.", "at": 0}'
+    conn.execute("UPDATE files SET wrong = ?", (before,))
+    conn.execute("UPDATE files SET played = '2026-12-27T10:00:00+00:00' WHERE name < '3'")
+    for statement in SCHEMA[37]:
+        conn.execute(statement)
+    libraries.touched(1, shape=False)
+    assert (await listed(client), await counted(client)) == ({}, 0)
+    with caplog.at_level("INFO"):
+        await unread._renew(client.app)
+    assert "3 files said to be damaged are looked at again" in caplog.text
+    assert "of 3 files looked at again 0 are whole, 1 play but are damaged, 2 don’t play" in (
+        caplog.text
+    )
+    assert await listed(client) == {
+        "Band/Tide/2.flac": "Damaged 0:15 into it: players skip there, or stop.",
+        "Band/Tide/3.flac": "Damaged 0:00 into it: players skip there, or stop.",
+    }
+    assert await counted(client) == 2
+    report = (await said(client, "/api/libraries/1/report"))["report"]
+    told = {s["section"]: [f.get("file") for f in s["findings"]] for s in report["sections"]}
+    assert (told["unreadable"], told["flaws"]) == (["2.flac", "3.flac"], ["1.flac"])
+    played = conn.execute("SELECT name FROM files WHERE played > '2026-12-27T11'").fetchall()
+    assert [str(row[0]) for row in played] == ["1.flac", "2.flac"]
 
 
 def test_lyrics_that_count_as_plain_are_looked_at_again(tmp_path: Path) -> None:

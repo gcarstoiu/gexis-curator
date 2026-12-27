@@ -330,9 +330,11 @@ _FILES = "COUNT(*) || ' ' || SUM(size) || ' ' || SUM(mtime_ns % 1000000007)"
 
 
 # A file that doesn't play, or can't be read (decision 0113), but for those that play all the
-# same, and those the user said to leave.
+# same, and those the user said to leave; and what an earlier version said of one isn't told
+# until this one has looked at it.
 _WRONG = (
-    "((error IS NOT NULL OR wrong IS NOT NULL) AND COALESCE(json_extract(wrong, '$.plays'),"
+    f"((error IS NOT NULL OR (wrong IS NOT NULL AND read_v >= {HEARD}))"
+    " AND COALESCE(json_extract(wrong, '$.plays'),"
     " json_extract(wrong, '$.left'), 0) = 0)"
 )
 
@@ -1135,9 +1137,12 @@ class Libraries:
         )
         return [str(row[0]) for row in rows]
 
-    def wrong(self, library: int, folders: Iterable[str] | None = None) -> list[dict[str, Any]]:
+    def wrong(
+        self, library: int, folders: Iterable[str] | None = None, unlooked: bool = False
+    ) -> list[dict[str, Any]]:
         """Every file that doesn't play, or couldn't be read when it was last checked, with what
-        is wrong with it as far as that is known; or those of some folders."""
+        is wrong with it as far as that is known; or those of some folders. unlooked: with those
+        only an earlier version judged, which isn't told before they are looked at again."""
         rows = self.conn.execute(
             "SELECT folder, name, size, mtime_ns, length, error, wrong, played,"
             " error IS NOT NULL OR read_v >= ? FROM files"
@@ -1161,7 +1166,7 @@ class Libraries:
                 "looked": bool(looked),
             }
             for folder, name, size, mtime, length, error, wrong, played, looked in rows
-            if only is None or folder in only
+            if (looked or unlooked) and (only is None or folder in only)
         ]
 
     def release_ids(self, library: int) -> dict[str, str]:
@@ -1291,7 +1296,7 @@ class Libraries:
         """Files that don't play and are no longer told of, at the user's choice: those ignored,
         and those that can be read (let_be)."""
         found = self.ignored(library)
-        for f in self.wrong(library):
+        for f in self.wrong(library, unlooked=True):
             if (f["wrong"] or {}).get("left"):
                 found.setdefault(f["folder"], set()).add(f["name"])
         return found
@@ -2418,9 +2423,9 @@ def _named(report: dict[str, Any]) -> dict[str, Any]:
 
 def standing(libraries: Libraries, library: int, report: dict[str, Any]) -> dict[str, Any]:
     """A report as it stands: its checks as they were, but for the files that don't play, and
-    those with a small fault, which are those known of now (decision 0113), as a health check
-    finds them after it and they can be put in quarantine; those the user said to leave as they
-    are, in a section of their own."""
+    those that play though they are damaged, which are those known of now (decision 0113), as a
+    health check finds them after it and they can be put in quarantine; those the user said to
+    leave as they are, in a section of their own."""
     report = _named(report)
     album_of = {p: album for album, pieces in libraries.discs(library).items() for p in pieces}
     ignored = libraries.untold(library)
@@ -2446,7 +2451,7 @@ def standing(libraries: Libraries, library: int, report: dict[str, Any]) -> dict
     now = {"unreadable": told, "flaws": flaws}
     sections = [{**s, "findings": now.get(s["section"], s["findings"])} for s in report["sections"]]
     if flaws and all(s["section"] != "flaws" for s in sections):
-        # A report from before small faults had a section.
+        # A report from before those that play had a section.
         title, about = _NAMED["flaws"]
         section = {"section": "flaws", "title": title, "about": about, "source": "built in"}
         places = (n for n, s in enumerate(sections, 1) if s["section"] == "unreadable")

@@ -428,9 +428,11 @@ def faulty(f: Mapping[str, Any]) -> str:
 
 
 def told(f: Mapping[str, Any]) -> str:
-    """What is said of a file that doesn't play: nothing of one that plays all the same, or that
-    the user said to leave."""
+    """What is said of a file that doesn't play: nothing of one that plays all the same, that
+    the user said to leave, or that is to be looked at again."""
     wrong = f.get("wrong") or {}
+    if not f.get("looked", True) and not f.get("error"):
+        return ""
     return "" if wrong.get("plays") or wrong.get("left") else faulty(f)
 
 
@@ -447,13 +449,13 @@ def unplayable(albums: Sequence[Album]) -> list[Finding]:
 
 
 def flaws(albums: Sequence[Album]) -> list[Finding]:
-    """Files that play with a small fault (decision 0124): a little of the end missing, a moment
-    skipped, or a checksum that is another."""
+    """Files that play though they are damaged (decision 0124): a moment skipped, a little of the
+    end missing, or a checksum that is another."""
     return [
         {"album": album["folder"], "file": f["name"], "message": f"{f['name']}: {wrong['why']}"}
         for album in albums
         for f in _readable(album)
-        if (wrong := f.get("wrong") or {}).get("small")
+        if (wrong := f.get("wrong") or {}).get("small") and f.get("looked", True)
     ]
 
 
@@ -564,9 +566,11 @@ BUILT_IN = (
     ),
     Check(
         "flaws",
-        "Files that play, with a small fault",
-        "Up to 10 seconds missing at the end, a moment that players skip, or a FLAC file that no "
-        "longer matches its own checksum. Nothing needs doing: they stay as they are.",
+        "Files that play, but are damaged",
+        "Players skip a moment in them, a little of the end is missing, or a FLAC file no longer "
+        "holds what was recorded. That can’t be repaired; a new copy from the original source "
+        "would be whole. Loading looks only at each file’s first seconds and its end: the Health "
+        "check in Library finds all of them.",
         flaws,
     ),
     Check(

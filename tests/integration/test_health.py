@@ -11,7 +11,7 @@ from mediafile import MediaFile
 from sounds_for_tests import mp3
 from test_unread import Client, ClientMaker, idle, posted, rows, said, service
 
-from gexis_curator import jobs, playing
+from gexis_curator import jobs, playing, unread
 from gexis_curator.app import JOBS_KEY
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.proposals import MATCH_KEY
@@ -163,8 +163,8 @@ async def test_what_doesnt_play_is_known_from_loading_and_from_playing_it_whole(
     assert (await albums(client))["Tide"]["played"] is False
 
 
-async def test_a_small_fault_is_told_in_the_report_alone(
-    aiohttp_client: ClientMaker, tmp_path: Path
+async def test_a_damaged_file_that_plays_is_told_in_the_report_alone(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Files that play were listed as ones that don't (rc.32 findings)."""
     folder = tmp_path / "share" / "old" / "Band" / "Tide"
@@ -189,9 +189,16 @@ async def test_a_small_fault_is_told_in_the_report_alone(
     _, body = await posted(client, "/api/libraries/1/health", {"folders": ["Band/Tide"]})
     job = client.app[JOBS_KEY].get(body["job"]["id"])
     assert job is not None and job["outcomes"] == {"plays": 1}
-    came = await listed(client, f"?job={job['id']}")
-    assert came["Band/Tide/01.mp3"] == little
-    assert came["Band/Tide/02.mp3"] == "Players skip for a moment 0:20 into it."
+    came = await said(client, f"/api/libraries/1/unreadable?job={job['id']}")
+    assert (came["files"], came["small"]) == ([], 2)
+    assert [(f["name"], f["why"], f["plays"]) for f in came["few"]] == [
+        ("01.mp3", little, True),
+        ("02.mp3", "Players skip for a moment 0:20 into it.", True),
+    ]
+    # There can be thousands: all are counted, and the first are sent.
+    monkeypatch.setattr(unread, "FIRST", 1)
+    came = await said(client, f"/api/libraries/1/unreadable?job={job['id']}")
+    assert (came["small"], len(came["few"])) == (2, 1)
     assert (await listed(client), await wrong(client)) == ({}, 0)
     assert len((await report())["flaws"]) == 2
 
