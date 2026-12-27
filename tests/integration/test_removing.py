@@ -349,8 +349,14 @@ async def test_stops_in_the_middle_of_clearing_harm_nothing(
     )
     assert (await client.post("/api/libraries/1/remove", json={})).status == 200
     config, left, in_the_middle = client.app[CONFIG_KEY], many + 2, 0
+    files = "SELECT COUNT(*) FROM files WHERE library_id = 1"
     for turn in range(40):
-        await asyncio.sleep(0.01 * (turn % 7))
+        # Stopped as soon as some of them went, and at other moments too.
+        going = client.app[JOBS_KEY].conn
+        async with asyncio.timeout(60):
+            while turn % 2 and left and going.execute(files).fetchone()[0] >= left:
+                await asyncio.sleep(0.002)
+        await asyncio.sleep(0.002 * (turn % 7))
         removals = client.app[removing.REMOVALS_KEY]
         await client.close()
         assert not removals.clearing.locked()
@@ -360,7 +366,7 @@ async def test_stops_in_the_middle_of_clearing_harm_nothing(
         before, left = left, rows_of(client, 1).get("files", 0)
         assert left <= before
         in_the_middle += 0 < left < before
-    assert in_the_middle >= 3
+    assert in_the_middle >= 3, in_the_middle
     # Taken up at each start, it comes to its end.
     await client.post("/api/login", json={"password": PASSWORD})
     await cleared(client)
