@@ -1860,9 +1860,7 @@ async def use_many(request: web.Request) -> web.Response:
     chosen = [found for found in usable if not _changed(found)]
     # Those marked as damaged stay, unless the user has them go too (decision 0125).
     too = bool(body.get("marked"))
-    whole_ones = (
-        chosen if too else await asyncio.to_thread(service.unmarked, library["id"], chosen)
-    )
+    whole_ones = chosen if too else await asyncio.to_thread(service.unmarked, library["id"], chosen)
     if chosen and not whole_ones:
         return refuse(
             "marked",
