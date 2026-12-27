@@ -8,7 +8,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { DECLINED, EXPIRED, UNKNOWN, linker, saveKey } from '../../lib/acoustid.svelte.js';
+  import { DECLINED, EXPIRED, UNKNOWN, leaving, linker, saveKey } from '../../lib/acoustid.svelte.js';
   import { onTop } from '../../lib/onTop.js';
   import SecretField from '../shared/SecretField.svelte';
 
@@ -100,7 +100,7 @@
     {#if way === 'connect'}
       {#if link.state === 'waiting'}
         <div class="cq-row">
-          {#if link.url}<a class="cq-btn cq-btn--primary" href={link.url}>Open acoustid.org to approve</a>{/if}
+          {#if link.url}<a class="cq-btn cq-btn--primary" href={link.url} onclick={leaving}>Open acoustid.org to approve</a>{/if}
           <button type="button" class="cq-btn cq-btn--ghost" onclick={() => connecting.cancel()}>Cancel</button>
         </div>
         {#if link.url}

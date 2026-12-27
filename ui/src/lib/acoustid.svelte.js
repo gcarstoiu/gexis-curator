@@ -7,6 +7,10 @@ import { sentence } from './toast.svelte.js';
 
 /** Set as the browser leaves Settings for acoustid.org, so that Settings opens where it was. */
 const LEFT = 'curator.acoustid';
+/** The browser leaves Settings for acoustid.org. */
+export const leaving = () => sessionStorage.setItem(LEFT, '1');
+// Shown again as it was, by the browser's Back: nothing has to be opened.
+addEventListener('pageshow', (event) => event.persisted && sessionStorage.removeItem(LEFT));
 /** Whether this tab comes back from acoustid.org to Settings, said once. */
 export function cameBack() {
   const left = sessionStorage.getItem(LEFT) !== null;
@@ -96,7 +100,7 @@ export function linker(approved) {
       // Cancelled, or gone from the page, meanwhile.
       if (!asking) return;
       waits(/** @type {{ url: string, expires: string }} */ (result.data), 3000);
-      if (page === '/settings') sessionStorage.setItem(LEFT, '1');
+      if (page === '/settings') leaving();
       location.assign(result.data.url);
     },
     /** Back from acoustid.org, or on another page: carry on with a link that waits. @param {{ url: string, expires: string }} waiting */
