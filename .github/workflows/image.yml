@@ -87,15 +87,40 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+  # The tests take half an hour, and main's have mostly passed on the commit a tag names.
+  tested:
+    name: Tested before
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - name: Look for main's tests of this commit
+        id: look
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs"
+          passed=$(gh api "$runs?head_sha=$GITHUB_SHA&event=push&branch=main&status=success" --jq .total_count)
+          echo "Main's tests passed on $GITHUB_SHA $passed times"
+          if [ "$passed" -gt 0 ]; then echo "passed=true"; else echo "passed=false"; fi >> "$GITHUB_OUTPUT"
+
   tests:
     name: Tests
-    if: github.ref_type == 'tag'
+    needs: tested
+    if: github.ref_type == 'tag' && needs.tested.outputs.passed == 'false'
     uses: ./.github/workflows/tests.yml
 
   publish:
     name: Publish the release
-    if: github.ref_type == 'tag'
-    needs: [build, tests]
+    needs: [build, tested, tests]
+    # Tested before, the tests are skipped: a job that needs a skipped one says itself when it runs.
+    if: >-
+      !cancelled() && github.ref_type == 'tag' && needs.build.result == 'success' &&
+      (needs.tests.result == 'success' ||
+      (needs.tests.result == 'skipped' && needs.tested.outputs.passed == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
