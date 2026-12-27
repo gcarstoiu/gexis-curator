@@ -48,6 +48,7 @@ from .deleting import (
     sha_in,
     survey,
 )
+from .hear import CLEARLY, HARDLY
 from .jobs import FINDS, MANY, SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
 from .listing import COVER_NAMES, IMAGES, left_out
@@ -109,12 +110,26 @@ def _int(value: Any) -> int:
         return 0
 
 
+# What is kept of an album beside its files.
+OF_ALBUMS = (
+    "sound",
+    "lyrics",
+    "asked",
+    "ignored",
+    "folder_hints",
+    "kept_copies",
+    "damage_marks",
+)
+
+
 def is_silent(f: Mapping[str, Any]) -> bool:
     """Whether a file is known not to play, whether the user left it or not: it stops early, or is
     damaged. Not one with another checksum, which plays; nor one of which that was found before
     it was changed, or that is to be looked at again."""
     wrong = f.get("wrong") or {}
-    plays = wrong.get("plays") or wrong.get("kind") in ("checksum", "disk")
+    # One that is clearly heard to be damaged (hear.py) counts as one that doesn't play here.
+    plays = wrong.get("plays") and wrong.get("grade", HARDLY) < CLEARLY
+    plays = plays or wrong.get("kind") in ("checksum", "disk")
     return bool(wrong and not plays and not wrong.get("unheard") and f.get("looked", True))
 
 
@@ -966,7 +981,7 @@ class DuplicateService:
             found = self.matches.proposals.find(number, name)
             if found:
                 self.matches.proposals.forget(found["id"])
-            for table in ("sound", "lyrics", "asked", "ignored", "folder_hints", "kept_copies"):
+            for table in OF_ALBUMS:
                 conn.execute(
                     f"DELETE FROM {table} WHERE library_id = ? AND folder = ?",  # noqa: S608
                     (number, name),

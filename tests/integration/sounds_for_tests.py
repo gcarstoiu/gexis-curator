@@ -4,10 +4,20 @@ format says one is, so that what is missing or damaged can be made missing or da
 
 import hashlib
 import struct
+import zlib
 from pathlib import Path
 
 from gexis_curator.mend import _crc8, _frame
-from gexis_curator.plays import _ogg_sum
+
+# Each byte with its bits in the other order: Ogg's checksum is zlib's the other way round.
+_TURNED = bytes(int(f"{n:08b}"[::-1], 2) for n in range(256))
+
+
+def _ogg_sum(page: bytes) -> int:
+    turned = (page[:22] + b"\0\0\0\0" + page[26:]).translate(_TURNED)
+    found = zlib.crc32(turned, 0xFFFFFFFF) ^ 0xFFFFFFFF
+    return int(f"{found:032b}"[::-1], 2)
+
 
 SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 

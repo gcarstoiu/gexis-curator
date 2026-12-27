@@ -24,10 +24,16 @@
   let { open = $bindable() } = $props();
 
   const SHOWN = 5;
+  // Then so many at a time, as damaged files can be thousands.
+  const STEP = 200;
   const library = $derived(current());
   const report = $derived(lib.report);
-  /** @type {Record<string, boolean>} */
-  let all = $state({});
+  /** How many of a section are shown, once more were asked for. @type {Record<string, number>} */
+  let cap = $state({});
+  /** @param {string} section */
+  const more = (section) => (cap = { ...cap, [section]: (cap[section] ?? 0) + STEP });
+  /** @param {number} left */
+  const moreSays = (left) => (left > STEP ? `Show ${STEP} more · ${left.toLocaleString('en-GB')} not shown yet` : `${left} more`);
   const found = $derived((report?.sections ?? []).filter((s) => s.findings.length || s.error));
   const nothing = $derived(
     (report?.sections ?? [])
@@ -121,7 +127,7 @@
 {#snippet apart(/** @type {import('../../lib/library.svelte.js').Outside[]} */ parts)}
   {#each parts as part (part.section)}
     {@const isOpen = !!open[part.section]}
-    {@const list = all[part.section] ? part.found : part.found.slice(0, SHOWN)}
+    {@const list = part.found.slice(0, cap[part.section] ?? SHOWN)}
     <div>
       <button type="button" class="ho-fold {isOpen ? 'is-open' : ''}" id={'report-' + part.section} aria-expanded={isOpen ? 'true' : 'false'} onclick={() => (open = { ...open, [part.section]: !isOpen })}>
         <span class="ho-dot {part.section === 'bins' ? '' : 'is-warn'}"></span>
@@ -137,7 +143,7 @@
               <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">{f.name}</span><span class="cq-li__meta">{f.why}</span></div></div>
             {/each}
             {#if part.found.length > list.length}
-              <div class="cq-li"><button type="button" class="cq-linkbtn cq-quiet" onclick={() => (all = { ...all, [part.section]: true })}>{part.found.length - list.length} more</button></div>
+              <div class="cq-li"><button type="button" class="cq-linkbtn cq-quiet" onclick={() => more(part.section)}>{moreSays(part.found.length - list.length)}</button></div>
             {/if}
           </div>
         </div>
@@ -153,7 +159,7 @@
   <div>
     {#each found as section (section.section)}
       {@const isOpen = !!open[section.section]}
-      {@const list = all[section.section] ? section.findings : section.findings.slice(0, SHOWN)}
+      {@const list = section.findings.slice(0, cap[section.section] ?? SHOWN)}
       <button
         type="button"
         class="ho-fold {isOpen ? 'is-open' : ''}"
@@ -163,7 +169,7 @@
       >
         <span class="ho-dot {AREA[section.section] ?? 'is-upkeep'}"></span>
         <span class="ho-fold__title">{section.title}</span>
-        {#if section.error}<span class="cq-chip cq-chip--warn">couldn’t run</span>{:else}<span class="cq-count cq-count--quiet">{countOf(section)}</span>{/if}
+        {#if section.error}<span class="cq-chip cq-chip--warn">couldn’t run</span>{:else}<span class="cq-count cq-count--quiet">{countOf(section).toLocaleString('en-GB')}</span>{/if}
         <span class="ho-fold__chev" aria-hidden="true"></span>
       </button>
       {#if isOpen}
@@ -181,7 +187,7 @@
               </div>
             {/each}
             {#if section.findings.length > list.length}
-              <div class="cq-li"><button type="button" class="cq-linkbtn cq-quiet" onclick={() => (all = { ...all, [section.section]: true })}>{section.findings.length - list.length} more</button></div>
+              <div class="cq-li"><button type="button" class="cq-linkbtn cq-quiet" onclick={() => more(section.section)}>{moreSays(section.findings.length - list.length)}</button></div>
             {/if}
           </div>
         </div>

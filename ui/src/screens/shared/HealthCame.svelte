@@ -16,7 +16,7 @@
    * @type {{ run: Run, library: number, one?: boolean, show?: ((folders: string[]) => void) | null }} */
   let { run, library, one = false, show = null } = $props();
 
-  let found = $state.raw(/** @type {{ files: Silent[], to: string, how: 'copy' | 'move', root: string } | null} */ (null));
+  let found = $state.raw(/** @type {{ files: Silent[], small: number, few: Silent[], to: string, how: 'copy' | 'move', root: string } | null} */ (null));
   let fault = $state('');
   let putting = $state(false);
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
@@ -32,16 +32,18 @@
     return isOk(result.status) || result.status === 404;
   });
   $effect(() => {
-    if (run.failed || run.state === 'done') reading.to(`${run.job}|${run.state}|${run.failed}|${written}`, run.state === 'done');
+    if (run.failed || run.hurt || run.state === 'done') reading.to(`${run.job}|${run.state}|${run.failed}|${run.hurt}|${written}`, run.state === 'done');
   });
   $effect(() => reading.stop);
   const files = $derived((found?.files ?? []).filter((f) => !f.plays));
-  // Those that play, a little of them missing or skipped (decision 0124).
-  const small = $derived((found?.files ?? []).filter((f) => f.small));
+  // Those that play though they are damaged (decision 0124): how many, and the first of them,
+  // as they can be thousands.
+  const small = $derived(found?.small ?? 0);
   const folders = $derived([...new Set(files.map((f) => f.folder))]);
   const tiles = $derived([
-    { n: run.written, label: run.written === 1 ? 'plays from beginning to end' : 'play from beginning to end', hint: '' },
-    ...(run.failed ? [{ n: run.failed, label: run.failed === 1 ? 'has files that don’t' : 'have files that don’t', hint: run.state === 'done' && files.length ? count(files.length, 'file') : '', warn: true }] : []),
+    { n: run.written, label: run.written === 1 ? 'is whole' : 'are whole', hint: '' },
+    ...(run.hurt ? [{ n: run.hurt, label: run.hurt === 1 ? 'is damaged, but plays' : 'are damaged, but play', hint: run.state === 'done' && small ? count(small, 'file') : '', warn: true }] : []),
+    ...(run.failed ? [{ n: run.failed, label: run.failed === 1 ? 'has files that don’t play' : 'have files that don’t play', hint: run.state === 'done' && files.length ? count(files.length, 'file') : '', warn: true }] : []),
     ...(run.without ? [{ n: run.without, label: 'gone or renamed since', hint: '' }] : []),
     ...(run.state === 'going' ? [{ n: run.total - run.done, label: 'to come', hint: '' }] : []),
   ]);
@@ -63,9 +65,9 @@
     </div>
   {/if}
 {/if}
-{#if small.length}
-  <p class="cq-sub" style="margin: 0;"><strong>{small.length === 1 ? 'One file plays, with a small fault.' : `${n(small.length)} files play, with a small fault.`}</strong> Nothing needs doing. {small.length === 1 ? 'It is' : 'They are'} listed in the health report.</p>
-  <SilentRows files={small} first={10} />
+{#if found && small}
+  <p class="cq-sub" style="margin: 0;"><strong>{small === 1 ? 'One file plays, but is damaged.' : `${n(small)} files play, but are damaged.`}</strong> That can’t be repaired; a new copy from the original source would be whole. {small === 1 ? 'It is' : 'They are'} listed in the health report.</p>
+  <SilentRows files={found.few} first={10} />
 {/if}
 {#if putting && found}
   <QuarantineSheet {library} {files} to={found.to} how={found.how} root={found.root} close={() => (putting = false)} />

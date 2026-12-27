@@ -27,6 +27,7 @@ _TABLES = (
     "asked",
     "folder_hints",
     "kept_copies",
+    "damage_marks",
     "proposals",
     "undo",
 )

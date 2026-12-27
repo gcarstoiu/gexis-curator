@@ -25,6 +25,7 @@ from . import (
     changed_before,
     cover_rights,
     covers,
+    damage,
     diagnostics,
     duplicates,
     events,
@@ -389,6 +390,9 @@ def create_app(
     undo = UndoStore(conn, config.config_dir / "undo-images")
     # Covers uploaded from a browser, kept until the undo records are cleared (Phase 12).
     app[UPLOADS_KEY] = config.config_dir / "uploads"
+    # What is damaged of the music, and marked (decision 0125).
+    app[damage.DAMAGE_KEY] = damage.DamageService(libraries, app[MATCH_KEY], settings)
+    app[MATCH_KEY].damaged = app[damage.DAMAGE_KEY].albums
     app[APPLY_KEY] = ApplyService(
         app[MATCH_KEY].proposals,
         libraries,
@@ -396,6 +400,7 @@ def create_app(
         undo,
         covers=lambda: app[PLUGINS_KEY].is_on("caa"),
         apart=lambda library: app[MATCH_KEY].same(library) == "apart",
+        marks=app[damage.DAMAGE_KEY].marks,
     )
     app[NOTIFY_KEY] = Notifications(
         app[PLUGINS_KEY],
@@ -426,7 +431,9 @@ def create_app(
     )
     hooks["lyrics"] = lyrics.lyrics_hooks(app[lyrics.LYRICS_KEY], one)
     # The folder a library's music comes from (decision 0092).
-    app[moving.MOVING_KEY] = moving.MovingService(libraries, app[JOBS_KEY], app[MATCH_KEY])
+    app[moving.MOVING_KEY] = moving.MovingService(
+        libraries, app[JOBS_KEY], app[MATCH_KEY], app[damage.DAMAGE_KEY]
+    )
     # A watched folder for each library's new music (decision 0056).
     app[watch.WATCH_KEY] = watch.WatchService(libraries, app[JOBS_KEY], app[MATCH_KEY], undo)
     # A release in more than one folder, and deleting a copy (decision 0087).
@@ -547,6 +554,7 @@ def create_app(
     apply.add_routes(app)
     sorting.add_routes(app)
     unread.add_routes(app)
+    damage.add_routes(app)
     playing.add_routes(app)
     players.add_routes(app)
     diagnostics.add_routes(app)

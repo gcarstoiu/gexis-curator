@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +20,12 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "integration"))
 
 import sounds_for_tests as made
 
-from gexis_curator import plays
+from gexis_curator import hear, plays
 
 HAS_FPCALC = shutil.which("fpcalc") is not None
 HAS_FLAC = shutil.which("flac") is not None
+HAS_HEAR = shutil.which(hear.PROGRAM) is not None
+needs_hear = pytest.mark.skipif(not HAS_HEAR, reason="needs curator-hear (native/hear.c)")
 
 SORTS = {
     "a.flac": made.flac(200, block=400),
@@ -182,10 +185,11 @@ def test_a_little_missing_is_a_small_fault(tmp_path: Path) -> None:
     few = found(4)
     assert few["why"] == "Stops a little early: 3:16 of 3:20 are there."
     assert few["plays"] is few["small"] is True
-    assert "plays" not in found(12)
+    # How likely that is heard: hardly under two seconds, clearly from ten on.
+    assert [found(n)["grade"] for n in (1.2, 4, 12)] == [1, 2, 3]
     # A tenth of a short one is much.
     data = made.mp3(30)
-    assert "plays" not in found(4, 30) and found(2, 30)["small"]
+    assert [found(n, 30)["grade"] for n in (2.5, 4)] == [2, 3]
 
 
 def test_an_mp3_of_varied_rate_is_timed_by_its_own_list() -> None:
@@ -196,6 +200,14 @@ def test_an_mp3_of_varied_rate_is_timed_by_its_own_list() -> None:
     assert plays._time_at(0.4, b"") == 0.4
 
 
+def said(found: dict[str, Any] | None) -> tuple[Any, ...]:
+    """How many places, how much is lost, where it begins, and how likely it is heard."""
+    if found is None:
+        return ()
+    return (found["count"], round(found["lost"], 1), found["at"], found["grade"])
+
+
+@needs_hear
 def test_what_is_damaged_inside(tmp_path: Path) -> None:
     data = bytearray(SORTS["a.mp3"])
     at = len(data) // 2
@@ -205,40 +217,23 @@ def test_what_is_damaged_inside(tmp_path: Path) -> None:
     (tmp_path / "a.mp3").write_bytes(data)
     assert plays.ends(tmp_path / "a.mp3", 200) is None  # not seen by its ends
     found = plays.whole(tmp_path / "a.mp3", 200)
-    assert found is not None
-    assert found["why"] == "Damaged 1:40 into it: players skip there, or stop."
+    assert said(found) == (1, 2.4, 100, 3)
+    assert found is not None and found["why"] == "A dropout of 2.4 s, 1:40 into it."
     data[at // 2 : at // 2 + spot] = lost
     (tmp_path / "a.mp3").write_bytes(data)
     found = plays.whole(tmp_path / "a.mp3", 200)
-    assert found is not None
-    assert found["why"].startswith("Damaged at 2 places, the first 0:50 into it")
-    # Less than two seconds of it is a small fault.
+    assert said(found) == (2, 5.0, 50, 3)
+    assert found is not None and found["small"] and found["plays"]
+    assert [round(at) for at, _took in found["places"]] == [50, 100]
+    # Less than that is less likely heard.
     data = bytearray(SORTS["a.mp3"])
     data[at : at + spot // 5] = lost[: spot // 5]
     (tmp_path / "a.mp3").write_bytes(data)
-    found = plays.whole(tmp_path / "a.mp3", 200)
-    assert (
-        found is not None
-        and found["small"]
-        and found["why"] == "Players skip for a moment 1:40 into it."
-    )
+    assert said(plays.whole(tmp_path / "a.mp3", 200)) == (1, 0.5, 100, 2)
     # A tag between two files made one is no damage.
     for tag in (b"ID3\4\0\0\0\0\x20\0" + bytes(4096), TAGS["ID3v1"], b"APETAGEX" + bytes(9000)):
         (tmp_path / "b.mp3").write_bytes(made.mp3(60, says=False) + tag + made.mp3(60, says=False))
         assert plays.whole(tmp_path / "b.mp3", 120) is None
-
-
-def test_the_pages_of_an_ogg_file() -> None:
-    data = made.ogg(200)
-    assert plays._pages(data, 199) is None
-    changed = bytearray(data)
-    changed[831 * 100 + 300] ^= 1
-    found = plays._pages(bytes(changed), 199)
-    assert found is not None and (round(found[0]), found[1:]) == (99, (True, True))
-    # One page left out.
-    found = plays._pages(data[: 831 * 50] + data[831 * 51 :], 199)
-    assert found is not None and round(found[0]) == 49
-    assert plays._pages(data[: 831 * 50], 49) == (49, False, False)
 
 
 def test_a_wavpack_file_whose_last_block_holds_no_sound(tmp_path: Path) -> None:
@@ -247,25 +242,6 @@ def test_a_wavpack_file_whose_last_block_holds_no_sound(tmp_path: Path) -> None:
     path.write_bytes(made.closed((made.SILENCE / "silence.wv").read_bytes()))
     media = mutagen.File(path)
     assert plays.whole(path, media.info.length) is None
-
-
-def test_a_recording_of_a_station_that_was_playing(tmp_path: Path) -> None:
-    """It begins with the pages that say what it is, and goes on where the station was."""
-    data = made.ogg(200)
-    pages, at = [], 0
-    while at < len(data):
-        end = at + 27 + data[at + 26] + sum(data[at + 27 : at + 27 + data[at + 26]])
-        pages.append(data[at:end])
-        at = end
-    heads = sum(1 for p in pages if not int.from_bytes(p[6:14], "little"))
-    assert heads
-    live = pages[:heads] + pages[len(pages) // 2 :]
-    assert plays._pages(b"".join(live), 100) is None
-    # A page of the music missing is damage as ever, there and in any file.
-    gap = len(live) * 3 // 4
-    for held in (live[:gap] + live[gap + 1 :], pages[: heads + 3] + pages[heads + 9 :]):
-        found = plays._pages(b"".join(held), 100)
-        assert found is not None and found[1] is True
 
 
 @pytest.mark.skipif(not HAS_FLAC, reason="needs flac, which the image has")
@@ -283,7 +259,115 @@ def test_a_flac_files_own_checksum(tmp_path: Path) -> None:
     other[at : at + 900] = bytes(range(1, 251)) * 3 + bytes(150)
     path.write_bytes(other)
     found = plays.whole(path, 200)
-    assert found is not None and found["why"].startswith("Damaged 0:")
+    assert found is not None and found["kind"] == ("damaged" if HAS_HEAR else "checksum")
+
+
+def hurt_flac(gone: tuple[int, int] = (0, 0), spots: Iterable[int] = ()) -> bytes:
+    """A minute of frames of a twentieth of a second, some of them gone, zeros in their place, and
+    a byte changed in others. Its checksum isn't silence's, which FLAC's program puts there."""
+    data = bytearray(made.flac(60, block=400))
+    data[30] ^= 1
+    at = [m.start() for m in re.finditer(rb"\xff\xf8", bytes(data))]
+    assert len(at) == 1200
+    for n in spots:
+        data[at[n] + (at[n + 1] - at[n]) - 4] ^= 0x55  # its sound
+    data[at[gone[0]] : at[gone[1]]] = bytes(at[gone[1]] - at[gone[0]])
+    return bytes(data)
+
+
+@needs_hear
+@pytest.mark.parametrize(
+    ("gone", "spots", "lost"),
+    [
+        ((0, 0), (100,), (1, 0.05, 5, 1)),
+        ((0, 0), (100, 300, 320, 900), (4, 0.2, 5, 1)),
+        ((0, 0), (0,), (1, 0.05, 0, 1)),
+        ((0, 0), range(0, 780, 20), (39, 1.95, 0, 1)),
+        ((0, 0), range(100, 1000, 20), (45, 2.25, 5, 3)),
+        # Those in a row are one place, and a second without a sound is clearly heard.
+        ((0, 0), range(100, 110), (1, 0.5, 5, 2)),
+        ((0, 0), range(100, 139), (1, 1.95, 5, 3)),
+        ((100, 104), (), (1, 0.2, 5, 1)),
+        ((100, 160), (), (1, 3.0, 5, 3)),
+        ((0, 10), (), (1, 0.5, 0, 2)),
+        ((0, 60), (900,), (2, 3.05, 0, 3)),
+        # In its last moment, which no one hears: only its checksum tells.
+        ((0, 0), (1195,), ()),
+        ((0, 0), (), ()),
+    ],
+)
+def test_what_damage_takes_of_a_flac_file(
+    tmp_path: Path, gone: tuple[int, int], spots: Iterable[int], lost: tuple[Any, ...]
+) -> None:
+    """Hundreds of damaged FLAC files that play were said not to (rc.33 findings)."""
+    (tmp_path / "a.flac").write_bytes(hurt_flac(gone, spots))
+    found = plays.whole(tmp_path / "a.flac", 60)
+    if not lost:
+        assert found == (plays.ANOTHER if HAS_FLAC else None)
+        return
+    assert found is not None and found["small"] is found["plays"] is True
+    count, seconds, at, grade = lost
+    assert (found["count"], found["at"], found["grade"]) == (count, at, grade)
+    assert found["lost"] == pytest.approx(seconds, abs=0.06)
+    # Where it is, for its line on the page.
+    assert len(found["places"]) == count and round(found["places"][0][0]) == at
+
+
+@pytest.mark.skipif(not (HAS_HEAR and HAS_FPCALC), reason="needs both, which the image has")
+def test_a_damaged_flac_file_is_measured_as_it_is_loaded(tmp_path: Path) -> None:
+    for name, gone in (("little", (20, 23)), ("much", (20, 70))):
+        (tmp_path / f"{name}.flac").write_bytes(hurt_flac(gone))
+    found = plays.begin(dict.fromkeys(sorted(tmp_path.iterdir())))
+    assert [w and w["grade"] for w in found.values()] == [1, 3]
+
+
+@needs_hear
+def test_every_sort_of_file_is_heard_to_its_end(tmp_path: Path) -> None:
+    """Whole ones have no gap, and what isn't one isn't opened."""
+    # Monkey's Audio and Musepack are headers alone there (make_rare.py).
+    files = [p for p in made.SILENCE.glob("silence*") if p.suffix not in (".ape", ".mpc")]
+    whole = sorted(files)
+    assert len(whole) >= 8
+    for path in whole:
+        came = hear.hear(path, 60)
+        assert came is not None and came.opened, path.name
+        assert (came.places, came.grade()) == (0, 0), path.name
+    (tmp_path / "a.mp3").write_bytes(b"nothing of the sort" * 900)
+    came = hear.hear(tmp_path / "a.mp3", 60)
+    assert came is not None and (came.opened, came.grade()) == (False, 4)
+    assert plays.whole(tmp_path / "a.mp3", 60) == plays.NOT_OPENED
+
+
+def heard(*gaps: tuple[float, float, float], **more: Any) -> hear.Heard:
+    each = tuple(hear.Gap(*g) for g in gaps)
+    lost, longest = sum(g.took for g in each), max((g.took for g in each), default=0.0)
+    ways: dict[str, Any] = {"opened": True, "length": 200.0, "end": 200.0, "more": 0, "errors": 1}
+    return hear.Heard(
+        **{**ways, "gaps": each, "lost": lost, "longest": longest, "peak": 1.0, **more}
+    )
+
+
+def test_how_likely_damage_is_heard() -> None:
+    short, loud, quiet = 0.09, -14.0, -62.0
+    assert heard().grade() == 0
+    assert heard(*[(n, short, loud) for n in range(4)]).grade() == 1
+    # Many of them, longer ones, or more of it in all.
+    assert heard(*[(n, short, loud) for n in range(10)]).grade() == 2
+    assert heard((1, 0.3, loud)).grade() == heard(*[(n, 0.2, loud) for n in range(6)]).grade() == 2
+    assert heard((1, 1.2, loud)).grade() == heard(*[(n, 0.2, loud) for n in range(11)]).grade() == 3
+    # In silence no one notices short ones; a long one is one all the same.
+    assert heard(*[(n, short, quiet) for n in range(15)]).grade() == 1
+    assert heard((1, 0.3, quiet)).grade() == 2
+    # Far louder than music can be; but whole MP3s go over full scale too.
+    assert heard((1, short, loud), peak=4.6).grade() == 3
+    assert heard(peak=2.2, errors=0).grade() == 0
+
+
+def test_the_line_of_a_file_damaged_everywhere() -> None:
+    line = heard(*[(n / 5, 0.05, -14.0) for n in range(1000)]).line()
+    assert len(line) <= hear.KEPT and line[0][0] == 0
+    assert line[-1][0] + line[-1][1] == pytest.approx(199.85, abs=0.1)
+    assert heard((3.14159, 0.0934, -14.0)).line() == [[3.14, 0.093]]
 
 
 @pytest.mark.skipif(not (HAS_FLAC and HAS_FPCALC), reason="needs both, which the image has")

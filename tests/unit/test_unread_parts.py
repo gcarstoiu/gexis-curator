@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "integration"))
 
 import sounds_for_tests as made
 
-from gexis_curator import diagnostics, faults, plays, unread
+from gexis_curator import __version__, diagnostics, faults, plays, unread
 
 SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 
@@ -157,10 +157,26 @@ def test_what_diagnostics_say_of_files_that_dont_play() -> None:
         one("A.flac", kind="damaged", at=0),
         one("B.flac", kind="short", of=60, have=45),
         one("C.mp3", unread=True, kind="file"),
+        {**one("D.flac", kind="damaged", at=0), "looked": False},
     ]
     assert diagnostics._not_playing(files) == {
         ".mp3: short, up to 5 s missing, small": 2,
         ".mp3: short, more than a minute missing, left": 1,
         ".flac: damaged": 1,
         ".flac: short, up to 30 s missing": 1,
+        "to be looked at again": 1,
     }
+
+
+def test_the_release_that_runs_says_its_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every candidate called itself 0.1.0 (rc.33 findings)."""
+    for built, name in (
+        ("v0.1.0-rc.33+2300b39450b464cfc075b959fb10ac807b9ec653", "0.1.0-rc.33"),
+        ("v1.2.0+2300b39", "1.2.0"),
+        ("2300b39450b464cfc075b959fb10ac807b9ec653", __version__),
+        ("", __version__),
+    ):
+        monkeypatch.setenv("CURATOR_BUILD", built)
+        assert diagnostics.release() == name
+    monkeypatch.delenv("CURATOR_BUILD")
+    assert diagnostics.release() == __version__

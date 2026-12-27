@@ -847,6 +847,8 @@ class MatchService:
     # The folders in Identify the user keeps beside a copy in Library, which are no longer to
     # do (duplicates.py, decision 0087); set when the app is made.
     keeps: Callable[[int], set[str]] = lambda _library: set()
+    # The albums with damaged files, and what of them is marked (damage.py, decision 0125).
+    damaged: Callable[[int], Mapping[str, Any]] = lambda _library: {}
     # How many albums each library's Identify holds, with the mark it was worked out at.
     _identify: dict[int, tuple[str, int]] = dataclass_field(default_factory=dict)
     # What each match about to end found in other albums' folders (as_it_ends, gather).
@@ -2326,6 +2328,7 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
     # Whether each album's files name a release: with its state, where it is shown (0079).
     releases = service.named_releases(library)
     keeps = service.keeps(library)
+    damaged = service.damaged(library)
     ignored = service.libraries.ignored(library)
     # The files that don't play, by folder: those that can't be read, and the others.
     silent: dict[str, list[tuple[bool, str]]] = {}
@@ -2460,6 +2463,14 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                 # Kept beside a copy in Library, as the user chose (decision 0087).
                 "keeps": folder in keeps,
                 "stays": folder in stay,
+                # Its damaged files, and whether it is marked for them (decision 0125).
+                "damage": {
+                    "files": len(hurt.files),
+                    "worst": hurt.worst,
+                    "marked": hurt.marked if goes else "none",
+                }
+                if (hurt := damaged.get(folder)) is not None
+                else None,
             }
         )
     at = {r["folder"]: r for r in rows}

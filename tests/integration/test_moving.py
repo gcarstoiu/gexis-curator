@@ -253,7 +253,9 @@ async def test_what_stays_in_the_old_folder_is_said_before_and_after(
     in_order = sorted(unread, key=lambda left: str(left["folder"]))
     assert plan["behind"] == in_order
     assert (await said(client, "/api/libraries/1/left"))["files"] == []
-    await moved(client)
+    # An album with a file that doesn't play is marked, and goes where the user says so (0125).
+    assert sorted(plan["marked"]) == sorted([RIGHT, DISCS])
+    await moved(client, {"marked": True})
     assert albums_in(new) == NAMED
     assert (old / RIGHT / "03 Can't.mp3").read_bytes() == b"no sound in it"
     assert (await source(client))["stayed"] == 0

@@ -11,7 +11,7 @@ from mediafile import MediaFile
 from sounds_for_tests import mp3
 from test_unread import Client, ClientMaker, idle, posted, rows, said, service
 
-from gexis_curator import jobs, playing
+from gexis_curator import jobs, playing, unread
 from gexis_curator.app import JOBS_KEY
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.proposals import MATCH_KEY
@@ -62,9 +62,19 @@ def library(root: Path) -> Path:
     return folder
 
 
-async def listed(client: Client, query: str = "") -> dict[str, str]:
-    found = await said(client, f"/api/libraries/1/unreadable{query}")
-    return {f"{f['folder']}/{f['name']}": f["why"] for f in found["files"]}
+async def listed(client: Client, query: str = "", number: int = 1) -> dict[str, str]:
+    """What is wrong with each file, as told: those that don't play, and the damaged that do; of a
+    health check, or one of them (query)."""
+    if query:
+        found = await said(client, f"/api/libraries/{number}/unreadable{query}")
+        files = [*found["files"], *found["few"]]
+        return {f"{f['folder']}/{f['name']}": f["why"] for f in files}
+    out = {}
+    for row in (await said(client, f"/api/libraries/{number}/damage"))["rows"]:
+        at = f"/api/libraries/{number}/damage?folder={row['folder']}"
+        for f in (await said(client, at))["files"]:
+            out[f"{row['folder']}/{f['name']}"] = f["why"]
+    return out
 
 
 async def albums(client: Client) -> dict[str, dict[str, Any]]:
@@ -77,7 +87,7 @@ async def flagged(client: Client) -> dict[str, list[str]]:
     return {
         s["section"]: [f["message"] for f in s["findings"]]
         for s in report["sections"]
-        if s["section"] in ("unreadable", "ignored") and s["findings"]
+        if s["section"] in ("unreadable", "flaws", "ignored") and s["findings"]
     }
 
 
@@ -91,14 +101,16 @@ async def test_what_doesnt_play_is_known_from_loading_and_from_playing_it_whole(
     folder = library(tmp_path / "share" / "old")
     client = await service(aiohttp_client, tmp_path, "inplace")
     short = "Stops early: 0:35 of 1:10 are there."
-    assert await wrong(client) == 1
+    # It plays, so it isn't one of those that don't.
+    assert await wrong(client) == 0
     assert await listed(client) == {"Band/Tide/02.mp3": short}
-    assert await flagged(client) == {"unreadable": [f"02.mp3: {short}"]}
+    assert await flagged(client) == {"flaws": [f"02.mp3: {short}"]}
     row = (await rows(client))["Band/Tide"]
-    assert (row["unread"], row["broken"]) == ([], ["02.mp3"])
+    assert (row["unread"], row["broken"]) == ([], [])
+    assert row["damage"] == {"files": 1, "worst": 3, "marked": "none"}  # nothing goes from here
     now = await albums(client)
     assert {t: (a["wrong"], a["played"]) for t, a in now.items()} == {
-        "Tide": (1, False),
+        "Tide": (0, False),
         "Ebb": (0, False),
     }
 
@@ -110,20 +122,20 @@ async def test_what_doesnt_play_is_known_from_loading_and_from_playing_it_whole(
     status, began = await posted(client, "/api/libraries/1/health", both)
     assert status == 202
     job = client.app[JOBS_KEY].get(began["job"]["id"])
-    assert job is not None and job["outcomes"] == {"broken": 1, "plays": 1}
+    assert job is not None and job["outcomes"] == {"hurt": 1, "plays": 1}
     assert job["name"] == {"act": "Health check of", "what": "2 albums"}
     assert before == {p: p.read_bytes() for p in folder.parent.rglob("*") if p.is_file()}
-    inside = "Damaged 0:40 into it: players skip there, or stop."
+    inside = "A dropout of 10.0 s, 0:40 into it."
     both_wrong = {"Band/Tide/02.mp3": short, "Band/Tide/03.mp3": inside}
     assert await listed(client, f"?job={began['job']['id']}") == both_wrong
     now = await albums(client)
     assert {t: (a["wrong"], a["played"]) for t, a in now.items()} == {
-        "Tide": (2, True),
+        "Tide": (0, True),
         "Ebb": (0, True),
     }
 
     # The report says so at once, though it was made before the check.
-    assert (await flagged(client))["unreadable"] == [f"02.mp3: {short}", f"03.mp3: {inside}"]
+    assert (await flagged(client))["flaws"] == [f"02.mp3: {short}", f"03.mp3: {inside}"]
 
     # Written and renamed, its music is what it was.
     edit = {"folders": ["Band/Tide"], "album": {"genre": "Folk"}, "now": True}
@@ -133,7 +145,7 @@ async def test_what_doesnt_play_is_known_from_loading_and_from_playing_it_whole(
     assert not folder.exists()
     now = await albums(client)
     at = now["Tide"]["folder"]
-    assert at != "Band/Tide" and (now["Tide"]["wrong"], now["Tide"]["played"]) == (2, True)
+    assert at != "Band/Tide" and now["Tide"]["played"] is True
     names = {why: name.rsplit("/", 1)[1] for name, why in (await listed(client)).items()}
     assert set(names) == {short, inside} and names[short] != "02.mp3"
 
@@ -148,12 +160,11 @@ async def test_what_doesnt_play_is_known_from_loading_and_from_playing_it_whole(
         (False, None),
     ]
     assert await flagged(client) == {
-        "unreadable": [f"{names[short]}: {short}"],
+        "flaws": [f"{names[short]}: {short}"],
         "ignored": [f"{names[inside]}: {inside}"],
     }
     await posted(client, "/api/libraries/1/health", {"folders": [at], "now": True})
     assert await listed(client) == {f"{at}/{names[short]}": short}
-    assert await wrong(client) == 1
 
     # A whole copy in its place, put there by another program.
     track(tmp_path / "share" / "old" / at / names[short], 2, WHOLE)
@@ -163,8 +174,8 @@ async def test_what_doesnt_play_is_known_from_loading_and_from_playing_it_whole(
     assert (await albums(client))["Tide"]["played"] is False
 
 
-async def test_a_small_fault_is_told_in_the_report_alone(
-    aiohttp_client: ClientMaker, tmp_path: Path
+async def test_a_damaged_file_that_plays_is_told_in_the_report_alone(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Files that play were listed as ones that don't (rc.32 findings)."""
     folder = tmp_path / "share" / "old" / "Band" / "Tide"
@@ -181,18 +192,25 @@ async def test_a_small_fault_is_told_in_the_report_alone(
 
     now = await report()
     assert (now["unreadable"], now["flaws"]) == ([], [f"01.mp3: {little}"])
-    assert (await listed(client), await wrong(client)) == ({}, 0)
+    assert (await listed(client), await wrong(client)) == ({"Band/Tide/01.mp3": little}, 0)
     row = (await rows(client))["Band/Tide"]
     assert (row["unread"], row["broken"]) == ([], [])
     assert (await albums(client))["Tide"]["wrong"] == 0
     # A health check says what it came to, and that the album plays.
     _, body = await posted(client, "/api/libraries/1/health", {"folders": ["Band/Tide"]})
     job = client.app[JOBS_KEY].get(body["job"]["id"])
-    assert job is not None and job["outcomes"] == {"plays": 1}
-    came = await listed(client, f"?job={job['id']}")
-    assert came["Band/Tide/01.mp3"] == little
-    assert came["Band/Tide/02.mp3"] == "Players skip for a moment 0:20 into it."
-    assert (await listed(client), await wrong(client)) == ({}, 0)
+    assert job is not None and job["outcomes"] == {"hurt": 1}
+    came = await said(client, f"/api/libraries/1/unreadable?job={job['id']}")
+    assert (came["files"], came["small"]) == ([], 2)
+    assert [(f["name"], f["why"], f["plays"]) for f in came["few"]] == [
+        ("01.mp3", little, True),
+        ("02.mp3", "A dropout of 0.8 s, 0:20 into it.", True),
+    ]
+    # There can be thousands: all are counted, and the first are sent.
+    monkeypatch.setattr(unread, "FIRST", 1)
+    came = await said(client, f"/api/libraries/1/unreadable?job={job['id']}")
+    assert (came["small"], len(came["few"])) == (2, 1)
+    assert (len(await listed(client)), await wrong(client)) == (2, 0)
     assert len((await report())["flaws"]) == 2
 
 
@@ -204,11 +222,11 @@ async def test_a_copy_breaks_off_where_its_original_does(
     client = await service(aiohttp_client, tmp_path, load="identify")
     short = "Stops early: 0:35 of 1:10 are there."
     assert await listed(client) == {"Band/Tide/02.mp3": short}
-    assert (await posted(client, "/api/libraries/1/move", {}))[0] == 202
-    found = await said(client, "/api/libraries/2/unreadable")
-    [(name, why)] = [(f["name"], f["why"]) for f in found["files"]]
+    # Clearly heard, it marks its album, which goes only where the user says so.
+    assert (await posted(client, "/api/libraries/1/move", {"marked": True}))[0] == 202
+    [(name, why)] = (await listed(client, number=2)).items()
     assert why == short
-    copy = tmp_path / "share" / "new" / found["files"][0]["folder"] / name
+    copy = tmp_path / "share" / "new" / name
     assert copy.stat().st_size < (folder / "03.mp3").stat().st_size
     looked = client.app[MATCH_KEY].libraries.stale(2)
     assert looked == set()
@@ -226,8 +244,8 @@ async def test_quarantine_takes_what_doesnt_play(
     was = client.app[MATCH_KEY].proposals.find(1, "Band/Tide")
     assert was is not None and was["state"] == "sure"
     assert [c["file"] for c in was["chosen"]["changes"]] == ["01.mp3"]
-    found = await said(client, "/api/libraries/1/unreadable")
-    files = [{k: f[k] for k in ("folder", "name", "why")} for f in found["files"]]
+    [(name, why)] = (await listed(client)).items()
+    files = [{"folder": "Band/Tide", "name": name.rsplit("/", 1)[1], "why": why}]
     status, body = await posted(client, "/api/libraries/1/quarantine", {"files": files})
     assert (status, body["files"]) == (202, 1)
     assert (Path(body["to"]) / "Band" / "Tide" / "01.mp3").is_file()
@@ -260,10 +278,10 @@ async def test_an_album_of_disc_folders(aiohttp_client: ClientMaker, tmp_path: P
     (home / "CD2" / "01.mp3").write_bytes(data[: len(data) // 2])
     client = await service(aiohttp_client, tmp_path, "inplace")
     short = "CD2/01.mp3: Stops early: 0:30 of 1:00 are there."
-    assert await flagged(client) == {"unreadable": [short]}
+    assert await flagged(client) == {"flaws": [short]}
     _, body = await posted(client, "/api/libraries/1/health", {"folders": ["Band/Two Discs"]})
     job = client.app[JOBS_KEY].get(body["job"]["id"])
-    assert job is not None and job["outcomes"] == {"broken": 1}
+    assert job is not None and job["outcomes"] == {"hurt": 1}
     assert len(await listed(client, f"?job={job['id']}")) == 1
     # Chosen in the report, where it is named from the album's folder.
     asked = "?folder=Band/Two Discs&name=CD2/01.mp3"
@@ -272,7 +290,7 @@ async def test_an_album_of_disc_folders(aiohttp_client: ClientMaker, tmp_path: P
     assert (await posted(client, "/api/libraries/1/leave", leave))[0] == 200
     assert await flagged(client) == {"ignored": [short]}
     assert (await posted(client, "/api/libraries/1/leave", {**leave, "ignore": False}))[0] == 200
-    assert await flagged(client) == {"unreadable": [short]}
+    assert await flagged(client) == {"flaws": [short]}
 
 
 async def test_a_track_shorter_than_on_its_release(
@@ -326,7 +344,7 @@ async def test_an_album_renamed_while_it_is_played(
     folders = {"folders": ["Band/Ebb", "Band/Tide"]}
     _, body = await posted(client, "/api/libraries/1/health", folders)
     job = client.app[JOBS_KEY].get(body["job"]["id"])
-    assert job is not None and job["outcomes"] == {"broken": 1, "plays": 1}
+    assert job is not None and job["outcomes"] == {"hurt": 1, "plays": 1}
     assert {t: a["played"] for t, a in (await albums(client)).items()} == {
         "Tide": True,
         "Ebb": True,
@@ -377,7 +395,7 @@ async def test_a_large_folder_is_played_a_piece_at_a_time(
     # It went on where it was, and says what came of the whole folder.
     assert pieces.read_text() == "01 02\n03 04\n05 06\n07\n" and before[0] == "01 02"
     result = queue.results(paused)[0]["result"]
-    assert (result["state"], result["wrong"], played()) == ("broken", 1, 7)
+    assert (result["state"], result["hurt"], played()) == ("hurt", 1, 7)
     # In one go, everything is counted.
     conn.execute("UPDATE files SET played = NULL")
     whole = await begin(1)

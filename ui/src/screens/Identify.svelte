@@ -28,6 +28,9 @@
   import SortSheet from './identify/SortSheet.svelte';
   import FindSheet from './identify/FindSheet.svelte';
   import UnreadList from './identify/UnreadList.svelte';
+  import DamagedList from './identify/DamagedList.svelte';
+  import HealthSheet from './identify/HealthSheet.svelte';
+  import { damage, loadDamage, checking, damageOf, isHeld } from '../lib/damage.svelte.js';
   import EmptyNotice from './shared/EmptyNotice.svelte';
   import OtherSource from './identify/OtherSource.svelte';
   import { albums } from '../lib/albums.svelte.js';
@@ -139,23 +142,40 @@
     edited: '<path d="M5 19l1.2-4.2L15.6 5.4a1.9 1.9 0 0 1 2.7 0l.3.3a1.9 1.9 0 0 1 0 2.7L9.2 17.8z"/><path d="M13.8 7.2l3 3"/>',
     done: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M9 13.2l2 2 4-4"/>',
   });
-  // The chips, in the design's order.
+  // The chips, in the design's order: those that count releases, and those that count tracks,
+  // each under its name (George, 27 December 2026). Damaged music is in both.
   const CHIPS = /** @type {[string, string, string][]} */ ([
     ['todo', 'To do', '#93a3ad'],
     ['new', 'Not identified', '#8fc4d8'],
     ['sure', 'Sure', '#7ed6bc'],
     ['ready', 'Ready to move', '#8fc4d8'],
     ['pick', 'Pick a release', '#e0a758'],
-    ['loose', 'Loose tracks', '#a9d4e8'],
     ['none', 'No match', '#b0bcc4'],
     ['edited', 'Edited', '#c8a2d8'],
     ['stuck', 'Not written', '#f2a48f'],
-    ['unread', 'Don’t play', '#e0a758'],
+    ['damaged', 'Damaged', '#f2a48f'],
     ['dupes', 'Duplicates', '#a9d4e8'],
     ['kept', 'Kept copies', '#93a3ad'],
     ['way', 'On their way', '#9fb4e8'],
     ['done', 'In Library', '#93a3ad'],
   ]);
+  const TRACKS = /** @type {[string, string, string][]} */ ([
+    ['damaged', 'Damaged', '#f2a48f'],
+    ['unread', 'Don’t play', '#e0a758'],
+    ['loose', 'Loose tracks', '#a9d4e8'],
+  ]);
+  // What is damaged, of the folder shown; read again as its health check goes on, a check of the
+  // files has ended, or its rows were read anew.
+  const playing = $derived(checking(library?.id));
+  const hurtMark = $derived(`${library?.id}|${playing ? playing.units.done : 'none'}|${check?.finished}`);
+  const hurtSoon = paced(loadDamage, () => 0, () => (playing ? 5000 : 0));
+  onMount(() => hurtSoon.stop);
+  $effect(() => {
+    void hurtMark;
+    if (library) untrack(hurtSoon.soon);
+  });
+  const hurt = $derived(damage.library === library?.id ? damage.data : null);
+  let checkingUp = $state(false);
   const copies_ = $derived(source?.mode === 'copy');
   /** A chip's words, which say what happens to this folder's albums. @param {string} id @param {string} label */
   const chipSays = (id, label) => (id === 'ready' && copies_ ? 'Ready to copy' : id === 'stuck' && source ? (copies_ ? 'Not copied' : 'Not moved') : label);
@@ -274,6 +294,9 @@
       const uses = r.pick_failed && !changed && (st === 'sure' || st === 'picked') && c ? `Use writes ${editionOf(c)}.` : '';
       // What the row says of how its folders make an album.
       const notes = [];
+      const bad = damageOf(r.folder);
+      if (isHeld(r.folder)) notes.push(`It is marked as damaged, so it isn’t ${copies_ ? 'copied' : 'moved'} into the library until whole files take its place, or you take the mark off under Damaged.`);
+      else if (bad) notes.push(`${bad.damaged === 1 ? 'One of its tracks is damaged' : `${bad.damaged} of its tracks are damaged`}: see Damaged, above.`);
       if (r.look_failed) notes.push(`The last look-up failed: ${r.look_failed}. What was found before is kept.`);
       if (joined) notes.push(`${listed(r.pieces.map(leaf))} hold the discs of one release, so they are one album. They stay as they are until Rename in Library puts them in one folder.`);
       if (away.length && !r.leave) notes.push(`${count(r.pulls.length, 'track')} ${r.pulls.length === 1 ? 'is' : 'are'} in ${listed(away)}, among another album’s files. ${r.pulls.length === 1 ? 'It stays' : 'They stay'} there until Rename in Library puts the album in one folder.`);
@@ -298,6 +321,7 @@
         count(r.files, 'file'),
         r.unread.length ? `${r.unread.length} can’t be read` : '',
         silent.length ? `${silent.length} ${silent.length === 1 ? 'doesn’t' : 'don’t'} play` : '',
+        isHeld(r.folder) ? 'marked as damaged' : '',
         joined ? 'disc folders of one release' : away.length ? `its tracks are in ${count(away.length + 1, 'folder')}` : '',
       ].filter(Boolean).join(' · ');
       return { r, st, changed, cat: CHIP_OF[st], color: changed ? ST.pick.color : ST[st].color, icon: changed ? 'new' : ST[st].icon, stSays, relSays, is, uses, notes, pathSays, name: joined ? leaf(r.folder) : leaf(r.folder) || library?.name || '' };
@@ -309,7 +333,7 @@
   const doubled = $derived(copies.library === library?.id && copies.offered ? foldersInIdentify(copies.releases) : 0);
   const counts = $derived.by(() => {
     const c = identifyCounts(folders.rows);
-    return /** @type {Record<string, number>} */ ({ ...c, todo: c.all, dupes: doubled });
+    return /** @type {Record<string, number>} */ ({ ...c, todo: c.all, dupes: doubled, damaged: (hurt?.rows ?? []).filter((r) => !r.loose).length });
   });
   const shown = $derived(rows.filter((x) => (filter === 'todo' ? !['done', 'kept', 'way'].includes(x.cat) : x.cat === filter)));
   // Another page opened this one on some of its folders.
@@ -318,6 +342,15 @@
     filter = identifyIn.show;
     identifyIn.show = '';
   });
+  /** How many tracks the chips about tracks count. */
+  const tracks = $derived(
+    /** @type {Record<string, number>} */ ({
+      // Those that don't play have a chip of their own.
+      damaged: hurt ? hurt.grades[1] + hurt.grades[2] + hurt.grades[3] : 0,
+      unread: counts.unread,
+      loose: rows.reduce((sum, x) => sum + (x.cat === 'loose' ? x.r.files : 0), 0),
+    }),
+  );
   const unchecked = $derived(!check && here && folders.rows.length === 0);
   // Each time another list is asked for, it starts from its top.
   $effect(() => {
@@ -466,7 +499,9 @@
     if (!source) return null;
     const sure = rows.filter(usable).map((x) => x.r);
     const ready = rows.filter((x) => x.st === 'ready').map((x) => x.r.folder);
-    return { sure, ready, n: sure.length + ready.length };
+    // Those marked as damaged stay, unless the sheet is told to take them too (decision 0125).
+    const free = { sure: sure.filter((r) => !isHeld(r.folder)).length, ready: ready.filter((f) => !isHeld(f)).length };
+    return { sure, ready, free, n: free.sure + free.ready, held: sure.length + ready.length - free.sure - free.ready };
   });
   const onTheirWay = $derived(counts.way ?? 0);
   // Those that couldn't be written or go, asked for again together.
@@ -1036,17 +1071,43 @@
       <button type="button" class="cq-btn cq-btn--primary" onclick={() => (asking = true)}>Check the library</button>
     </div>
   {:else}
-    <div class="id-chips" role="group" aria-label="Show">
-      {#each CHIPS as [id, label, color] (id)}
-        {#if id === 'todo' || counts[id] || (['dupes', 'unread'].includes(id) && filter === id)}
-          <button type="button" class="id-chip {filter === id ? 'is-on' : ''}" style="--st: {color};" aria-pressed={filter === id ? 'true' : 'false'} onclick={() => ((filter = id), (openFolder = null))}
-            ><i></i>{chipSays(id, label)} <b>{(counts[id] ?? 0).toLocaleString('en-GB')}</b></button
-          >
+    {#if source && (playing || hurt?.unplayed) && filter !== 'damaged'}
+      <div class="id-whole" role={playing ? 'status' : undefined}>
+        {#if playing}
+          {@const { done, failed: bad, total } = playing.units}
+          <p><strong>Health check{playing.state === 'paused' ? ' paused' : ''} · {(done + bad).toLocaleString('en-GB')} of {count(total, 'folder')} played.</strong> {tracks.damaged ? `${count(tracks.damaged, 'damaged track')} so far.` : 'Nothing damaged so far.'}</p>
+          {#if tracks.damaged}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => ((filter = 'damaged'), (openFolder = null))}>Show {tracks.damaged === 1 ? 'it' : 'them'}</button>{/if}
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('jobs')}>Open Jobs</button>
+          <div class="cq-bar {playing.state === 'paused' ? 'cq-bar--idle' : ''}" aria-hidden="true"><span style="width: {total ? Math.round((100 * (done + bad)) / total) : 0}%;"></span></div>
+        {:else if hurt}
+          <p>
+            {#if hurt.played}<strong>{count(hurt.unplayed, 'folder')} {hurt.unplayed === 1 ? 'is' : 'are'} new or changed since the last health check.</strong> It plays every file whole, before anything is {copies_ ? 'copied' : 'moved'}.{:else}<strong>Is the music whole?</strong> Loading only listened to the first seconds of each file. A health check plays all of it, before anything is {copies_ ? 'copied' : 'moved'}.{/if}
+          </p>
+          <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (checkingUp = true)}>Health check…</button>
         {/if}
-      {/each}
+      </div>
+    {/if}
+    {#snippet chip(/** @type {string} */ id, /** @type {string} */ label, /** @type {string} */ color, /** @type {number} */ held)}
+      {#if id === 'todo' || held || (['dupes', 'unread', 'damaged'].includes(id) && filter === id)}
+        <button type="button" class="id-chip {filter === id ? 'is-on' : ''}" style="--st: {color};" aria-pressed={filter === id ? 'true' : 'false'} onclick={() => ((filter = id), (openFolder = null))}
+          ><i></i>{chipSays(id, label)} <b>{held.toLocaleString('en-GB')}</b></button
+        >
+      {/if}
+    {/snippet}
+    <div class="id-overview" role="group" aria-label="Show">
+      <span class="id-of" id="id-of-releases">Releases</span>
+      <div class="id-chips" role="group" aria-labelledby="id-of-releases">
+        {#each CHIPS as [id, label, color] (id)}{@render chip(id, label, color, counts[id] ?? 0)}{/each}
+      </div>
+      {#if TRACKS.some(([id]) => tracks[id] || (id !== 'loose' && filter === id))}
+        <span class="id-of" id="id-of-tracks">Tracks</span>
+        <div class="id-chips" role="group" aria-labelledby="id-of-tracks">
+          {#each TRACKS as [id, label, color] (id)}{@render chip(id, label, color, tracks[id] ?? 0)}{/each}
+        </div>
+      {/if}
     </div>
 
-    {#if shown.length && !['dupes', 'unread'].includes(filter)}
+    {#if shown.length && !['dupes', 'unread', 'damaged'].includes(filter)}
       <div class="id-by">
         <span id="id-by">Group by</span>
         <div class="cq-seg" role="group" aria-labelledby="id-by">
@@ -1059,6 +1120,8 @@
 
     {#if filter === 'dupes'}
       <IdentifyCopies />
+    {:else if filter === 'damaged' && library}
+      <DamagedList library={library.id} check={() => (checkingUp = true)} changed={loadFolders} />
     {:else if filter === 'unread' && library}
       <UnreadList library={library.id} n={counts.unread} changed={loadFolders} />
     {:else if shown.length === 0}
@@ -1080,7 +1143,7 @@
         <div class="id-all">
           <p>
             <strong>{canGo.n.toLocaleString('en-GB')} albums are ready to {act} into {source.copy_to}.</strong>
-            {[canGo.sure.length ? `${canGo.sure.length.toLocaleString('en-GB')} ${canGo.sure.length === 1 ? 'is sure of its release, and gets its' : 'are sure of their release, and get its'} tags as ${canGo.sure.length === 1 ? 'it goes' : 'they go'}.` : '', canGo.ready.length ? `${canGo.ready.length.toLocaleString('en-GB')} ${canGo.ready.length === 1 ? 'names its release in its' : 'name their release in their'} tags already: ${canGo.ready.length === 1 ? 'that one stays as it is' : 'those stay as they are'}.` : '', leftOut ? `${leftSays(leftOut)}.` : ''].filter(Boolean).join(' ')}
+            {[canGo.free.sure ? `${canGo.free.sure.toLocaleString('en-GB')} ${canGo.free.sure === 1 ? 'is sure of its release, and gets its' : 'are sure of their release, and get its'} tags as ${canGo.free.sure === 1 ? 'it goes' : 'they go'}.` : '', canGo.free.ready ? `${canGo.free.ready.toLocaleString('en-GB')} ${canGo.free.ready === 1 ? 'names its release in its' : 'name their release in their'} tags already: ${canGo.free.ready === 1 ? 'that one stays as it is' : 'those stay as they are'}.` : '', canGo.held ? `${canGo.held.toLocaleString('en-GB')} more ${canGo.held === 1 ? 'is marked as damaged, and stays' : 'are marked as damaged, and stay'}.` : '', leftOut ? `${leftSays(leftOut)}.` : ''].filter(Boolean).join(' ')}
           </p>
           <button type="button" class="cq-btn cq-btn--primary" onclick={() => ([withSure, toMove] = [canGo.sure, canGo.ready])}>{copies_ ? 'Copy' : 'Move'} all {canGo.n.toLocaleString('en-GB')}…</button>
         </div>
@@ -1092,8 +1155,8 @@
             <p><strong>{n} folders are sure of their release.</strong> Use writes each one’s tags{goes ? ` and ${goes}` : ''}. {leftOut ? `${leftSays(leftOut)}.` : ''}</p>
             <button type="button" class="cq-btn cq-btn--primary" onclick={() => goWith(everySure, leftOut)}>Use all {n}…</button>
           {:else}
-            <p><strong>{n} albums name their release in their tags already</strong>, and are ready to {source?.mode} into {source?.copy_to}.</p>
-            <button type="button" class="cq-btn cq-btn--primary" onclick={() => ([withSure, toMove] = [[], shown.map((x) => x.r.folder)])}>{source?.mode === 'copy' ? 'Copy' : 'Move'} all {n}…</button>
+            <p><strong>{n} albums name their release in their tags already</strong>, and are ready to {source?.mode} into {source?.copy_to}.{canGo && canGo.ready.length > canGo.free.ready ? ` ${(canGo.ready.length - canGo.free.ready).toLocaleString('en-GB')} of them ${canGo.ready.length - canGo.free.ready === 1 ? 'is' : 'are'} marked as damaged, and ${canGo.ready.length - canGo.free.ready === 1 ? 'stays' : 'stay'} unless you say so.` : ''}</p>
+            <button type="button" class="cq-btn cq-btn--primary" onclick={() => ([withSure, toMove] = [[], shown.map((x) => x.r.folder)])}>{source?.mode === 'copy' ? 'Copy' : 'Move'} {canGo && canGo.free.ready && canGo.free.ready < canGo.ready.length ? canGo.free.ready.toLocaleString('en-GB') : `all ${n}`}…</button>
           {/if}
         </div>
       {:else if filter === 'way'}
@@ -1190,6 +1253,9 @@
     <SortSheet proposal={r.proposal ?? 0} folder={r.folder || library?.name || ''} oneAlbum={() => one(r.folder, true)} done={() => Promise.all([loadFolders(), loadProposals()])} close={() => (sorting = null)} />
   {/snippet}
 </Held>
+{#if checkingUp && library}
+  <HealthSheet library={library.id} folder={library.folder} goes={source ? (copies_ ? 'copy' : 'move') : null} unplayed={hurt?.unplayed ?? 0} close={() => (checkingUp = false)} />
+{/if}
 {#if toMove !== null && source && source.mode !== 'inplace'}
   <MoveSheet source={{ library: source.id, folder: source.folder, copy_to: source.copy_to ?? '', mode: source.mode }} folders={toMove} sure={withSure} close={() => ((toMove = null), (withSure = []), (ticked = []), loadFolders(), loadProposals())} />
 {/if}
@@ -1223,6 +1289,12 @@
 <style>
   .id-checked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14px; color: var(--ink-quiet); }
   .id-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .id-overview { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; align-items: baseline; }
+  .id-of { font-size: 14px; color: var(--ink-quiet); }
+  .id-whole { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); }
+  .id-whole p { flex: 1 1 340px; margin: 0; font-size: 15px; color: var(--ink-body); }
+  .id-whole strong { color: var(--ink); }
+  .id-whole .cq-bar { flex: 1 1 100%; }
   .id-chip { --st: #93a3ad; display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
   .id-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--st); flex: none; }
   .id-chip b { font: 700 13px var(--font-mono); color: var(--ink-muted); }
@@ -1321,6 +1393,8 @@
     .id-main:has(> .cq-check.is-none) > .cq-check { display: none; }
     .id-main:has(> .cq-check.is-none) > .id-rel, .id-main:has(> .cq-check.is-none) > .id-act { grid-column: 1; }
     .id-chip { min-height: 44px; }
+    .id-overview { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .id-whole .cq-btn { flex: 1 1 100%; }
     .id-group { grid-template-columns: 40px minmax(0, 1fr); gap: 4px 10px; padding: 6px 12px 10px 4px; }
     .id-group > .cq-btn { grid-column: 2; justify-self: start; }
     .id-act { justify-content: flex-start; }

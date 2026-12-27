@@ -484,6 +484,24 @@ SCHEMA: list[list[str]] = [
         " json_set(wrong, '$.plays', json('true'), '$.small', json('true'))"
         " WHERE error IS NULL AND json_extract(wrong, '$.kind') = 'checksum'",
     ],
+    # 38: files said to be damaged, or to stop early, are looked at once more: how much of their
+    # music is lost is measured now, and how likely it is heard (hear.py, decision 0125). And
+    # what the user marks of them, by album and by file; a name of "" is the album's folder.
+    [
+        """CREATE TABLE damage_marks (
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,
+            name TEXT NOT NULL,
+            marked INTEGER NOT NULL,
+            PRIMARY KEY (library_id, folder, name)
+        ) WITHOUT ROWID""",
+        "UPDATE files SET read_v = MIN(read_v, 5) WHERE error IS NULL"
+        " AND json_extract(wrong, '$.kind') IN ('short', 'damaged', 'checksum', 'open')",
+        # Their albums are counted again, by what is known of their files now.
+        "UPDATE folders SET named = NULL WHERE EXISTS (SELECT 1 FROM files"
+        " WHERE files.library_id = folders.library_id AND files.folder = folders.folder"
+        " AND files.error IS NULL AND files.wrong IS NOT NULL AND files.read_v < 6)",
+    ],
 ]
 
 

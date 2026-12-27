@@ -56,3 +56,9 @@ Checked in beets 2.15.0's code on 13 December 2026:
 | 4 Players | Before each release | Files written with each profile, read by each player |
 
 Two rules: CI never calls a live service, and no test touches a real library.
+
+The tests of damaged music need `curator-hear`, which decodes files for the health check, and are skipped without it. Build it into a folder on the `PATH`, with FFmpeg's development files installed:
+
+```sh
+gcc -O2 -Wall -Wextra -o ~/.local/bin/curator-hear native/hear.c $(pkg-config --cflags --libs libavformat libavcodec libavutil) -lm
+```

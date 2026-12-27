@@ -13,7 +13,18 @@ RUN npm ci --no-audit --no-fund
 COPY ui/ ./
 RUN npm run check && npm run build
 
-# 2. The service.
+# 2. curator-hear, which decodes every file whole for the health check (native/hear.c, decision
+# 0125), built against the FFmpeg libraries of the Debian the service runs on; the compiler does
+# not reach the final image.
+FROM mirror.gcr.io/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS hear
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc libc6-dev pkg-config \
+        libavcodec-dev libavformat-dev libavutil-dev
+COPY native/hear.c ./
+RUN gcc -O2 -Wall -Wextra -Werror -o /curator-hear hear.c \
+        $(pkg-config --cflags --libs libavformat libavcodec libavutil) -lm
+
+# 3. The service.
 FROM mirror.gcr.io/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -28,7 +39,8 @@ WORKDIR /app
 # GnuPG's gpgv, which checks the plugin catalogue's signature (decision 0030), the base
 # image's apt verifying with Sequoia's sqv instead; opusdec, which decodes Opus for the
 # sound analysis, since Essentia's own loaders crash on it (decision 0047); and flac, which
-# compares a file with its own checksum, for the health check (decision 0113).
+# compares a file with its own checksum, for the health check (decision 0113). fpcalc brings the
+# FFmpeg libraries that curator-hear uses too.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends flac libchromaprint-tools gpgv opus-tools \
     && rm -rf /var/lib/apt/lists/*
@@ -53,6 +65,7 @@ RUN --mount=type=secret,id=acoustid_app_key,required=false \
     if [ -s /run/secrets/acoustid_app_key ]; then \
         install -m 0644 /run/secrets/acoustid_app_key /app/acoustid-app-key; \
     fi
+COPY --from=hear /curator-hear /usr/local/bin/curator-hear
 COPY --from=screens /ui/dist /app/ui
 RUN mv /app/ui/licences.json /app/licences/screens.json \
     && mv /app/ui/licences /app/licences/screens

@@ -38,6 +38,27 @@ class HealthService:
         rows = self.libraries.rows(library, self.pieces(library, folder))
         return sorted((r for r in rows if r["format"] is not None), key=_at)
 
+    def asked(self, library: int, body: Mapping[str, Any]) -> list[str]:
+        """The albums a check is asked for: those named; or all, or all that no check has played
+        as they are now."""
+        which = body.get("which")
+        if which == "all":
+            return self.libraries.albums_in(library)
+        if which == "unplayed":
+            return self.unplayed(library)
+        return self.picked(library, body["folders"])
+
+    def unplayed(self, library: int) -> list[str]:
+        """The albums with files that no check has played as they are now."""
+        album_of = {p: a for a, pieces in self.libraries.discs(library).items() for p in pieces}
+        rows = self.libraries.conn.execute(
+            "SELECT DISTINCT folder FROM files WHERE library_id = ? AND error IS NULL"
+            " AND played IS NULL",
+            (library,),
+        )
+        left = {album_of.get(folder, folder) for (folder,) in rows}
+        return [folder for folder in self.libraries.albums_in(library) if folder in left]
+
     def picked(self, library: int, folders: list[Any]) -> list[str]:
         there = set(self.libraries.albums_in(library))
         return [f for f in dict.fromkeys(folders) if isinstance(f, str) and f in there]
@@ -129,13 +150,17 @@ def health_hooks(service: HealthService) -> Hooks:
             return {"state": "waiting", "more": detail["more"], "so_far": came}
         # With those that can't be read, which were known not to play.
         ignored = service.libraries.untold(library)
-        wrong = [
+        told = [
             f
             for f in service.libraries.wrong(library, service.pieces(library, folder))
-            if f["name"] not in ignored.get(f["folder"], ()) and not (f["wrong"] or {}).get("plays")
+            if f["name"] not in ignored.get(f["folder"], ())
         ]
+        wrong = [f for f in told if not (f["wrong"] or {}).get("plays")]
+        hurt = [f for f in told if (f["wrong"] or {}).get("small")]
         return {
-            "state": "broken" if wrong else "plays",
+            "state": "broken" if wrong else "hurt" if hurt else "plays",
+            # Damaged, though they play (decision 0125).
+            "hurt": len(hurt),
             "files": came["files"],
             "wrong": len(wrong),
             "bytes": came["bytes"],
@@ -242,22 +267,24 @@ WAITING = frozenset({"sure", "review", "picked", "edited"})
 async def about(request: web.Request) -> web.Response:
     """How much the health check of these albums plays, and how long it takes."""
     service = request.app[HEALTH_KEY]
-    body = await read_json(request, {"folders": list})
+    body = await read_json(request, {"folders": list, "which": str}, optional=("which",))
     library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    folders = service.picked(library["id"], body["folders"])
+    folders = await asyncio.to_thread(service.asked, library["id"], body)
     return web.json_response(await asyncio.to_thread(service.about, library["id"], folders))
 
 
 async def check(request: web.Request) -> web.Response:
     """Play these albums from beginning to end."""
     service = request.app[HEALTH_KEY]
-    body = await read_json(request, {"folders": list, "now": bool}, optional=("now",))
+    body = await read_json(
+        request, {"folders": list, "now": bool, "which": str}, optional=("now", "which")
+    )
     library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    folders = service.picked(library["id"], body["folders"])
+    folders = await asyncio.to_thread(service.asked, library["id"], body)
     if not folders:
         return refuse("nothing", "those albums aren’t in the library any more.", 422)
     job = service.start(library["id"], folders, bool(body.get("now")) and len(folders) == 1)
