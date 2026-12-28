@@ -176,7 +176,7 @@
     const folder = g.watched?.folder ?? '';
     // The sure ones are written as soon as the last folder is identified, as the profile says.
     const writes = !!c.match?.params?.apply && !['finished', 'cancelled'].includes(c.match.state);
-    const sure = c.apply ? (g.watched ? ` Those sure of their release were tagged and moved into ${c.into}.` : ' Those sure of their release had their tags written when it ended, as the library’s profile says.') : writes ? ' Those sure of their release are written when it ends. Pause it to look at them first.' : c.waiting ? ' Those sure of their release wait in Identify for Use.' : '';
+    const sure = c.apply ? (g.watched ? ` Those with a match were tagged and moved into ${c.into}.` : ' Those with a match had their tags written when it ended, as the library’s profile says.') : writes ? ' Those with a match are written when it ends. Pause it to look at them first.' : c.waiting ? ' Those with a match wait in Identify for Use.' : '';
     const lead = g.watched
       ? `${sofar}New albums in ${folder}, checked and identified on MusicBrainz.${sure}${c.review || c.retry || c.notApplied || c.waiting ? ` The others stay in ${folder}.` : ''}`
       : `${sofar}Folders identified on MusicBrainz.${sure} Nothing else is written until you use a release.`;
@@ -184,7 +184,7 @@
     const tiles = [
       g.watched ? { num: c.came, label: 'came in' } : { num: c.matched, label: 'identified' },
       ...(c.apply ? [{ num: c.written, label: g.watched ? `moved into ${c.into}` : 'written', hint: g.watched ? 'tags, covers and names' : 'their tags' }] : []),
-      ...(c.waiting ? [{ num: c.waiting, label: 'sure, in Identify', hint: writes ? 'written when it ends' : 'written when you use them' }] : []),
+      ...(c.waiting ? [{ num: c.waiting, label: 'with a match, in Identify', hint: writes ? 'written when it ends' : 'written when you use them' }] : []),
       { num: c.review, label: 'to pick a release', hint: 'no candidate sure enough' },
       ...(!g.watched && c.current ? [{ num: c.current, label: 'already up to date' }] : []),
       ...(c.retry ? [{ num: c.retry, label: 'to try again', hint: 'no answer; tried again in the next match', warn: true }] : []),
@@ -404,9 +404,9 @@
   {:else if j.kind === 'match'}
     {@const skipped = failedUnits(j.id)}
     {@const writes = !!j.params?.apply}
-    <p class="jb-lead">Folders identified on MusicBrainz. {writes ? 'Those sure of their release are written when it ends. Pause it to look at them first.' : 'Nothing is written until you use a release in Identify.'}</p>
+    <p class="jb-lead">Folders identified on MusicBrainz. {writes ? 'Those with a match are written when it ends. Pause it to look at them first.' : 'Nothing is written until you use a release in Identify.'}</p>
     {@render tiles([
-      { num: count(j.id, 'sure') + count(j.id, 'picked'), label: 'sure, in Identify', hint: writes ? 'written when it ends' : 'written when you use them' },
+      { num: count(j.id, 'sure') + count(j.id, 'picked'), label: 'with a match, in Identify', hint: writes ? 'written when it ends' : 'written when you use them' },
       { num: count(j.id, 'review'), label: 'to pick a release', hint: 'no candidate sure enough' },
       { num: count(j.id, 'up to date'), label: 'already up to date' },
       ...(skipped.length ? [{ num: skipped.length, label: 'no answer', hint: 'tried again in the next match', warn: true }] : []),

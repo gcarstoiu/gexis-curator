@@ -321,6 +321,28 @@ async def test_a_release_used_takes_its_album_into_the_library(
     assert (await source(client))["identify"] == 2
 
 
+async def test_one_with_a_musicbrainz_id_can_be_looked_up_and_keep_it(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    share(tmp_path)
+    client = await service(aiohttp_client, tmp_path)
+    await add(client, tmp_path, "copy")
+    ready = (await said(client, "/api/libraries/1/move"))["ready"]
+    assert RIGHT in ready
+    assert (await posted(client, "/api/libraries/1/match", {"folders": [RIGHT, OTHER]}))[0] == 202
+    # Looked up, it waits for the user, and no longer goes as it is.
+    assert RIGHT not in (await said(client, "/api/libraries/1/move"))["ready"]
+    held = client.app[MATCH_KEY].proposals
+    found, other = held.find(1, RIGHT), held.find(1, OTHER)
+    assert found is not None and other is not None
+    assert (await posted(client, f"/api/proposals/{found['id']}/keep-id", {}))[0] == 200
+    assert (await said(client, "/api/libraries/1/move"))["ready"] == ready
+    # Nothing is kept of it any more; and one whose files have no ID has none to keep.
+    assert (await posted(client, f"/api/proposals/{found['id']}/keep-id", {}))[0] == 404
+    status, refused = await posted(client, f"/api/proposals/{other['id']}/keep-id", {})
+    assert (status, refused["error"]) == (409, "no id")
+
+
 @pytest.mark.parametrize("mode", ["move", "copy"])
 async def test_an_album_edited_by_hand_goes_once_it_is_added(
     aiohttp_client: ClientMaker, tmp_path: Path, mode: str

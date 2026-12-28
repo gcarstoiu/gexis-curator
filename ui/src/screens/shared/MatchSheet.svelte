@@ -85,7 +85,7 @@
 
   async function start() {
     const result = await matchNew(folders);
-    if (isOk(result.status)) say(`${startedOf(result.data.job)} · ${plan?.applies ? 'sure releases are written when it ends' : 'nothing is written until you use a release'} · progress in Jobs`);
+    if (isOk(result.status)) say(`${startedOf(result.data.job)} · ${plan?.applies ? 'the matches found are written when it ends' : 'nothing is written until you use a release'} · progress in Jobs`);
     else failed(result, 'Identifying didn’t start');
     if (isOk(result.status)) started?.();
   }

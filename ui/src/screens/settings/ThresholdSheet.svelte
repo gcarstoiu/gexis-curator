@@ -56,7 +56,7 @@
       <h2 style="min-width: 0;" id="mt-title" class="cq-h2">Sure enough at</h2>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
-    <p class="cq-sub" style="margin: 0;">For {profile.name}. How close a folder must come to a MusicBrainz release for it to be sure. 100% is a perfect match: every track, length and tag agrees. Where AcoustID knows a file, it must agree too.</p>
+    <p class="cq-sub" style="margin: 0;">For {profile.name}. How close a folder must come to a MusicBrainz release to show as Match found. 100% is a perfect match: every track, length and tag agrees. Where AcoustID knows a file, it must agree too.</p>
     <div class="cq-field">
       <span class="cq-label" id="mt-label">Score, from {LOWEST_PERCENT}% to 100%</span>
       <div class="cq-row" style="gap: 8px; flex-wrap: nowrap;">
@@ -68,7 +68,7 @@
     <p class="cq-hint {lower ? 'cq-warn' : ''}" style="margin: 0;">
       {lower
         ? `Below ${DEFAULT_PERCENT}%, more albums are chosen without asking, and more of them can be the wrong release: another edition of the album, or another album with the same songs. Check what each folder is identified as before using it.`
-        : 'A lower score asks you to pick a release for fewer folders, but more of the sure ones can be the wrong release. A higher one asks you about more.'}
+        : 'A lower score asks you to pick a release for fewer folders, but more of the matches found can be the wrong release. A higher one asks you about more.'}
     </p>
     <p class="cq-hint" style="margin: 0;">Used when folders are next identified. Folders identified already stay as they are until they are identified again.</p>
     <div class="cq-row">

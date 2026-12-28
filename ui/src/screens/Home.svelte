@@ -352,7 +352,7 @@
     const c = idCounts;
     if (!c) return null;
     const parts = [
-      c.sure ? `${c.sure} sure of ${c.sure === 1 ? 'its' : 'their'} release, for Use` : '',
+      c.sure ? `${c.sure} with a match, for Use` : '',
       c.pick ? `${c.pick} to pick a release for` : '',
       c.loose ? `${c.loose} with loose tracks` : '',
       c.none ? `${c.none} with no match` : '',
@@ -410,7 +410,7 @@
         id: 'incoming',
         n: inUse + inPick,
         title: inUse + inPick === 1 ? `new album in ${library.watch.folder}` : `new albums in ${library.watch.folder}`,
-        meta: `${[inUse ? `${inUse} sure of ${inUse === 1 ? 'its' : 'their'} release` : '', inPick ? `${inPick} to pick a release for` : ''].filter(Boolean).join(', ')}. Used, ${inUse + inPick === 1 ? 'it moves' : 'they move'} into ${library.name}.`,
+        meta: `${[inUse ? `${inUse} with a match` : '', inPick ? `${inPick} to pick a release for` : ''].filter(Boolean).join(', ')}. Used, ${inUse + inPick === 1 ? 'it moves' : 'they move'} into ${library.name}.`,
         dot: 'is-match',
         go: () => {
           showLibrary(watched);

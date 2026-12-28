@@ -2622,6 +2622,23 @@ async def skip_album(request: web.Request) -> web.Response:
     return web.json_response({"proposal": service.proposals.get(found["id"])})
 
 
+async def keep_id(request: web.Request) -> web.Response:
+    """Keep the MusicBrainz release an album's files name, after it was looked up all the same:
+    what was found is forgotten, and it can go into the library as it is."""
+    service = request.app[MATCH_KEY]
+    await read_json(request, {})
+    found = service.proposals.get(int(request.match_info["pid"]))
+    if found is None:
+        return refuse("not found", NO_PROPOSAL, 404)
+    if found["state"] not in IDENTIFYING or found["state"] == "working":
+        return refuse("state", "that album isn’t waiting in Identify now. Reload the page.", 409)
+    if not service.named_releases(found["library"]).get(found["folder"]):
+        return refuse("no id", "not every file of that album has a MusicBrainz ID.", 409)
+    service.proposals.forget(found["id"])
+    service.pairs(found["library"])
+    return web.json_response({"folder": found["folder"]})
+
+
 async def undo_pick(request: web.Request) -> web.Response:
     """Undo a pick from Library → Folders: the album uses what it did before it (decision
     0073), the best fit again or no release in Review."""
@@ -2703,6 +2720,7 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/proposals/{pid:\d+}", show_proposal)
     app.router.add_post(r"/api/proposals/{pid:\d+}/pick", pick_candidate)
     app.router.add_post(r"/api/proposals/{pid:\d+}/unpick", undo_pick)
+    app.router.add_post(r"/api/proposals/{pid:\d+}/keep-id", keep_id)
     app.router.add_post(r"/api/proposals/{pid:\d+}/pair", choose_pair)
     app.router.add_post(r"/api/proposals/{pid:\d+}/skip", skip_album)
     app.router.add_post(r"/api/proposals/{pid:\d+}/review", back_to_review)

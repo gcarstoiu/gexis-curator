@@ -253,10 +253,11 @@ def _match(units: Sequence[Mapping[str, Any]], facts: Facts, applies: bool) -> t
     none = [f for f in waits if f in facts.unmatched] + _where(units, "empty")
     failed = _where(units, "failed")
     said = []
-    if sure and applies:
-        said.append(f"{_are(len(sure))} sure and being written.")
-    elif sure:
-        said.append(f"{_are(len(sure))} sure and {'waits' if len(sure) == 1 else 'wait'} for Use.")
+    if sure:
+        one = len(sure) == 1
+        written = "is being written" if one else "are being written"
+        goes = written if applies else "waits for Use" if one else "wait for Use"
+        said.append(f"{_are(len(sure), 'has', 'have')} a match and {goes}.")
     if pick:
         said.append(
             f"{_are(len(pick), 'waits', 'wait')} for you to pick a release: {facts.names(pick)}."

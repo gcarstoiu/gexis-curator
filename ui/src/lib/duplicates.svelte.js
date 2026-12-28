@@ -108,7 +108,7 @@ export function trackLine(r, c) {
   return `${c.tracks} of ${count(r.tracks, 'track')}${missing ? ` (${missing})` : ''}`;
 }
 
-const HOW = /** @type {Record<string, string>} */ ({ sure: 'Sure', picked: 'release picked by you' });
+const HOW = /** @type {Record<string, string>} */ ({ sure: 'match found', picked: 'release picked by you' });
 /** A copy in one line. @param {Release} r @param {Copy} c */
 export const facts = (r, c) =>
   [
