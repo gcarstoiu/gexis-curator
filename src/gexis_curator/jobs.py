@@ -67,6 +67,11 @@ KINDS: Mapping[str, str] = {
     "find": "gexis_curator.finding:search",
     "editions": "gexis_curator.finding:editions",
     "heard": "gexis_curator.finding:heard",
+    # Decision 0128: a song by the names the user types, what it is from, and the tags of the
+    # editions chosen for a folder of loose tracks; asked by its sheet, outside any job.
+    "songs": "gexis_curator.songs:search",
+    "song": "gexis_curator.songs:known_as",
+    "song-tags": "gexis_curator.songs:tags",
     # Phase 6: write an album's chosen changes; put an album back from its undo record.
     "apply": "gexis_curator.applying:apply_album",
     "undo": "gexis_curator.applying:undo_album",

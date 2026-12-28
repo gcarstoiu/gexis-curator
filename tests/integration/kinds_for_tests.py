@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from gexis_curator import choosing, loose
 from gexis_curator.slots import SlotClient
 
 
@@ -111,68 +112,126 @@ def _candidate(release: str, distance: float) -> dict[str, Any]:
     }
 
 
-def _many() -> dict[str, Any]:
-    """Six files: three of four tracks of one album, a track each of two more, and one no one
-    knows; as loose.sorted_out gives them."""
+# The songs of Many's folder (decisions 0097 and 0128): three of the four tracks of one album,
+# a song each of two more, and one no one knows.
+_SONGS = {
+    0: ("Whole", "Duo", 2001, 1, 4),
+    1: ("Whole", "Duo", 2001, 2, 4),
+    2: ("Whole", "Duo", 2001, 3, 4),
+    3: ("Album 3", "Artist 3", 2003, 7, 9),
+    4: ("Album 4", "Artist 4", 2004, 7, 9),
+    5: ("Album 5", "Artist 5", 2005, 7, 9),
+}
 
-    def change(n: int, album: str, artist: str, year: int, track: int) -> dict[str, Any]:
-        new = {
-            "title": f"Track {n}",
-            "artist": artist,
-            "album": album,
-            "albumartist": artist,
-            "track": track,
-            "year": year,
-            "mb_albumid": f"release-{album}",
-            "mb_trackid": f"recording-{n}",
-        }
-        old = {"title": f"Song {n}", "artist": f"Artist {n}", "album": f"Album {n}"}
-        return {
-            "file": f"{n}.mp3",
-            "tags": [
-                {"field": f, "from": old.get(f), "to": to}
-                for f, to in new.items()
-                if old.get(f) != to
-            ],
-            "path": None,
-            "names": {k: v for k, v in new.items() if not k.startswith("mb_")},
-            "own": {"album": f"Album {n}"},
-            "recordings": [f"recording-{n}"],
-        }
 
-    def group(album: str, artist: str, year: int, tracks: int, *files: int) -> dict[str, Any]:
-        return {
-            "release": f"release-{album}",
-            "title": album,
-            "artist": artist,
-            "year": year,
-            "tracks": tracks,
-            "files": [f"{n}.mp3" for n in files],
-            "whole": len(files) >= 3,
-            "how": ["sound"],
-        }
+# As Many's, in the disc folders of Discs.
+DISCS = {n: f"CD{1 + n % 2}/{n}.mp3" for n in range(6)}
 
+
+def _in_discs(said: Any) -> Any:
+    """What is said of Many's files, of those of Discs."""
+    if isinstance(said, dict):
+        return {_in_discs(k): _in_discs(v) for k, v in said.items()}
+    if isinstance(said, list):
+        return [_in_discs(v) for v in said]
+    return DISCS[int(said[0])] if said in {f"{n}.mp3" for n in DISCS} else said
+
+
+def _change(n: int, release: str) -> dict[str, Any]:
+    album, artist, year, track, _ = _SONGS[n]
+    new = {
+        "title": f"Track {n}",
+        "artist": artist,
+        "album": album,
+        "albumartist": artist,
+        "track": track,
+        "year": year,
+        "mb_albumid": release,
+        "mb_trackid": f"recording-{n}",
+    }
+    old = {"title": f"Song {n}", "artist": f"Artist {n}", "album": f"Album {n}"}
     return {
-        "groups": [
-            group("Whole", "Duo", 2001, 4, 0, 1, 2),
-            group("Album 3", "Artist 3", 2003, 9, 3),
-            group("Album 4", "Artist 4", 2004, 9, 4),
+        "file": f"{n}.mp3",
+        "tags": [
+            {"field": f, "from": old.get(f), "to": to} for f, to in new.items() if old.get(f) != to
         ],
-        "changes": [
-            *(change(n, "Whole", "Duo", 2001, n + 1) for n in range(3)),
-            change(3, "Album 3", "Artist 3", 2003, 7),
-            change(4, "Album 4", "Artist 4", 2004, 7),
-        ],
-        "unknown": ["5.mp3"],
+        "path": None,
+        "names": {k: v for k, v in new.items() if not k.startswith("mb_")},
+        "own": {"album": f"Album {n}"},
+        "recordings": [f"recording-{n}"],
     }
 
 
-def _kept(of: Mapping[str, str]) -> dict[str, Any]:
+def _sorted(params: Mapping[str, Any], *songs: int, unknown: Any = ()) -> dict[str, Any]:
+    """These songs as loose.sorted_out gives them. The files `editions` and `unsure` beside the
+    library's folder give the first album a second edition, and make 4.mp3 hardly known."""
+    beside = Path(params.get("root") or "/none").parent
+    out: dict[str, Any] = {"files": {}, "albums": {}, "changes": {}, "unknown": list(unknown)}
+    for n in songs:
+        album, artist, year, _, tracks = _SONGS[n]
+        release, file = f"release-{album}", f"{n}.mp3"
+        out["files"][file] = {
+            "recordings": [f"recording-{n}"],
+            "how": "sound",
+            "score": 0.61 if n == 4 and (beside / "unsure").exists() else 0.97,
+            "agrees": False,
+            "tagged": None,
+            "of": album,
+            "said": False,
+            **{"title": f"Track {n}", "artist": artist, "year": year},
+        }
+        row = {"country": "XE", "media": "CD", "says": "", "date": str(year)}
+        editions = {release: {**row, "tracks": tracks, "files": []}}
+        if album == "Whole" and (beside / "editions").exists():
+            editions["release-Longer"] = {**row, "tracks": 6, "says": "longer", "files": []}
+        about = {"title": album, "artist": artist, "year": year, "kinds": [], "second": False}
+        its = out["albums"].setdefault(album, {**about, "first": release, "releases": editions})
+        for edition in its["releases"].values():
+            edition["files"].append(file)
+        out["changes"].setdefault(release, []).append(_change(n, release))
+    return out
+
+
+def _known(params: Mapping[str, Any], found: Mapping[str, Any]) -> dict[str, Any]:
+    limits = loose.Limits(*params["limits"])
+    return {"loose": choosing.summary(found, limits), "sorted": found}
+
+
+def fake_songs(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """Stands in for songs.search."""
+    if params["title"] != "Song 5":
+        return {"songs": []}
+    about = {"title": "Track 5", "artist": params["artist"] or "Artist 5", "says": ""}
+    where = {"length": 1, "album": "Album 5", "year": 2005, "albums": 1}
+    return {"songs": [{"recording": f"{5:08d}-0000-4000-8000-000000000000", **about, **where}]}
+
+
+def fake_song(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """Stands in for songs.known_as."""
+    if not params["recording"].startswith("00000005"):
+        return _sorted(params, unknown=[params["file"]])
+    return _sorted(params, 5)
+
+
+def fake_song_tags(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """Stands in for songs.tags; with the file `busy` beside the library, as when MusicBrainz is."""
+    if (Path(params["root"]).parent / "busy").exists():
+        raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
+    assert all(params["songs"][f]["recordings"] for fs in params["wanted"].values() for f in fs)
+    return {
+        "changes": {
+            release: [{**_change(int(f[-5]), release), "file": f} for f in files]
+            for release, files in params["wanted"].items()
+        }
+    }
+
+
+def _kept(params: Mapping[str, Any]) -> dict[str, Any]:
     """The two tracks kept together, looked at again: every tag is as it was written."""
-    assert of == {"3.mp3": "release-Album 3", "4.mp3": "release-Album 4"}
-    each = _many()
-    changes = []
-    for number, change in enumerate(each["changes"][3:], start=1):
+    assert params["loose_of"] == {"3.mp3": "release-Album 3", "4.mp3": "release-Album 4"}
+    found = _sorted(params, 3, 4, unknown=["5.mp3"])
+    for number, release in enumerate(("release-Album 3", "release-Album 4"), start=1):
+        [change] = found["changes"][release]
         own = {
             "album": "Many",
             "albumartist": "Various Artists",
@@ -186,9 +245,8 @@ def _kept(of: Mapping[str, str]) -> dict[str, Any]:
             "track": number,
         }
         tags = [t for t in change["tags"] if t["field"] in ("album", "albumartist", "track")]
-        changes.append({**change, "tags": tags, "own": own})
-    found = {"groups": each["groups"][1:], "changes": changes, "unknown": ["5.mp3"]}
-    return {"loose": {"albums": 2, "known": 2, "files": 3, "whole": 0}, "sorted": found}
+        found["changes"][release] = [{**change, "tags": tags, "own": own}]
+    return _known(params, found)
 
 
 def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
@@ -214,17 +272,27 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             "chosen": {"release": "release-Lacks", "cover": None, "changes": [first]},
         }
     # Single tracks of many albums (decision 0097), until the user says it is one album.
+    if subject == "Duo/Loose tracks":
+        its = _known(params, _sorted(params, 0, 1, 2))
+
+        def named(said: Any) -> Any:
+            if isinstance(said, dict):
+                return {named(k): named(v) for k, v in said.items()}
+            if isinstance(said, list):
+                return [named(v) for v in said]
+            return f"Track {said}" if said in ("0.mp3", "1.mp3", "2.mp3") else said
+
+        return dict(named({**seen, "state": "review", "candidates": [], **its}))
+    if subject == "Discs":
+        whole = _known(params, _sorted(params, *range(5), unknown=["5.mp3"]))
+        return dict(_in_discs({**seen, "state": "review", "candidates": [], **whole}))
     if subject == "Many":
         far = {**seen, "state": "review", "candidates": [_candidate("far", 0.68)]}
         if params.get("whole"):
             return far
         if params.get("loose"):
-            return {**far, "candidates": [], **_kept(params["loose_of"])}
-        return {
-            **far,
-            "loose": {"albums": 3, "known": 5, "files": 6, "whole": 1},
-            "sorted": _many(),
-        }
+            return {**far, "candidates": [], **_kept(params)}
+        return {**far, **_known(params, _sorted(params, *range(5), unknown=["5.mp3"]))}
     if subject == "Hard":
         return {
             **seen,

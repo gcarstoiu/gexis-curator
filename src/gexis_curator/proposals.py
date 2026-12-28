@@ -52,10 +52,12 @@ from .body import (
     why_held,
 )
 from .checks import LOSSLESS, describe
+from .choosing import same_as, summary, there
 from .db import whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries, disc_groups
+from .loose import Limits
 from .matching import FIELDS, LEFT_ALONE, NAMING, path_for
 from .outside import USER_AGENT
 from .plugins import PluginService
@@ -81,6 +83,8 @@ SAME = ("leave", "apart", "wait")
 # all the same (0108), which is what a profile or a choice from before means now.
 TOGETHER = "together"
 SAME_KEY = "match.same_folder"
+# What a profile says of loose tracks (decision 0128): the limits of loose.Limits, in order.
+LIMIT_KEYS = ("loose.files", "loose.share", "loose.sure")
 # Why a match takes an album, in the order a plan names them: "again" for albums the user
 # chose to match again, from the Library page (Phase 12).
 REASONS = ("new", "changed", "failed", "skipped", "again")
@@ -262,9 +266,10 @@ WHOLE = (
 )
 _GIVEN = ("id", "library", "folder", "state", "updated", "detail", "kept", "candidates", "chosen")
 # What of a proposal's detail is large, or can be, and stands apart with its candidates and
-# changes (decision 0100): what AcoustID heard of each file, and what the album had before an
-# edit, a pick or a pair. The lists get a mark in its place, with the little they need of it.
-LARGE = ("heard", "pre_edit", "before", "before_edit", "before_pick", "pair_chosen")
+# changes (decision 0100): what AcoustID heard of each file and how well, and what the album had
+# before an edit, a pick or a pair. The lists get a mark in its place, with the little they need
+# of it.
+LARGE = ("heard", "scores", "pre_edit", "before", "before_edit", "before_pick", "pair_chosen")
 MARK = "_kept"
 # The mark of an album being edited: its changes from before are those the store still has.
 AS_IT_IS = "_as_it_is"
@@ -272,7 +277,7 @@ AS_IT_IS = "_as_it_is"
 
 def _marked(key: str, large: Mapping[str, Any]) -> dict[str, Any]:
     """What the lists get in place of a large part."""
-    if key == "heard":
+    if key in ("heard", "scores"):
         return {MARK: True}
     if key == "pair_chosen":
         return {MARK: True, "release": large.get("release"), "to": destinations(_part(large, 0))}
@@ -447,6 +452,12 @@ class Proposals:
             "SELECT sorted FROM proposal_parts WHERE id = ?", (proposal,)
         ).fetchone()
         return dict(json.loads(row[0])) if row and row[0] else None
+
+    def keep_found(self, proposal: int, found: Mapping[str, Any]) -> None:
+        """What was found for each track, with more of it now (decision 0128)."""
+        self.conn.execute(
+            "UPDATE proposal_parts SET sorted = ? WHERE id = ?", (json.dumps(found), proposal)
+        )
 
     def choose(self, proposal: int, chosen: Mapping[str, Any]) -> None:
         """What is to be written for a folder sorted out."""
@@ -857,7 +868,9 @@ class MatchService:
     facts: dict[int, tuple[str, dict[str, Any]]] = dataclass_field(default_factory=dict)
     # What AcoustID said of a folder's files before it stayed away, until the folder's result
     # is kept: by library and folder (heard_so_far).
-    so_far: dict[tuple[int, str], dict[str, Any]] = dataclass_field(default_factory=dict)
+    so_far: dict[tuple[int, str], tuple[dict[str, Any], dict[str, float]]] = dataclass_field(
+        default_factory=dict
+    )
 
     def store(self, library: int) -> Settings | None:
         """The settings a library's matches follow: its profile's (decision 0070)."""
@@ -871,6 +884,13 @@ class MatchService:
     def threshold(self, library: int) -> float:
         store = self.store(library)
         return THRESHOLD if store is None else float(store.get(THRESHOLD_KEY, THRESHOLD))
+
+    def limits(self, library: int) -> Limits:
+        """What a library's profile says of loose tracks (decision 0128)."""
+        store = self.store(library)
+        if store is None:
+            return Limits()
+        return Limits(*(store.get(k, d) for k, d in zip(LIMIT_KEYS, Limits(), strict=True)))
 
     def applies(self, library: int) -> bool:
         """Whether a library's sure matches are applied as soon as a match ends."""
@@ -900,6 +920,7 @@ class MatchService:
             "whole": folder in self.libraries.hinted(library["id"], "whole"),
             # Loose tracks kept together before (decision 0097): each looked at on its own.
             **self._collection(library["id"], folder),
+            "limits": self.limits(library["id"]),
             "forms": forms,
             "v23": v23,
             "user_agent": USER_AGENT,
@@ -958,8 +979,8 @@ class MatchService:
         if not kept or detail.get("seen") != self.libraries.signature(library, folder):
             return {}
         if "heard" in kept:
-            whole = self.proposals.find(library, folder) or {}
-            kept["heard"] = (whole.get("detail") or {}).get("heard") or {}
+            whole = (self.proposals.find(library, folder) or {}).get("detail") or {}
+            kept.update(heard=whole.get("heard") or {}, scores=whole.get("scores") or {})
         return {**kept, "failed": bool(detail.get("look_failed") or detail.get("error"))}
 
     def _words(self, library: int, folder: str, detail: Mapping[str, Any]) -> str:
@@ -972,19 +993,24 @@ class MatchService:
 
     def heard_so_far(self, told: Mapping[str, Any]) -> None:
         """A worker hands over what AcoustID said of a folder's files before it stayed away."""
-        self.so_far[(int(told["library"]), str(told["folder"]))] = dict(told["heard"])
+        self.so_far[(int(told["library"]), str(told["folder"]))] = (
+            dict(told["heard"]),
+            dict(told.get("scores") or {}),
+        )
 
     def kept_for_next(self, library: int, folder: str, said: Mapping[str, Any]) -> dict[str, Any]:
         """What a look-up that failed leaves for the next try, for the folder's detail: the names
         typed for it, before or now (said), and what AcoustID did say of its files."""
         before = self.before(library, folder)
         names = {**before.get("said", {}), **said}
-        heard = {**before.get("heard", {}), **self.so_far.pop((library, folder), {})}
+        now, scored = self.so_far.pop((library, folder), ({}, {}))
+        heard, scores = {**before.get("heard", {}), **now}, {**before.get("scores", {}), **scored}
         words = self._words(library, folder, self.proposals.known(library, folder))
-        kept = {k: v for k, v in ((words, names), ("heard", heard)) if v}
+        kept = {k: v for k, v in ((words, names), ("heard", heard), ("scores", scores)) if v}
         if not kept:
             return {}
-        return {**dict.fromkeys((words, "heard")), **kept, "seen": self.seen(library, folder)}
+        nothing = dict.fromkeys((words, "heard", "scores"))
+        return {**nothing, **kept, "seen": self.seen(library, folder)}
 
     def seen(self, library: int, folder: str) -> str | None:
         """A folder's files as the index has them now, as one mark; None for one not in it."""
@@ -1038,8 +1064,47 @@ class MatchService:
             return None
         forms, v23 = self.forms(home)
         template = str(self.libraries.landing(home).get("template") or TEMPLATE)
-        same = settled(each, found["chosen"] or {}, folder, template, forms, v23)
+        limits = self.limits(library)
+        same = settled(each, found["chosen"] or {}, limits, folder, template, forms, v23)
         return found if same else None
+
+    def gone(
+        self, library: int, folder: str, each: Mapping[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """Loose tracks looked at again of which some were copied into the library before
+        (decision 0128): those aren't to be copied once more, though their files are here. None
+        where that is all there is."""
+        before = self.proposals.known(library, folder)
+        home = self.libraries.found(library) or {}
+        if not each or not before.get("done") or home.get("mode") != "copy":
+            return {}
+        found = self.proposals.find(library, folder) or {}
+        was = (self.proposals.found(found["id"]) if found else None) or {}
+
+        def songs(of: Mapping[str, Any], name: str) -> set[str]:
+            return set(((of.get("files") or {}).get(name) or {}).get("recordings") or [])
+
+        now, then = self.libraries.as_read(library, folder), before.get("stamps") or {}
+
+        def the_same(name: str) -> bool:
+            """Not another song saved under the name of one that went: the file is as it was
+            then; or it was changed since, by its tags perhaps, and is known as the same."""
+            if name in then and now.get(name) == then[name]:
+                return True
+            return bool(songs(each, name) & songs(was, name))
+
+        here = set(there(each))
+        done = {f: job for f, job in before["done"].items() if f in here and the_same(f)}
+        if not done:
+            return {}
+        rest = there(each, done)
+        same = same_as(each, rest, done)
+        rest = [n for n in rest if n not in same]
+        if not rest:
+            return None
+        loose = {**summary(each, self.limits(library), rest), "went": len(done), "stayed": 0}
+        kept = {k: before[k] for k in ("went_to", "stamps") if before.get(k)}
+        return {"done": done, "loose": loose, **kept}
 
     def lacking(self, library: int) -> list[dict[str, Any]]:
         """The albums in Library that miss tracks of the release they are identified as, and
@@ -1487,6 +1552,24 @@ def pace(times: Sequence[str]) -> float | None:
     return statistics.mean(g for g in gaps if g <= longest)
 
 
+def unseen_in(
+    libraries: Libraries,
+    library: int,
+    folder: str,
+    each: Mapping[str, Any],
+    done: Mapping[str, int],
+) -> list[str]:
+    """The files in a folder of loose tracks that what was found for it says nothing of (each):
+    put back by an Undo since, or saved under the name of one that went away (done)."""
+    known = set(there(each))
+    if (libraries.found(library) or {}).get("mode") != "copy":
+        known -= done.keys()
+    files = (libraries.album(library, folder) or {}).get("files") or []
+    left = libraries.ignored(library).get(folder, set())
+    names = [str(f["name"]) for f in files if not f.get("error")]
+    return [n for n in names if n not in known and n not in left]
+
+
 def _hand(service: MatchService, library: int, folder: str) -> list[str]:
     found = service.proposals.find(library, folder)
     return list((found or {}).get("detail", {}).get("hand") or [])
@@ -1532,6 +1615,7 @@ def match_hooks(service: MatchService) -> Hooks:
             heard = before.get("heard") or {}
             tried = before.get("failed")
             params["heard"] = {name: known for name, known in heard.items() if known or tried}
+            params["scores"] = before.get("scores") or {}
         return params
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
@@ -1575,7 +1659,7 @@ def match_hooks(service: MatchService) -> Hooks:
         said = {**service.before(library, folder).get("said", {}), **job["params"].get("said", {})}
         if said:
             typed = {"said": said, "seen": service.libraries.signature(library, folder)}
-        extra = {k: detail.get(k) for k in ("acoustid", "files", "recordings", "heard")}
+        extra = {k: detail.get(k) for k in ("acoustid", "files", "recordings", "heard", "scores")}
         extra.update(typed)
         if detail.get("said"):
             extra["said"] = detail["said"]
@@ -1593,6 +1677,26 @@ def match_hooks(service: MatchService) -> Hooks:
                 library, folder, "applied", [], same["chosen"], kept, job["id"], first
             )
             return {"state": "up to date"}
+        went = service.gone(library, folder, each) if detail.get("loose") else {}
+        if went is None and (all_went := service.proposals.find(library, folder)) is not None:
+            # Every song of it is in the library already: there is nothing more to do with it.
+            to = list((all_went["detail"].get("went_to") or {"": folder}).values())[-1]
+            kept = {**_went_well(all_went["detail"]), "seen": extra["seen"]}
+            kept |= {"added": True, "copied": to}
+            service.proposals.keep(library, folder, "applied", [], None, kept, job["id"], each)
+            return {"state": "up to date"}
+        extra |= went or {}
+        if each and detail.get("loose"):
+            # Songs an Undo put back into the folder while it was being looked at: files that
+            # were known before. Not any other, or one no one can read would ask for ever.
+            old = service.proposals.find(library, folder) or {}
+            was = (service.proposals.found(old["id"]) if old else None) or {}
+            told = (old.get("detail") or {}).get("told") or []
+            back = [f for f in (old.get("detail") or {}).get("changed") or [] if f not in told]
+            back += there(was) if "files" in was else []
+            unseen = unseen_in(service.libraries, library, folder, each, extra.get("done") or {})
+            if late := sorted({*back} & {*unseen}):
+                extra |= {"seen": "", "changed": late, "told": late}
         chosen, hand = detail.get("chosen"), _hand(service, library, folder)
         if hand:
             extra["hand"] = hand

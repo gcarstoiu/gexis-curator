@@ -286,8 +286,9 @@ class Trail:
                 out.add(home)
         result = write.result
         if loose := result.get("loose"):
+            places = [loose["home"]] if loose.get("home") else []
             return out | {
-                (int(o["library"]), str(o["folder"])) for o in (loose["home"], *loose["others"])
+                (int(o["library"]), str(o["folder"])) for o in (*places, *loose["others"])
             }
         if result.get("to") is not None and not (write.copies and result.get("into") is None):
             out.add((int(result.get("into") or write.library), str(result["to"])))

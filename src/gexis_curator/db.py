@@ -502,6 +502,15 @@ SCHEMA: list[list[str]] = [
         " WHERE files.library_id = folders.library_id AND files.folder = folders.folder"
         " AND files.error IS NULL AND files.wrong IS NOT NULL AND files.read_v < 6)",
     ],
+    # 39: loose tracks waiting to be sorted out are looked at again (decision 0128): what was
+    # found before doesn't say how each was recognised, nor which editions its album has.
+    [
+        "UPDATE proposals SET"
+        " detail = json_set(detail, '$.loose', json('{\"again\": true}'), '$.seen', '')"
+        " WHERE state = 'review' AND json_type(detail, '$.loose') = 'object'"
+        " AND NOT EXISTS (SELECT 1 FROM folder_hints h WHERE h.library_id = proposals.library_id"
+        " AND h.folder = proposals.folder AND h.hint = 'whole')",
+    ],
 ]
 
 

@@ -2,10 +2,10 @@
 """Library profiles (decision 0070): how a library's files are written and what is looked
 up for them, in a profile several libraries can share. A profile holds what a library set
 until then (its players, the one favoured, folder and file names, the ID3 version) and the
-settings that were the same for every library (matching's, the sources' order, lyrics, the
-sound analysis's level, artist pages' release types; on its row, read through
-settings.ProfileSettings). What is a library's own stays on its row: its name, its folder,
-what happens to the files there and where copies go (0090), and its watched folder. A
+settings that were the same for every library (matching's, the limits for loose tracks, the
+sources' order, lyrics, the sound analysis's level, artist pages' release types; on its row,
+read through settings.ProfileSettings). What is a library's own stays on its row: its name, its
+folder, what happens to the files there and where copies go (0090), and its watched folder. A
 profile never asks for a folder."""
 
 from __future__ import annotations
@@ -21,9 +21,18 @@ from aiohttp import web
 from . import artists, sources
 from .body import NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse
 from .library import SERVICE_KEY
+from .loose import Limits
 from .matching import template_fault
 from .players import ID3, NAMES_SAID, PLAYERS_KEY, busy
-from .proposals import SAME, SAME_KEY, SURE, SURE_KEY, TEMPLATE, THRESHOLD, THRESHOLD_KEY
+from .proposals import (
+    SAME,
+    SAME_KEY,
+    SURE,
+    SURE_KEY,
+    TEMPLATE,
+    THRESHOLD,
+    THRESHOLD_KEY,
+)
 from .settings import PROFILE_KEYS, ProfileSettings
 
 log = logging.getLogger(__name__)
@@ -34,6 +43,8 @@ NAME_SAID = {
     "long": f"a profile’s name can be at most {NAME_LIMIT} characters.",
     "taken": "another profile has that name. Choose another.",
 }
+# What the limits for loose tracks can be (decision 0128), as loose.Limits has them.
+FROM, SHARES, SCORES = range(2, 11), (0.25, 0.5, 0.75, 1.0), range(50, 101, 5)
 
 
 def _now() -> str:
@@ -155,6 +166,7 @@ def shown(app: web.Application, profile: dict[str, Any]) -> dict[str, Any]:
         "threshold": float(held.get(THRESHOLD_KEY, THRESHOLD)),
         "sure": held.get(SURE_KEY, SURE[0]),
         "same": held.get(SAME_KEY, SAME[0]),
+        "loose": {k: held.get(f"loose.{k}", d) for k, d in Limits()._asdict().items()},
         "lyrics": bool(held.get("lyrics.on", False)),
         "sound_sure": sound_sure,
         "sources": sources.order(held),
@@ -352,6 +364,30 @@ async def profile_template(request: web.Request) -> web.Response:
     return await _changed(request, profile["id"], users, "folder and file names")
 
 
+async def profile_loose(request: web.Request) -> web.Response:
+    """A profile's limits for loose tracks (decision 0128). What was found for a folder holds:
+    Sort out shows it by these the next time it is opened, and nothing is looked up."""
+    body = await read_json(
+        request, {"files": int, "share": object, "sure": int}, ("files", "share", "sure")
+    )
+    profile = request.app[PROFILES_KEY].get(int(request.match_info["id"]))
+    if profile is None:
+        return refuse("not found", NO_PROFILE, 404)
+    now = Limits()._asdict() | body
+    if (
+        any(isinstance(v, bool) for v in now.values())
+        or now["files"] not in FROM
+        or now["share"] not in SHARES
+        or now["sure"] not in SCORES
+    ):
+        return refuse("limit", UNEXPECTED, 422)
+    held = ProfileSettings(request.app[PROFILES_KEY].conn, profile["id"])
+    for key, value in body.items():
+        held.put(f"loose.{key}", value)
+    log.info("Profile %d: limits for loose tracks changed", profile["id"])
+    return web.json_response({"profile": shown(request.app, profile)})
+
+
 def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/profiles", list_profiles)
     app.router.add_post("/api/profiles", make_profile)
@@ -361,3 +397,4 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/profiles/{id:\d+}/players", profile_players)
     app.router.add_post(r"/api/profiles/{id:\d+}/id3", profile_id3)
     app.router.add_post(r"/api/profiles/{id:\d+}/template", profile_template)
+    app.router.add_post(r"/api/profiles/{id:\d+}/loose", profile_loose)
