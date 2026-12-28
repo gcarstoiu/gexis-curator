@@ -31,12 +31,13 @@ import time
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import mutagen
 from mediafile import TYPES, MediaFile
 
-from . import credits, loose, mend, profiles, several, twice, wider
+from . import choosing, credits, loose, mend, profiles, several, twice, wider
 from .limits import retry_after
 from .listing import left_out
 from .slots import SlotClient
@@ -153,12 +154,40 @@ class Failed(RuntimeError):
     """An outside service didn't answer; the album is tried again in a later pass."""
 
 
+class Known(list[str]):
+    """The recordings AcoustID knows a file's sound as, and how well (score, of 1)."""
+
+    score: float = 0.0
+
+
+class Heard(dict[str, "list[str] | None"]):
+    """What AcoustID said of an album's files; scores: how well it knew each."""
+
+    def __init__(
+        self,
+        heard: Mapping[str, list[str] | None] = MappingProxyType({}),
+        scores: Mapping[str, float] = MappingProxyType({}),
+    ) -> None:
+        super().__init__(heard)
+        self.scores = dict(scores)
+
+    def __setitem__(self, name: str, known: list[str] | None) -> None:
+        super().__setitem__(name, known)
+        if isinstance(known, Known):
+            self.scores[name] = known.score
+
+    def kept(self) -> dict[str, Any]:
+        """As the service keeps it: plain lists, as it travels there from the worker."""
+        heard = {n: None if known is None else list(known) for n, known in self.items()}
+        return {"heard": heard, "scores": self.scores}
+
+
 class NotHeard(Failed):
     """AcoustID stayed away: what it said of the files before is kept for the next try."""
 
-    def __init__(self, why: str, heard: Mapping[str, list[str] | None]) -> None:
+    def __init__(self, why: str, heard: Heard) -> None:
         super().__init__(why)
-        self.heard = dict(heard)
+        self.heard = heard
 
 
 def setup(
@@ -461,7 +490,9 @@ def identify(path: Path, app_key: str, user_key: str, url: str = LOOKUP) -> list
     best = results[0] if results else None
     if not best or best.get("score", 0) < MIN_SCORE:
         return []
-    return [r["id"] for r in best.get("recordings") or [] if r.get("id")]
+    known = Known(r["id"] for r in best.get("recordings") or [] if r.get("id"))
+    known.score = round(float(best["score"]), 3)
+    return known
 
 
 # Album covers from fanart.tv and TheAudioDB, by MusicBrainz release group (Phase 15, 0044).
@@ -1114,35 +1145,39 @@ def given(path: Path) -> None:
         raise Failed(f"A file of it didn’t come from the disk: {error.strerror}.") from error
 
 
-def _recordings(items: Sequence[Any], params: Mapping[str, Any]) -> dict[str, list[str] | None]:
+def _recordings(items: Sequence[Any], params: Mapping[str, Any]) -> Heard:
     """What AcoustID knows of each file. A pick is given what the album's match heard
     (params["heard"]) while its files are unchanged, and asks only of the files it lacks:
     a pick asked again of every file before (George's diagnostics, 18 December 2026)."""
     keys = params.get("acoustid")
     if not keys:
-        return {}
-    heard = params.get("heard") or {}
-    out: dict[str, list[str] | None] = {}
+        return Heard()
+    heard, scores = params.get("heard") or {}, params.get("scores") or {}
+    out = Heard({}, {name: scores[name] for name in heard if name in scores})
     for item in items:
         name = _name(item)
-        path = Path(item.path.decode() if isinstance(item.path, bytes) else item.path)
         try:
-            out[name] = heard[name] if name in heard else identify(path, keys["app"], keys["user"])
+            out[name] = heard[name] if name in heard else _identified(item, keys)
         except Failed as error:
             raise NotHeard(str(error), out) from error
     return out
 
 
+def _identified(item: Any, keys: Mapping[str, str]) -> list[str] | None:
+    path = Path(item.path.decode() if isinstance(item.path, bytes) else item.path)
+    return identify(path, keys["app"], keys["user"])
+
+
 def _listened(
     subject: str, items: Sequence[Any], params: Mapping[str, Any], slots: SlotClient
-) -> dict[str, list[str] | None]:
+) -> Heard:
     """_recordings, with what was heard handed over where AcoustID stayed away in the middle:
     the service keeps it for the next try."""
     try:
         return _recordings(items, params)
     except NotHeard as error:
         if error.heard:
-            told = {"library": params["library"], "folder": subject, "heard": error.heard}
+            told = {"library": params["library"], "folder": subject, **error.heard.kept()}
             slots.call("match.heard", told)
         raise
 
@@ -1182,8 +1217,8 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
             "acoustid": bool(params.get("acoustid")),
             "files": len(items),
             "recordings": sum(1 for r in recordings.values() if r),
-            "heard": recordings,
             **_loose(items, recordings, params, subject),
+            **recordings.kept(),
         }
     threshold = float(params["threshold"])
     folder = _Folder(items, recordings, subject, params.get("said"))
@@ -1201,7 +1236,7 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         "acoustid": bool(params.get("acoustid")),
         "files": len(items),
         "recordings": sum(1 for r in recordings.values() if r),
-        "heard": recordings,
+        **recordings.kept(),
     }
     by = getattr(matches[0], "listed", None) if matches else None
     if by is not None and by is not folder:
@@ -1361,37 +1396,44 @@ def _alike(ask: loose.Asked, folder: _Folder) -> list[loose.Group]:
     return wider.by_names(ask, artist, album, len(folder.items))
 
 
-def _loose(
-    items: Sequence[Any],
-    recordings: Mapping[str, list[str] | None],
-    params: Mapping[str, Any],
-    subject: str,
-) -> dict[str, Any]:
-    """Each track of a folder of loose tracks recognised on its own (decision 0097)."""
+def _release_with(some: Sequence[Any], release: str) -> Any:
+    """A release as beets reads it with some files, whatever fits; None where it has none."""
     from beets.autotag import Source
     from beets.autotag.match import tag_album
 
-    def lookup(some: Sequence[Any], release: str) -> Any:
-        why: Exception | None = None
-        for _ in range(loose.Asked.TRIES):
-            try:
-                with _asking(first=True):
-                    found = tag_album(Source.from_items(some), search_ids=[release]).candidates
-                return next(iter(found), None)
-            except Exception as error:  # a busy service: asked again, as Asked does
-                why = error
-        raise Failed(f"{type(why).__name__}: {why}") from why
+    why: Exception | None = None
+    for _ in range(loose.Asked.TRIES):
+        try:
+            with _asking(first=True):
+                found = tag_album(Source.from_items(some), search_ids=[release]).candidates
+            return next(iter(found), None)
+        except Exception as error:  # a busy service: asked again, as Asked does
+            why = error
+    raise Failed(f"{type(why).__name__}: {why}") from why
 
+
+def _loose(
+    items: Sequence[Any], recordings: Heard, params: Mapping[str, Any], subject: str
+) -> dict[str, Any]:
+    """Each track of a folder of loose tracks recognised on its own (decision 0097)."""
+    if keys := params.get("acoustid"):
+        for item in items:
+            # Heard by a version that didn't keep how well: which are unsure is said by that.
+            if recordings.get(_name(item)) and _name(item) not in recordings.scores:
+                recordings[_name(item)] = _identified(item, keys)
+    limits = loose.Limits(*params.get("limits") or ())
     found = loose.sorted_out(
         items,
         recordings,
         _musicbrainz(params),
-        lookup,
+        _release_with,
         lambda match: _proposal(match, {}, params, subject),
         _name,
         params.get("loose_of"),
+        recordings.scores,
+        limits.files,
     )
-    return {"loose": loose.summary(found), "sorted": found}
+    return {"loose": choosing.summary(found, limits), "sorted": found}
 
 
 # A folder's files a release leaves over make a second album only when there are this many:
@@ -1525,5 +1567,5 @@ def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
         "state": "picked",
         "candidate": describe(matches[0], recordings),
         "chosen": _proposal(matches[0], recordings, params, subject),
-        "heard": recordings,
+        **recordings.kept(),
     }

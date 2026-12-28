@@ -24,6 +24,7 @@
   import SourcesSheet from './SourcesSheet.svelte';
   import LyricsSheet from './LyricsSheet.svelte';
   import SoundSheet from './SoundSheet.svelte';
+  import LooseLimits from './LooseLimits.svelte';
   import ProfileNameSheet from './ProfileNameSheet.svelte';
   import RemoveProfileSheet from './RemoveProfileSheet.svelte';
   import ReleaseTypesSheet from '../shared/ReleaseTypesSheet.svelte';
@@ -196,6 +197,9 @@
           onTap={() => (sheet = 'threshold')}
         />
         <SettingRow type="choice" label="Releases that are sure enough" value={pick(SURE, shown.sure)[1]} note={pick(SURE, shown.sure)[3]} marks="N" onTap={() => (sheet = 'sure')} />
+
+        <SettingRow type="group" label="Loose tracks" accent="var(--group-display)" />
+        <LooseLimits profile={shown} />
 
         <SettingRow type="group" label="Look-ups" accent="var(--group-enrich)" />
         {#each TOPICS as [id, label, note] (id)}

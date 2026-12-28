@@ -6,7 +6,25 @@ from typing import Any
 import pytest
 
 from gexis_curator.arranging import arranged, homes_of, settled
-from gexis_curator.loose import Asked, assigned, groups_of, plain, plainest
+from gexis_curator.choosing import (
+    Choices,
+    by_default,
+    compilations,
+    editions,
+    summary,
+    there,
+    unsure,
+)
+from gexis_curator.loose import (
+    VARIOUS_ID,
+    Asked,
+    Limits,
+    assigned,
+    groups_of,
+    plain,
+    plainest,
+    sorted_out,
+)
 
 TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
 
@@ -43,9 +61,14 @@ LIVE = release("r-live", "g-live", "On stage", second=("Live",), date="1974")
 BOOTLEG = release("r-boot", "g-boot", "Tapes", date="1970", status="Bootleg")
 
 
+def held(on: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, Any]]:
+    return {recording: groups_of(releases) for recording, releases in on.items()}
+
+
 def chosen(files: dict[str, dict[str, Any]], on: dict[str, list[dict[str, Any]]]) -> dict[str, str]:
-    held = {recording: groups_of(releases) for recording, releases in on.items()}
-    return {f: g["release"] for g in assigned(files, held) for f in g["files"]}
+    """The release of the album each file is taken to be from."""
+    placed, albums = assigned(files, held(on))
+    return {f: albums[at["of"]]["first"] for f, at in placed.items()}
 
 
 def test_a_track_is_from_the_album_it_is_best_known_from() -> None:
@@ -71,21 +94,189 @@ def test_what_it_was_sorted_out_as_before_stays() -> None:
     assert chosen(files, {"rec": [ALBUM, HITS]}) == {"a.mp3": "r-hits"}
 
 
-def test_an_album_most_of_which_is_there_takes_its_tracks() -> None:
-    """Five tracks of a ten-track compilation, each also on an album of its own."""
-    on = {f"rec{n}": [release(f"r{n}", f"g{n}", f"Own {n}", date="1960"), HITS] for n in range(5)}
-    files = {f"{n}.mp3": {"recordings": [f"rec{n}"], "album": None} for n in range(5)}
-    assert set(chosen(files, on).values()) == {"r-hits"}
-    [group] = assigned(files, {r: groups_of(x) for r, x in on.items()})
-    assert (group["whole"], group["tracks"]) == (True, 10)
-    # Four of them are less than half of it: each goes with its own.
-    del files["4.mp3"]
-    assert chosen(files, on) == {f"{n}.mp3": f"r{n}" for n in range(4)}
+def looked_at(
+    files: dict[str, dict[str, Any]], on: dict[str, list[dict[str, Any]]], least: int = 3
+) -> dict[str, Any]:
+    """What loose.sorted_out keeps of these files, without the changes."""
+    placed, albums = assigned(files, held(on), least)
+    about = {"how": "sound", "score": 0.97, "agrees": False, "tagged": None}
+    return {
+        "files": {f: {**about, **files[f], **at} for f, at in placed.items()},
+        "albums": albums,
+        "changes": {},
+        "unknown": sorted(files.keys() - placed.keys()),
+    }
+
+
+def compiled(songs: int, **more: Any) -> dict[str, Any]:
+    """So many songs of a ten-track compilation, each also on an album of its own."""
+    on = {
+        f"rec{n}": [release(f"r{n}", f"g{n}", f"Own {n}", date="1960"), HITS] for n in range(songs)
+    }
+    return looked_at(
+        {f"{n}.mp3": {"recordings": [f"rec{n}"], "album": None, **more} for n in range(songs)}, on
+    )
+
+
+def test_a_compilation_half_of_which_is_there_is_offered_with_their_own_albums() -> None:
+    found = compiled(5)
+    assert {f["of"] for f in found["files"].values()} == {f"g{n}" for n in range(5)}
+    five = [f"{n}.mp3" for n in range(5)]
+    assert compilations(found, Limits(), five) == [{"album": "g-hits", "files": five, "own": False}]
+    assert by_default(found, Limits(), five, "together") == Choices([("r-hits", five)], {}, [], {})
+    # Four of them are less than half of it: each goes with its own, unless less is asked for.
+    four = five[:4]
+    assert compilations(found, Limits(), four) == []
+    singles = by_default(found, Limits(), four, "albums").singles
+    assert singles == {f"{n}.mp3": ("albums", f"g{n}") for n in range(4)}
+    assert compilations(found, Limits(share=0.25), four)[0]["files"] == four
+    # And from as many songs on as the profile says.
+    assert compilations(found, Limits(files=6), five) == []
+
+
+def test_songs_whose_tags_name_their_own_album_are_left_to_it() -> None:
+    found = compiled(5)
+    found["files"]["2.mp3"]["said"] = True
+    [offered] = compilations(found, Limits(), there(found))
+    assert offered["own"] is True
+    assert by_default(found, Limits(), there(found), "together").albums == []
+
+
+def test_a_compilation_its_songs_name_is_offered_however_much_is_there() -> None:
+    found = compiled(3, album="Best of")
+    assert {(f["of"], f["own"], f["said"]) for f in found["files"].values()} == {
+        ("g-hits", f"g{n}", True) for n in range(3)
+    }
+    [offered] = compilations(found, Limits(), there(found))
+    assert (offered["album"], offered["own"]) == ("g-hits", False)
+    # Less than half of it: not made an album of its own until the user ticks it.
+    plan = by_default(found, Limits(), there(found), "together")
+    assert (plan.albums, set(plan.singles.values())) == ([], {("together", "g-hits")})
+
+
+def test_no_song_is_under_two_compilations() -> None:
+    more = release("r-more", "g-more", "More hits", second=("Compilation",), tracks=6)
+    on = {
+        f"rec{n}": [release(f"r{n}", f"g{n}", f"Own {n}"), HITS, *([more] if n < 4 else [])]
+        for n in range(6)
+    }
+    files = {f"{n}.mp3": {"recordings": [f"rec{n}"], "album": None} for n in range(6)}
+    found = looked_at(files, on)
+    # The larger one has them; what is left of the other is nothing.
+    assert [c["album"] for c in compilations(found, Limits(), list(files))] == ["g-hits"]
+
+
+def test_an_album_by_various_artists_counts_as_a_compilation() -> None:
+    credit = [{"name": "Various Artists", "artist": {"id": VARIOUS_ID}}]
+    sampler = {**release("r-va", "g-va", "Sampler", date="1970"), "artist-credit": credit}
+    assert chosen({"a.mp3": {"recordings": ["rec"]}}, {"rec": [sampler, ALBUM]}) == {
+        "a.mp3": "r-album"
+    }
+
+
+def test_of_a_songs_albums_the_one_the_most_of_the_folder_is_on() -> None:
+    """Four songs of an album, each also on an earlier one of its own: no compilation is in it."""
+    whole = release("r-whole", "g-whole", "Whole", date="1990", tracks=12)
+    on = {f"rec{n}": [release(f"r{n}", f"g{n}", f"Own {n}", date="1980"), whole] for n in range(4)}
+    files = {f"{n}.mp3": {"recordings": [f"rec{n}"], "album": None} for n in range(4)}
+    assert set(chosen(files, on).values()) == {"r-whole"}
+    del files["3.mp3"], files["2.mp3"]
+    assert chosen(files, on) == {"0.mp3": "r0", "1.mp3": "r1"}
+
+
+def edition(rid: str, tracks: int, date: str, **more: Any) -> dict[str, Any]:
+    return {**release(rid, "g-one", "One", date=date, tracks=tracks), **more}
+
+
+def test_an_album_of_several_editions_waits_until_one_is_chosen() -> None:
+    first = edition("r-first", 12, "2003", country="XE", disambiguation="")
+    deluxe = edition("r-deluxe", 18, "2013", disambiguation="deluxe edition")
+    single = edition("r-taster", 4, "2002")
+    promo = edition("r-promo", 12, "2003", status="Promotion")
+    on = {f"rec{n}": [deluxe, first, promo] + ([single] if n < 2 else []) for n in range(10)}
+    files = {f"{n:02}.mp3": {"recordings": [f"rec{n}"], "album": "One"} for n in range(10)}
+    found = looked_at(files, on)
+    names = list(files)
+    # The one the songs are the most of first; one that lacks most of them isn't offered, nor
+    # one that isn't official beside those that are.
+    assert editions(found, "g-one", names) == ["r-first", "r-deluxe"]
+    row = found["albums"]["g-one"]["releases"]["r-deluxe"]
+    assert (row["tracks"], row["says"], len(row["files"])) == (18, "deluxe edition", 10)
+    plan = by_default(found, Limits(), names, "together")
+    assert plan == Choices([], {}, [], {"g-one": names})
+    # Of two alike, the one music files are made from.
+    found["albums"]["g-one"]["releases"]["r-cd"] = {
+        **found["albums"]["g-one"]["releases"]["r-first"],
+        "date": "2005",
+        "media": "CD",
+    }
+    assert editions(found, "g-one", names) == ["r-cd", "r-first", "r-deluxe"]
+    # What the songs' own tags name comes before anything else.
+    for song in found["files"].values():
+        song["tagged"] = "r-deluxe"
+    assert editions(found, "g-one", names)[0] == "r-deluxe"
+
+
+def test_a_song_not_on_the_edition_goes_with_the_single_ones() -> None:
+    only = edition("r-first", 4, "2003")
+    on = {f"rec{n}": [only] if n < 3 else [release("r-b", "g-b", "B")] for n in range(4)}
+    files = {f"{n}.mp3": {"recordings": [f"rec{n}"], "album": None} for n in range(4)}
+    plan = by_default(looked_at(files, on), Limits(), list(files), "artist")
+    assert plan.albums == [("r-first", ["0.mp3", "1.mp3", "2.mp3"])]
+    assert plan.singles == {"3.mp3": ("artist", "g-b")}
+
+
+@pytest.mark.parametrize(
+    ("how", "score", "agrees", "expected"),
+    [
+        ("sound", 0.79, False, True),
+        ("sound", 0.8, False, False),
+        # Shown as 80%, so it is.
+        ("sound", 0.796, False, False),
+        # Its own tags name the same song.
+        ("sound", 0.55, True, False),
+        # Heard by an earlier version, or not at all.
+        ("sound", None, False, False),
+        ("tags", None, True, False),
+        ("found", None, False, False),
+    ],
+)
+def test_a_song_is_unsure_by_its_sound_alone(
+    how: str, score: float | None, agrees: bool, expected: bool
+) -> None:
+    assert unsure({"how": how, "score": score, "agrees": agrees}, Limits()) is expected
+
+
+def test_a_second_file_of_a_song_makes_no_album_fuller() -> None:
+    found = compiled(5)
+    # 3 and 4 are the same songs as 0 and 1.
+    for n in (3, 4):
+        found["files"][f"{n}.mp3"]["recordings"] = [f"rec{n - 3}"]
+    assert compilations(found, Limits(), there(found)) == []
+    assert compilations(found, Limits(share=0.25), there(found))[0]["files"] == there(found)
+
+
+def test_what_is_unsure_stays_and_counts_for_no_album() -> None:
+    found = compiled(5)
+    for name in ("0.mp3", "1.mp3", "2.mp3"):
+        found["files"][name]["score"] = 0.6
+    plan = by_default(found, Limits(), there(found), "together")
+    assert (plan.albums, set(plan.singles)) == ([], {"3.mp3", "4.mp3"})
+    found["unknown"] = ["x.mp3"]
+    assert summary(found, Limits()) == {
+        "albums": 5,
+        "known": 5,
+        "files": 6,
+        "whole": 0,
+        "unsure": 3,
+    }
+    # What went before isn't counted.
+    assert summary(found, Limits(), there(found, ["0.mp3", "x.mp3"]))["files"] == 4
 
 
 def test_a_recording_on_nothing_is_not_placed() -> None:
-    assert assigned({"a.mp3": {"recordings": ["gone"], "album": "x"}}, {"gone": {}}) == []
-    assert assigned({"a.mp3": {"recordings": [], "album": "x"}}, {}) == []
+    assert assigned({"a.mp3": {"recordings": ["gone"], "album": "x"}}, {"gone": {}}) == ({}, {})
+    assert assigned({"a.mp3": {"recordings": [], "album": "x"}}, {}) == ({}, {})
 
 
 def test_titles_compare_without_accents_case_or_signs() -> None:
@@ -168,17 +359,51 @@ def change(file: str, album: str, artist: str, year: int, **own: Any) -> dict[st
     return {"file": file, "tags": tags, "path": None, "names": names, "own": own}
 
 
-def group(*changes: dict[str, Any], whole: bool = False) -> dict[str, Any]:
-    names = changes[0]["names"]
-    return {
-        "release": f"r-{names['album']}",
-        "title": names["album"],
-        "artist": names["albumartist"],
-        "year": names["year"],
-        "tracks": 4,
-        "files": [c["file"] for c in changes],
-        "whole": whole,
-    }
+def known(*changes: dict[str, Any], tracks: int = 10) -> dict[str, Any]:
+    """What was found for a folder, each song from the album its change names."""
+    out: dict[str, Any] = {"files": {}, "albums": {}, "changes": {}, "unknown": []}
+    for change in changes:
+        names, file = change["names"], change["file"]
+        key, rid = f"g-{names['album']}", f"r-{names['album']}"
+        out["files"][file] = {
+            "recordings": change.get("recordings") or [],
+            "how": "sound",
+            "score": 0.95,
+            "agrees": True,
+            "tagged": None,
+            "of": key,
+            "said": False,
+        }
+        about = {"title": names["album"], "artist": names["albumartist"], "year": names["year"]}
+        row = {"tracks": tracks, "date": "1990", "country": "", "media": "CD", "says": ""}
+        album = out["albums"].setdefault(
+            key,
+            {
+                **about,
+                "kinds": [],
+                "second": False,
+                "first": rid,
+                "releases": {rid: {**row, "files": []}},
+            },
+        )
+        album["releases"][rid]["files"].append(file)
+        out["changes"].setdefault(rid, []).append(change)
+    return out
+
+
+def plan_of(
+    found: dict[str, Any],
+    way: str,
+    homes: Any = (),
+    each: dict[str, str] | None = None,
+    along: Any = (),
+    last: int = 0,
+) -> dict[str, Any]:
+    """What is written with what is chosen by default, but the songs that go another way."""
+    plan = by_default(found, Limits(), there(found), way)
+    singles = {f: ((each or {}).get(f, w), key) for f, (w, key) in plan.singles.items()}
+    chosen = Choices(plan.albums, singles, list(along), {})
+    return arranged(found, chosen, "Downloads", "in/Downloads", TEMPLATE, {}, False, homes, last)
 
 
 ONE, TWO, TEN = (
@@ -186,7 +411,7 @@ ONE, TWO, TEN = (
     change("10 dusk.mp3", "Late", "Ben", 1991),
     change("1 noon.flac", "Middle", "Ann", 1992),
 )
-FOUND = {"groups": [group(ONE), group(TWO), group(TEN)], "changes": [ONE, TWO, TEN], "unknown": []}
+FOUND = known(ONE, TWO, TEN)
 
 
 def tags_of(plan: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -194,7 +419,7 @@ def tags_of(plan: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def test_kept_together_each_is_numbered_in_the_order_of_the_files() -> None:
-    plan = arranged(FOUND, "together", "Downloads", "in/Downloads", TEMPLATE, {}, False)
+    plan = plan_of(FOUND, "together")
     tags = tags_of(plan)
     assert {f: t["track"] for f, t in tags.items()} == {
         "1 noon.flac": 1,
@@ -212,6 +437,9 @@ def test_kept_together_each_is_numbered_in_the_order_of_the_files() -> None:
     assert (dawn["title"], dawn["artist"], dawn["year"]) == ("2 Dawn", "Ann", 1990)
     assert not {"mb_albumid", "label"} & set(dawn)
     assert plan["loose"]["of"]["2 dawn.mp3"] == ["Early", 1990, "r-Early"]
+    # Numbered on from those that went to the collection before.
+    later = tags_of(plan_of(FOUND, "together", last=24))
+    assert {f: t["track"] for f, t in later.items()}["1 noon.flac"] == 25
 
 
 def test_a_track_added_to_a_collection_changes_no_other() -> None:
@@ -223,32 +451,37 @@ def test_a_track_added_to_a_collection_changes_no_other() -> None:
         "albumtype": "compilation",
         "albumtypes": ["compilation"],
         "comp": True,
-        "mb_albumartistid": "89ad4ac3-39f7-470e-963a-56509c546377",
-        "mb_albumartistids": ["89ad4ac3-39f7-470e-963a-56509c546377"],
+        "mb_albumartistid": VARIOUS_ID,
+        "mb_albumartistids": [VARIOUS_ID],
     }
     there = [
         {**ONE, "tags": [], "own": {**mine, "track": 1}},
         {**TWO, "tags": [], "own": {**mine, "track": 2}},
     ]
-    groups = [group(c) for c in there]
-    before = arranged(FOUND, "together", "Downloads", "Downloads", TEMPLATE, {}, False)
-    alone = {"groups": groups, "changes": there, "unknown": []}
-    assert settled(alone, before, "Downloads", TEMPLATE, {}, False)
-    more = {"groups": [*groups, group(TEN)], "changes": [*there, TEN], "unknown": []}
-    assert not settled(more, before, "Downloads", TEMPLATE, {}, False)
-    plan = arranged(more, "together", "Downloads", "Downloads", TEMPLATE, {}, False)
+    before = plan_of(known(ONE, TWO), "together")
+    args: Any = (Limits(), "Downloads", TEMPLATE, {}, False)
+    alone = known(*there)
+    # One of them was put into it though its sound was hardly known.
+    alone["files"]["2 dawn.mp3"].update(score=0.6, agrees=False)
+    assert settled(alone, before, *args)
+    more = known(*there, TEN)
+    assert not settled(more, before, *args)
+    # One found that is unsure is no reason to ask again.
+    more["files"]["1 noon.flac"].update(score=0.6, agrees=False)
+    assert settled(more, before, *args)
+    plan = plan_of(known(*there, TEN), "together")
     assert {f: t.get("track") for f, t in tags_of(plan).items() if t} == {"1 noon.flac": 3}
 
 
 def test_each_in_its_own_album_and_by_artist() -> None:
-    plan = arranged(FOUND, "albums", "", "Downloads", TEMPLATE, {}, False)
+    plan = plan_of(FOUND, "albums")
     assert {c["file"]: c["path"]["to"] for c in plan["changes"]} == {
         "2 dawn.mp3": "Ann/1990 - Early/03 2 Dawn.mp3",
         "10 dusk.mp3": "Ben/1991 - Late/03 10 Dusk.mp3",
         "1 noon.flac": "Ann/1992 - Middle/03 1 Noon.flac",
     }
     assert tags_of(plan)["2 dawn.mp3"]["mb_albumid"] == "r-Early"
-    plan = arranged(FOUND, "artist", "", "Downloads", TEMPLATE, {}, False)
+    plan = plan_of(FOUND, "artist")
     assert {c["file"]: c["path"]["to"] for c in plan["changes"]} == {
         "2 dawn.mp3": "Ann/Loose tracks/2 Dawn.mp3",
         "10 dusk.mp3": "Ben/Loose tracks/10 Dusk.mp3",
@@ -267,37 +500,65 @@ def test_each_in_its_own_album_and_by_artist() -> None:
     assert "mb_albumid" not in dawn
 
 
+def test_one_song_can_go_another_way_than_the_others() -> None:
+    each = {"2 dawn.mp3": "albums", "10 dusk.mp3": "artist"}
+    plan = plan_of(FOUND, "together", each=each)
+    assert [(p["kind"], p["files"]) for p in plan["loose"]["parts"]] == [
+        ("single", ["2 dawn.mp3"]),
+        ("together", ["1 noon.flac"]),
+        ("artist", ["10 dusk.mp3"]),
+    ]
+    assert tags_of(plan)["1 noon.flac"]["track"] == 1
+
+
+def test_songs_taken_along_keep_their_tags_and_their_names() -> None:
+    found = {**FOUND, "unknown": ["REC_1.mp3"]}
+    plan = plan_of(found, "together", along=["REC_1.mp3"])
+    [part] = plan["loose"]["parts"]
+    assert (part["kind"], part["files"][-1]) == ("together", "REC_1.mp3")
+    [mine] = [c for c in plan["changes"] if c["file"] == "REC_1.mp3"]
+    assert (mine["tags"], mine["path"]) == ([], None)
+    assert "REC_1.mp3" not in plan["loose"]["of"]
+    # Without a collection they go into a folder named as theirs is now.
+    plan = plan_of(found, "albums", along=["REC_1.mp3"])
+    assert plan["loose"]["parts"][-1] == {
+        "kind": "along",
+        "release": None,
+        "files": ["REC_1.mp3"],
+        "to": "in/Downloads",
+    }
+
+
 def test_a_track_of_a_compilation_is_filed_under_its_own_artist() -> None:
     theirs = change("song.mp3", "Hits", "Cal", 1980)
     theirs["names"]["albumartist"] = "Various Artists"
-    found = {"groups": [group(theirs)], "changes": [theirs], "unknown": []}
-    plan = arranged(found, "artist", "", "Downloads", TEMPLATE, {}, False)
+    plan = plan_of(known(theirs), "artist")
     assert plan["changes"][0]["path"]["to"] == "Cal/Loose tracks/Song.mp3"
 
 
 def test_the_second_of_two_files_of_one_track_stays() -> None:
     again = {**ONE, "file": "dawn copy.mp3"}
-    found = {"groups": [group(ONE, again)], "changes": [ONE, again], "unknown": []}
-    plan = arranged(found, "albums", "", "Downloads", TEMPLATE, {}, False)
+    plan = plan_of(known(ONE, again), "albums")
     assert [c["file"] for c in plan["changes"]] == ["2 dawn.mp3"]
     assert plan["loose"]["copies"] == ["dawn copy.mp3"]
 
 
-def test_an_album_nearly_whole_is_apart_unless_the_user_says_otherwise() -> None:
-    four = [change(f"{n}.mp3", "Whole", "Duo", 2001) for n in range(3)]
-    for n, each in enumerate(four):
-        each["names"]["track"] = n + 1
-    found = {
-        "groups": [group(*four, whole=True), group(ONE)],
-        "changes": [*four, ONE],
-        "unknown": [],
-    }
-    plan = arranged(found, "together", "Downloads", "Downloads", TEMPLATE, {}, False)
-    assert [(p["kind"], len(p["files"])) for p in plan["loose"]["parts"]] == [
-        ("album", 3),
-        ("together", 1),
+def three() -> list[dict[str, Any]]:
+    """Three songs of an album of four."""
+    out = [
+        {**change(f"{n}.mp3", "Whole", "Duo", 2001), "recordings": [f"rec-{n}"]} for n in range(3)
     ]
-    plan = arranged(found, "together", "Downloads", "Downloads", TEMPLATE, {}, False, [])
+    for n, each in enumerate(out):
+        each["names"]["track"] = n + 1
+    return out
+
+
+def test_an_album_half_of_which_is_there_is_apart_unless_the_user_says_otherwise() -> None:
+    found = known(*three(), ONE, tracks=6)
+    kinds = [(p["kind"], len(p["files"])) for p in plan_of(found, "together")["loose"]["parts"]]
+    assert kinds == [("album", 3), ("together", 1)]
+    singles = {f: ("together", s["of"]) for f, s in found["files"].items()}
+    plan = arranged(found, Choices([], singles, [], {}), "D", "D", TEMPLATE, {}, False)
     assert [(p["kind"], len(p["files"])) for p in plan["loose"]["parts"]] == [("together", 4)]
 
 
@@ -308,13 +569,12 @@ def album_lacking(folder: str, *recordings: str, **more: Any) -> dict[str, Any]:
 
 
 def test_a_track_an_album_in_library_misses_goes_there() -> None:
-    each = [{**c, "recordings": [f"rec-{c['file'][0]}"]} for c in (ONE, TWO, TEN)]
-    again = {**each[0], "file": "3 dawn again.mp3"}
-    found = {**FOUND, "changes": [*each, again], "groups": [group(each[0], again), group(TWO)]}
-    [home] = homes_of(found, [album_lacking("Ann/First", "rec-2", "rec-none")])
+    each = [{**c, "recordings": [f"rec-{c['file'][0]}"]} for c in (ONE, TWO)]
+    found = known(*each, {**each[0], "file": "3 dawn again.mp3"})
+    [home] = homes_of(found, there(found), [album_lacking("Ann/First", "rec-2", "rec-none")])
     # One file for the track it misses; the other file of it is left with the rest.
     assert home["tracks"] == [{"file": "2 dawn.mp3", "track": 4, "disc": 1}]
-    plan = arranged(found, "together", "Downloads", "Downloads", TEMPLATE, {}, False, None, [home])
+    plan = plan_of(found, "together", [home])
     first = plan["changes"][0]
     assert first["path"]["to"] == "Ann/First/04 2 Dawn.mp3"
     assert first["home"] == {"release": "in-Ann/First", "track": 4, "disc": 1}
@@ -324,25 +584,84 @@ def test_a_track_an_album_in_library_misses_goes_there() -> None:
         ("home", ["2 dawn.mp3"]),
         ("together", ["3 dawn again.mp3", "10 dusk.mp3"]),
     ]
+    # One that isn't for them to have, as it is unsure, isn't given to them.
+    assert homes_of(found, ["10 dusk.mp3"], [album_lacking("Ann/First", "rec-2")]) == []
 
 
 def test_two_albums_missing_one_track_don_t_both_get_it() -> None:
-    each = [{**ONE, "recordings": ["rec", "other"]}]
-    found = {"changes": each, "groups": [group(ONE)], "unknown": []}
+    found = known({**ONE, "recordings": ["rec", "other"]})
     lacking = [album_lacking("A", "rec"), album_lacking("B", "rec")]
-    assert [h["folder"] for h in homes_of(found, lacking)] == ["A"]
+    assert [h["folder"] for h in homes_of(found, there(found), lacking)] == ["A"]
 
 
-def test_what_is_left_of_a_nearly_whole_album_may_be_too_little() -> None:
-    four = [
-        {**change(f"{n}.mp3", "Whole", "Duo", 2001), "recordings": [f"rec-{n}"]} for n in range(3)
+class Match:
+    """A release as beets reads it: a track for each of its recordings."""
+
+    def __init__(self, tracks: dict[str, str]) -> None:
+        self.mapping: dict[int, Any] = {}
+        track = type("T", (), {"__init__": lambda t, r, n: t.__dict__.update(track_id=r, title=n)})
+        self.extra_tracks = [track(r, n) for r, n in tracks.items()]
+
+
+def found_by(
+    items: list[dict[str, Any]], heard: dict[str, list[str]], scores: dict[str, float], known: Any
+) -> dict[str, Any]:
+    """These files looked at: HITS has rec-1 and rec-2, ALBUM has rec-1 alone."""
+    on = {"rec-1": [ALBUM, HITS], "rec-2": [HITS]}
+    ask: Any = type("Ask", (), {"albums": lambda _s, r: groups_of(on.get(r, []))})()
+    ask.by_tags = lambda item: ["rec-2"] if item.get("title") == "Two" else []
+    names = {"rec-1": "One", "rec-2": "Two"}
+    by_id = {id(item): item for item in items}
+
+    class Item(dict[str, Any]):
+        __hash__ = object.__hash__  # type: ignore[assignment]
+
+    made = [Item(by_id[key]) for key in by_id]
+
+    def lookup(_some: Any, release: str) -> Match:
+        return Match(names if release == "r-hits" else {"rec-1": "One"})
+
+    def propose(match: Match) -> dict[str, Any]:
+        changes = []
+        for item, track in match.mapping.items():
+            said: Any = item
+            about = {"title": track.title, "artist": "Duo", "year": 1976}
+            changes.append({"file": said["name"], "tags": [], "names": about})
+            # As beets does: the file has the release's tags in memory from then on.
+            said.update(about, album="Changed")
+        return {"changes": changes}
+
+    return sorted_out(
+        made, heard, ask, lookup, propose, lambda i: i["name"], None, scores, 3, known
+    )
+
+
+def test_each_file_is_kept_with_how_it_was_recognised() -> None:
+    items = [
+        {"name": "a.mp3", "title": "one!", "artist": "duo", "album": "Mine"},
+        {"name": "b.mp3", "title": "Something", "artist": "Duo"},
+        {"name": "c.mp3", "title": "Two", "artist": "Duo"},
+        {"name": "d.mp3"},
+        {"name": "e.mp3", "mb_trackid": "rec-gone"},
     ]
-    for n, each in enumerate(four):
-        each["names"]["track"] = n + 1
-    found = {"changes": four, "groups": [group(*four, whole=True)], "unknown": []}
-    homes = homes_of(found, [album_lacking("In Library", "rec-0")])
-    plan = arranged(found, "together", "D", "D", TEMPLATE, {}, False, None, homes)
-    assert [(p["kind"], len(p["files"])) for p in plan["loose"]["parts"]] == [
-        ("home", 1),
-        ("together", 2),
-    ]
+    heard = {"a.mp3": ["rec-1"], "b.mp3": ["rec-1"]}
+    found = found_by(items, heard, {"a.mp3": 0.61, "b.mp3": 0.62}, ())
+    said = {f: (s["how"], s["score"], s["agrees"]) for f, s in found["files"].items()}
+    assert said == {
+        # The tags as they were before, not as the release has them.
+        "a.mp3": ("sound", 0.61, True),
+        "b.mp3": ("sound", 0.62, False),
+        "c.mp3": ("tags", None, True),
+    }
+    assert found["unknown"] == ["d.mp3", "e.mp3"]
+    [mine, _] = found["changes"]["r-album"]
+    assert (mine["own"]["album"], mine["recordings"]) == ("Mine", ["rec-1"])
+    assert found["files"]["c.mp3"]["of"] == "g-hits"
+
+
+def test_an_album_others_of_the_folder_are_on_is_kept_for_one_song() -> None:
+    """A song found by hand counts for a compilation offered already."""
+    one = [{"name": "a.mp3"}]
+    assert set(found_by(one, {"a.mp3": ["rec-1"]}, {}, ())["albums"]) == {"g-album"}
+    both = found_by(one, {"a.mp3": ["rec-1"]}, {}, ["g-hits"])["albums"]
+    assert both["g-hits"]["releases"]["r-hits"]["files"] == ["a.mp3"]

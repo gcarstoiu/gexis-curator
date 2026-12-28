@@ -18,7 +18,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import standing, trail, undoing
+from . import choosing, standing, trail, undoing
 from .along import artists_folder
 from .answers import worked_out
 from .body import (
@@ -39,6 +39,7 @@ from .job_names import ordered, said
 from .jobs import MANY, SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .library import Libraries
 from .listing import cover_file
+from .loose import Limits
 from .one_go import HELD_BY, OneGo
 from .outside import USER_AGENT
 
@@ -78,6 +79,10 @@ def _none(_library: int) -> Marks:
     return Marks()
 
 
+def _limits(_library: int) -> Limits:
+    return Limits()
+
+
 @dataclass
 class ApplyService:
     proposals: Proposals
@@ -91,6 +96,8 @@ class ApplyService:
     # What of a folder music comes from is damaged and stays there, set aside or waiting for a
     # choice (decision 0127). Set the same way.
     marks: Callable[[int], Marks] = _none
+    # What a library's profile says of loose tracks (decision 0128). Set the same way.
+    limits: Callable[[int], Limits] = _limits
 
     def free(self, library: int, chosen: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Those of these albums that aren't held back as damaged."""
@@ -916,12 +923,14 @@ def _sorted(
     service: ApplyService, job: dict[str, Any], found: dict[str, Any], detail: dict[str, Any]
 ) -> dict[str, Any]:
     """A folder of loose tracks was written (decision 0097): the index follows its tracks to
-    their folders, and Library shows the collection, or each artist's loose tracks. Tracks it
-    didn't recognise stay in the folder; where the others left it, in Identify."""
+    their folders, and Library shows the collection, or each artist's loose tracks. What is left
+    of the folder, for the user chose nothing for it yet or a name was taken, stays in Identify
+    and can be sorted out next (decision 0128); of a collection made where the folder is, it is
+    a part."""
     library, folder = int(found["library"]), str(found["folder"])
     source = service.libraries.found(library)
-    way = found["chosen"]["loose"]["way"]
-    lands = detail.get("mode") == "move" or job["params"].get("copies")
+    copies = bool(job["params"].get("copies"))
+    lands = detail.get("mode") == "move" or copies
     into = service.libraries.landing(source)["id"] if source is not None and lands else library
     here_too = [str(here["folder"]) for here in detail.get("here") or []]
     played = service.libraries.rows(library, [folder, *here_too])
@@ -932,9 +941,14 @@ def _sorted(
             service.libraries.moved(library, at, at, here["files"], cover, was=played)
         else:
             service.libraries.left(library, here["folder"], [])
-    others = []
-    groups = {g["release"]: g for g in (service.proposals.found(found["id"]) or {})["groups"]}
+    each = service.proposals.found(found["id"]) or {"files": {}, "albums": {}, "unknown": []}
+    chosen = found["chosen"]["loose"]
     by_file = {c["file"]: c for c in found["chosen"]["changes"]}
+    went = {f for part in chosen["parts"] for f in part["files"]} - set(detail["taken"])
+    home: dict[str, Any] = {"library": library, "folder": folder}
+    if lands:
+        home = {"library": into, "folder": service.libraries.inside(source or {}, folder)}
+    others = []
     for other in detail["also_to"]:
         to = service.libraries.inside(source, other["to"]) if source is not None else other["to"]
         others.append({"library": into, "folder": to, "kind": other["kind"]})
@@ -943,68 +957,70 @@ def _sorted(
         seen = _seen(service, into, to, detail)
         theirs = service.proposals.find(into, to)
         kept = {"seen": seen, "applied_by": job["id"], "sorted": True}
+        if other["kind"] in ("artist", "along", "together"):
+            mine = [p for p in chosen["parts"] if p["kind"] == other["kind"]]
+            before = ((theirs or {}).get("chosen") or {}).get("loose") or {}
+            loose: dict[str, Any] = {"way": other["kind"], "parts": mine}
+            if other["kind"] == "together":
+                # With those that went to it before.
+                loose |= {
+                    "name": chosen["name"],
+                    "of": {**(before.get("of") or {}), **chosen["of"]},
+                }
+            if theirs is None or other["kind"] == "together":
+                service.proposals.keep(
+                    into,
+                    to,
+                    "applied",
+                    [],
+                    {"release": None, "cover": None, "changes": [], "loose": loose},
+                    {**kept, "added": True, "collection": True},
+                    job["id"],
+                )
+                # Files that come into it later are looked at on their own too.
+                service.libraries.hint(into, to, "loose", True)
+                continue
         if theirs is not None:
             if theirs["state"] in ("applied", "up to date"):
                 # An album the library had, and more of its tracks: it needs no new look.
                 service.proposals.set_state(
                     theirs["id"], theirs["state"], {**theirs["detail"], "seen": seen}
                 )
-        elif other["kind"] == "artist":
-            kept.update(added=True, collection=True)
-            artist: dict[str, Any] = {
-                "release": None,
-                "cover": None,
-                "changes": [],
-                "loose": {"way": "artist"},
-            }
-            service.proposals.keep(into, to, "applied", [], artist, kept, job["id"])
-            service.libraries.hint(into, to, "loose", True)
-        elif other["release"] in groups:
+        elif (album := _album_of(each, other["release"])) is not None:
             # Known by its release, so that a later match doesn't take one track of an album
             # for an album not identified yet.
-            group = groups[other["release"]]
-            chosen = {
+            mine = [
+                f
+                for part in chosen["parts"]
+                if part["release"] == other["release"] and part["kind"] == other["kind"]
+                for f in part["files"]
+                if f in went
+            ]
+            release = {
                 "release": other["release"],
                 "cover": None,
-                "changes": [by_file[f] for f in group["files"] if f in by_file],
+                "changes": [by_file[f] for f in mine],
             }
-            service.proposals.keep(
-                into, to, "applied", [_candidate(group)], chosen, kept, job["id"]
-            )
+            candidate = _candidate(album, other["release"], len(mine))
+            service.proposals.keep(into, to, "applied", [candidate], release, kept, job["id"])
     was = {k: v for k, v in found["detail"].items() if k not in ("was", "at")}
     base = {**was, "apply_error": None, "applied_by": job["id"], "from": folder}
-    left = [f for here in detail.get("here") or [] for f in here["files"]]
-    home: dict[str, Any] = {"library": library, "folder": folder}
-    if way == "together" and any(p["kind"] == way for p in found["chosen"]["loose"]["parts"]):
-        if into != library:
-            home = {"library": into, "folder": service.libraries.inside(source or {}, folder)}
-        seen = _seen(service, home["library"], home["folder"], detail)
+    collected = any(p["kind"] == "together" for p in chosen["parts"])
+    if collected and not lands:
+        seen = _seen(service, library, folder, detail)
         kept = {**base, "added": True, "collection": True, "seen": seen}
-        if job["params"].get("copies"):
-            service.proposals.keep(
-                home["library"], home["folder"], "applied", [], None, kept, job["id"]
-            )
-            service.proposals.set_state(found["id"], "applied", {**base, "copied": home["folder"]})
-        else:
-            service.proposals.move(
-                found["id"], home["folder"], "applied", kept, library=home["library"]
-            )
-        # Files that come into it later are looked at on their own too.
-        service.libraries.hint(home["library"], home["folder"], "loose", True)
-    elif left and not job["params"].get("copies"):
-        seen = service.libraries.signature(library, folder)
-        # Of what is left, the files no one knew, and those whose name was taken where they
-        # would have gone, or which were the same track as another.
-        stayed = len(detail["taken"]) + len(found["chosen"]["loose"]["copies"])
-        rest = {"albums": None, "left": len(left), "stayed": stayed}
-        service.proposals.set_state(found["id"], "review", {**base, "seen": seen, "loose": rest})
+        service.proposals.set_state(found["id"], "applied", kept)
+        service.libraries.hint(library, folder, "loose", True)
     else:
-        # Nothing is left of the folder, or it was copied and is done with (0092).
-        gone = {"copied": others[0]["folder"]} if job["params"].get("copies") and others else {}
-        service.proposals.set_state(found["id"], "applied", {**base, "added": True, **gone})
+        # What went stays noted, for what is left of the folder to be sorted out next, and for
+        # an Undo of either.
+        base["done"] = {**(was.get("done") or {}), **dict.fromkeys(sorted(went), job["id"])}
+        if copies and (others or collected):
+            base["went_to"] = home["folder"] if collected else others[0]["folder"]
+        what_is_left(service, found, each, base, len(detail["taken"]) + len(chosen["copies"]))
     return {
         "state": "applied",
-        "mode": "copy" if job["params"].get("copies") else detail.get("mode") or "inplace",
+        "mode": "copy" if copies else detail.get("mode") or "inplace",
         "what": "sort",
         "wrote": ["sort"],
         **{k: detail.get(k) for k in ("from", "to", "written", "renamed", "moved")},
@@ -1014,17 +1030,55 @@ def _sorted(
         # The folders its tracks came from, for Undo to read again.
         **({"read": [h["folder"] for h in detail["here"]]} if "here" in detail else {}),
         # What Undo puts back in the index: where the tracks went, and what the row said.
-        "loose": {"way": way, "others": others, "home": home, "was": was},
+        "loose": {"others": others, "home": home, "was": was},
     }
 
 
-def _candidate(group: Mapping[str, Any]) -> dict[str, Any]:
+def what_is_left(
+    service: ApplyService,
+    found: Mapping[str, Any],
+    each: Mapping[str, Any],
+    detail: dict[str, Any],
+    stayed: int = 0,
+) -> None:
+    """The folder of loose tracks once some of them went (detail["done"]): with the rest, still to
+    be sorted out; or done with. stayed: how many of the rest stay as their name was taken where
+    they would have gone, or as they are the same track as another."""
+    library, folder = int(found["library"]), str(found["folder"])
+    aside = service.marks(library).of(folder)
+    if rest := [n for n in choosing.there(each, detail["done"]) if n not in aside]:
+        loose = choosing.summary(each, service.limits(library), rest)
+        loose |= {"went": len(detail["done"]), "stayed": stayed}
+        seen = service.libraries.signature(library, folder)
+        now = {**detail, "seen": seen, "loose": loose}
+        service.proposals.set_state(found["id"], "review", now)
+    else:
+        done_with(service, found, detail)
+
+
+def done_with(service: ApplyService, found: Mapping[str, Any], detail: Mapping[str, Any]) -> None:
+    """Nothing is left of a folder of loose tracks, or it was copied and is done with (0092)."""
+    copied = {"copied": detail["went_to"]} if detail.get("went_to") is not None else {}
+    service.proposals.set_state(found["id"], "applied", {**detail, "added": True, **copied})
+
+
+def _album_of(each: Mapping[str, Any], release: str | None) -> dict[str, Any] | None:
+    """The album a release is an edition of, of those found for a folder of loose tracks."""
+    return next(
+        ({**a, "group": key} for key, a in each["albums"].items() if release in a["releases"]), None
+    )
+
+
+def _candidate(album: Mapping[str, Any], release: str, files: int) -> dict[str, Any]:
     """An album loose tracks made, as a release a match found is kept."""
+    tracks = int(album["releases"][release]["tracks"])
     return {
-        **{k: group.get(k) for k in ("release", "release_group", "title", "artist", "year")},
+        **{k: album.get(k) for k in ("title", "artist", "year")},
+        "release": release,
+        "release_group": album["group"],
         "source": "MusicBrainz",
-        "tracks": group["tracks"],
-        "missing_tracks": group["tracks"] - len(group["files"]),
+        "tracks": tracks,
+        "missing_tracks": max(0, tracks - files),
         "distance": 0.0,
         "penalties": {},
         "acoustid": {"files": 0, "agree": 0},
@@ -1048,17 +1102,19 @@ def _unsorted(
     still: bool,
 ) -> None:
     """Loose tracks put back (decision 0097): the folders they went to are as they were, and
-    theirs waits in Identify, sorted out as it was found; still: once those that couldn't go
-    back yet have."""
+    theirs waits in Identify, sorted out as it was found, less those that went another time and
+    are where they went; still: once those that couldn't go back yet have."""
     home = applied["loose"]["home"]
     played = [
         row
         for other in detail.get("others") or []
         for row in service.libraries.rows(int(other["library"]), [str(other["folder"])])
     ]
+    held = set()
     for other in detail.get("others") or []:
         there, to = int(other["library"]), str(other["folder"])
         if other["files"]:
+            held.add((there, to))
             service.libraries.moved(there, to, to, other["files"], cover_file(other["names"]))
             theirs = service.proposals.find(there, to)
             if theirs is not None and theirs["state"] in ("applied", "up to date"):
@@ -1073,27 +1129,42 @@ def _unsorted(
         service.libraries.hint(there, to, "loose", False)
         if theirs is not None and theirs["detail"].get("sorted"):
             service.proposals.forget(theirs["id"])
-    service.libraries.hint(home["library"], home["folder"], "loose", False)
+    at = (int(home["library"]), str(home["folder"]))
+    if at not in held:
+        service.libraries.hint(*at, "loose", False)
     for read in detail.get("read") or []:
         if read["files"]:
-            at = str(read["folder"])
-            cover = cover_file(detail["names"]) if at == folder else None
-            service.libraries.moved(library, at, at, read["files"], cover, was=played)
-    found = service.proposals.find(home["library"], home["folder"]) or service.proposals.find(
-        library, folder
-    )
+            here = str(read["folder"])
+            cover = cover_file(detail["names"]) if here == folder else None
+            service.libraries.moved(library, here, here, read["files"], cover, was=played)
+    theirs = service.proposals.find(*at) if at != (library, folder) else None
+    found = service.proposals.find(library, folder)
+    if theirs is not None and found is not None and at not in held and not still:
+        # The collection a copy made, as versions before decision 0128 kept it.
+        service.proposals.forget(theirs["id"])
+    # Moved there by one of those, the folder's own went with it.
+    found = found or theirs
     if found is None or still:
         return
-    if (home["library"], home["folder"]) != (library, folder) and applied.get("mode") == "copy":
-        service.proposals.forget(found["id"])
-        found = service.proposals.find(library, folder)
-        if found is None:
-            return
+    each = service.proposals.found(found["id"]) or {}
+    done = {f: job for f, job in (found["detail"].get("done") or {}).items() if job != of}
     # What was found for its tracks is of the files as they are again, unless the folder was
     # identified again since: then the next match takes it.
-    same = found["detail"].get("applied_by") == of
+    same = found["detail"].get("applied_by") in (of, *done.values())
+    was = {k: v for k, v in applied["loose"]["was"].items() if k not in ("done", "went_to")}
     seen = service.libraries.signature(library, folder) if same else ""
-    back = {**applied["loose"]["was"], "seen": seen}
+    back = {**was, "seen": seen}
+    if "files" in each:
+        rest = choosing.there(each, done)
+        back["loose"] = choosing.summary(each, service.limits(library), rest)
+        if done:
+            back["done"] = done
+            back["loose"] |= {"went": len(done), "stayed": 0}
+            if found["detail"].get("went_to") is not None:
+                back["went_to"] = found["detail"]["went_to"]
+    else:
+        # Found by an earlier version: each song is looked at again first.
+        back.update(loose={"again": True}, seen="")
     service.proposals.move(found["id"], folder, "review", back, library=library)
 
 

@@ -113,10 +113,9 @@ def test_identify_sends_keys_in_headers_and_keeps_the_best_result(
             ],
         }
     )
-    assert matching.identify(Path("a.mp3"), "APPKEY9", "USERKEY9", url + "/v2/lookup") == [
-        "rec-1",
-        "rec-2",
-    ]
+    known = matching.identify(Path("a.mp3"), "APPKEY9", "USERKEY9", url + "/v2/lookup")
+    assert isinstance(known, matching.Known)
+    assert (known, known.score) == (["rec-1", "rec-2"], 0.93)
     request = seen[0]
     assert (request["headers"]["Acoustid-App-Key"], request["headers"]["Acoustid-User-Key"]) == (
         "APPKEY9",
@@ -168,7 +167,9 @@ def test_what_acoustid_said_is_handed_over_when_it_stays_away(
     def identify(path: Path, _app: str, _user: str) -> list[str] | None:
         if path.name == "3.flac":
             raise matching.Failed("AcoustID didn’t answer.")
-        return {"1.flac": ["rec-1"], "2.flac": []}[path.name]
+        known = matching.Known({"1.flac": ["rec-1"], "2.flac": []}[path.name])
+        known.score = 0.71
+        return known if known else []
 
     monkeypatch.setattr(matching, "identify", identify)
     told: list[Any] = []
@@ -176,8 +177,12 @@ def test_what_acoustid_said_is_handed_over_when_it_stays_away(
     params = {"library": 4, "acoustid": {"app": "A", "user": "U"}}
     with pytest.raises(matching.Failed, match="AcoustID didn’t answer"):
         matching._listened("In", [Item(f"{n}.flac") for n in (1, 2, 3)], params, slots)
-    heard = {"1.flac": ["rec-1"], "2.flac": []}
-    assert told == [("match.heard", {"library": 4, "folder": "In", "heard": heard})]
+    kept = {"heard": {"1.flac": ["rec-1"], "2.flac": []}, "scores": {"1.flac": 0.71}}
+    assert told == [("match.heard", {"library": 4, "folder": "In", **kept})]
+    # The next try has it from there, how well each was known too.
+    items = [Item(f"{n}.flac") for n in (1, 2)]
+    again = matching._recordings(items, {**params, **kept})
+    assert (dict(again), again.scores) == (kept["heard"], kept["scores"])
 
 
 def test_front_cover(

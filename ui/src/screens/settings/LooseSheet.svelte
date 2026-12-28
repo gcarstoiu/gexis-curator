@@ -36,7 +36,7 @@
 <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="lo-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <h2 id="lo-title" class="cq-h2" style="margin: 0;">Loose tracks</h2>
-    <p class="cq-sub" style="margin: 0;">For {library.name}. A folder can hold single tracks of many albums. Tracks that make up at least half of an album become that album; this says what becomes of the rest.</p>
+    <p class="cq-sub" style="margin: 0;">For {library.name}. A folder can hold single tracks of many albums. Those that make up enough of an album become that album, as the library’s profile says; this says what becomes of the rest, unless you choose otherwise in Sort out.</p>
     <div class="cq-stack" role="radiogroup" aria-label="Loose tracks" style="gap: 10px;">
       {#each WAYS as [id, title, note] (id)}
         {@const on = id === draft}

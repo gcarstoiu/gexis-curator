@@ -1,0 +1,161 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What Sort out looks up while it is open (decision 0128): a song by the names the user types,
+what a file is from once the user says which song it is, and the tags of the editions chosen.
+Asked outside any job (finding.look_up); nothing is written."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from . import loose, matching, wider
+from .loose import PAGE, VARIOUS_ID, Asked, plainest
+from .slots import SlotClient
+
+# How many songs a search shows, and how many pages of an artist's recordings are read where
+# MusicBrainz finds none by name, as a mirror without that search does: 2,000 of them.
+SHOWN = 6
+PAGES = 20
+# A recording's length within this many seconds of the file's is as long.
+NEAR = 5
+
+
+def _ready(params: Mapping[str, Any], slots: SlotClient) -> Asked:
+    matching.setup(slots, params["user_agent"], params.get("sources", ()), params["musicbrainz"])
+    return matching._musicbrainz(params)
+
+
+def _files(params: Mapping[str, Any], subject: str, names: Sequence[str]) -> dict[str, Any]:
+    """Some of the folder's files as beets reads them, by their names."""
+    from beets.library import Item, ReadError
+
+    here = Path(params["root"]) / subject
+    out = {}
+    for name in names:
+        try:
+            item = Item.from_path(str(here / name))
+        except (ReadError, OSError) as error:
+            raise matching.Failed(f"{name} can’t be read now") from error
+        if "/" in name:
+            item["curator_name"] = name
+        out[name] = item
+    return out
+
+
+# A song by its names ------------------------------------------------------------------------
+
+
+def _named(ask: Asked, title: str, artist: str) -> list[Mapping[str, Any]]:
+    """The recordings by these names, those spelled just so first."""
+    out: dict[str, Mapping[str, Any]] = {}
+    for close in (False, True):
+        parts = [f"recording:({' AND '.join(wider.words(title, close))})"]
+        if wider.words(artist):
+            parts.append(f"artist:({' AND '.join(wider.words(artist, close))})")
+        found = ask.get("recording", query=" AND ".join(parts), limit=25)
+        out |= {str(r["id"]): r for r in found.get("recordings") or [] if str(r["id"]) not in out}
+        if out:
+            break
+    return list(out.values())
+
+
+def _by_artist(ask: Asked, artist: str) -> list[Mapping[str, Any]]:
+    """An artist's recordings, read page by page."""
+    found = ask.get("artist", query=f"artist:({' AND '.join(wider.words(artist))})", limit=1)
+    who = next((str(a["id"]) for a in found.get("artists") or []), None)
+    out: list[Mapping[str, Any]] = []
+    for page in range(PAGES if who and who != VARIOUS_ID else 0):
+        some = ask.get(
+            "recording", artist=who, inc="artist-credits", limit=PAGE, offset=page * PAGE
+        )
+        out += some.get("recordings") or []
+        if len(out) >= int(some.get("recording-count") or 0) or not some.get("recordings"):
+            break
+    return out
+
+
+def search(_subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """The songs by the names typed, each with the album it is best known from. Of those with the
+    same names, one as long as the file comes first, then one that isn't said to be live or
+    another version, then the earliest. One on no album isn't shown: there would be nothing to
+    write but its title."""
+    ask = _ready(params, slots)
+    title, artist = params["title"], params["artist"]
+    found = _named(ask, title, artist)
+    if not found and wider.words(artist):
+        found = _by_artist(ask, artist)
+
+    def near(recording: Mapping[str, Any]) -> float:
+        named = wider.alike(recording.get("title"), title)
+        by = wider.alike(wider.credited(recording), artist) if wider.words(artist) else 1.0
+        return min(named, by)
+
+    def order(recording: Mapping[str, Any]) -> tuple[Any, ...]:
+        length, long = int(recording.get("length") or 0) / 1000, params.get("length")
+        apart = 1 if not length or not long else 0 if abs(length - long) <= NEAR else 2
+        other = bool(recording.get("video")), bool(recording.get("disambiguation"))
+        date = recording.get("first-release-date") or "9999"
+        return (-round(near(recording), 2), apart, *other, date)
+
+    ranked = sorted((r for r in found if near(r) >= wider.ALIKE), key=order)
+    songs = []
+    for recording in ranked[: 2 * SHOWN]:
+        albums = ask.albums(str(recording["id"]), pages=1)
+        if not albums:
+            continue
+        best = min(albums.values(), key=plainest)
+        year = best["date"][:4]
+        songs.append(
+            {
+                "recording": str(recording["id"]),
+                "title": recording.get("title") or "",
+                "artist": wider.credited(recording),
+                "says": recording.get("disambiguation") or "",
+                "length": round(int(recording.get("length") or 0) / 1000) or None,
+                "album": best["title"],
+                "year": int(year) if year.isdigit() and year != "9999" else None,
+                "albums": len(albums),
+            }
+        )
+        if len(songs) == SHOWN:
+            break
+    return {"songs": songs}
+
+
+# What it is from, and the tags of editions --------------------------------------------------
+
+
+def known_as(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """A file as the song the user says it is, as identifying keeps one it recognised
+    (loose.sorted_out)."""
+    ask = _ready(params, slots)
+    items = _files(params, subject, [params["file"]])
+    known = matching.Heard({params["file"]: [params["recording"]]})
+    return loose.sorted_out(
+        list(items.values()),
+        known,
+        ask,
+        matching._release_with,
+        lambda match: matching._proposal(match, {}, params, subject),
+        matching._name,
+        least=params["limits"][0],
+        known=params["known"],
+    )
+
+
+def tags(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """What the releases chosen (wanted: the files of each) change in their files."""
+    _ready(params, slots)
+    return {
+        "changes": {
+            release: loose.changed(
+                _files(params, subject, names),
+                params["songs"],
+                release,
+                matching._release_with,
+                lambda match: matching._proposal(match, {}, params, subject),
+            )
+            for release, names in params["wanted"].items()
+        }
+    }

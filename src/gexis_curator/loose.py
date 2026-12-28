@@ -8,8 +8,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from collections.abc import Callable, Collection, Mapping, Sequence
+from typing import Any, NamedTuple
 
 # From this many albums, or artists where no album is named, a folder can be loose tracks.
 SEVERAL = 3
@@ -56,8 +56,6 @@ def recognised(
 
 # Each track recognised on its own -----------------------------------------------------
 
-# Tracks that make up an album by themselves: this many, and at least half of it.
-WHOLE = 3
 # AcoustID can name several recordings for one sound; the first few are looked at.
 HEARD = 5
 PAGE = 100
@@ -65,6 +63,22 @@ PAGES = 20
 # A search answer this good (of 100) can be the album or recording the tags name.
 SCORE = 90
 _TYPES = {"Album": 0, "EP": 1, "Single": 2}
+# MusicBrainz's ID for Various Artists (its artist page, opened on 24 December 2026).
+VARIOUS_ID = "89ad4ac3-39f7-470e-963a-56509c546377"
+
+
+class Limits(NamedTuple):
+    """What a library's profile says of loose tracks (decision 0128): from how many songs on an
+    album among them is shown, how much of it has to be there for it to be ticked, and below
+    what score (of 100) a song recognised by its sound is unsure."""
+
+    files: int = 3
+    share: float = 0.5
+    sure: int = 80
+
+
+# The fewest songs, and the smallest share, an album can be asked to have (library_profiles).
+FEWEST, LEAST = 2, 0.25
 
 
 def plain(name: Any) -> str:
@@ -84,6 +98,20 @@ def _album_names(tag: Any) -> set[str]:
 Group = dict[str, Any]
 
 
+def _credit(of: Mapping[str, Any]) -> tuple[str, bool]:
+    """An artist credit as printed, and whether it is Various Artists."""
+    credit = of.get("artist-credit") or []
+    said = "".join(str(c.get("name") or "") + str(c.get("joinphrase") or "") for c in credit)
+    return said, any((c.get("artist") or {}).get("id") == VARIOUS_ID for c in credit)
+
+
+def _carriers(release: Mapping[str, Any]) -> str:
+    """What a release came out on: CD, or 2×CD + DVD."""
+    each = Counter(str(m.get("format") or "") for m in release.get("media") or [])
+    each.pop("", None)
+    return " + ".join(f"{n}×{name}" if n > 1 else name for name, n in each.items())
+
+
 def groups_of(releases: Sequence[Mapping[str, Any]]) -> dict[str, Group]:
     """The albums (release groups) a recording is on, from the releases MusicBrainz lists."""
     out: dict[str, Group] = {}
@@ -91,14 +119,17 @@ def groups_of(releases: Sequence[Mapping[str, Any]]) -> dict[str, Group]:
         group = release.get("release-group") or {}
         if not group.get("id"):
             continue
+        artist, various = _credit(release)
         album = out.setdefault(
             str(group["id"]),
             {
                 "group": str(group["id"]),
                 "title": group.get("title") or "",
+                "artist": artist,
                 "type": group.get("primary-type"),
-                # A compilation, live, a remix, a soundtrack and the like.
-                "second": bool(group.get("secondary-types")),
+                "kinds": list(group.get("secondary-types") or []),
+                # A compilation, live, a remix, a soundtrack and the like; or by various artists.
+                "second": bool(group.get("secondary-types")) or various,
                 "date": group.get("first-release-date") or "9999",
                 "official": False,
                 "releases": {},
@@ -110,6 +141,9 @@ def groups_of(releases: Sequence[Mapping[str, Any]]) -> dict[str, Group]:
             "official": official,
             "date": release.get("date") or "9999",
             "tracks": sum(int(m.get("track-count") or 0) for m in release.get("media") or []),
+            "country": release.get("country") or "",
+            "media": _carriers(release),
+            "says": release.get("disambiguation") or "",
         }
     return out
 
@@ -122,85 +156,99 @@ def plainest(album: Group) -> tuple[Any, ...]:
     return (not album["official"], album["second"], kind, album["date"], album["group"])
 
 
-def _release(album: Group, holds: Mapping[str, int]) -> tuple[str, int]:
-    """The release of an album its files are matched to, and how many tracks it has: the one
+def _release(album: Group, holds: Mapping[str, int]) -> str:
+    """The release of an album its files are matched to unless the user names another: the one
     most of them are on, official, the earliest, the shortest."""
     rows = album["releases"]
-    best = min(
-        rows,
-        key=lambda r: (
-            -holds.get(r, 0),
-            not rows[r]["official"],
-            rows[r]["date"],
-            rows[r]["tracks"],
-            r,
-        ),
-    )
-    return best, int(rows[best]["tracks"])
+
+    def order(r: str) -> tuple[Any, ...]:
+        return (-holds.get(r, 0), not rows[r]["official"], rows[r]["date"], rows[r]["tracks"], r)
+
+    return str(min(rows, key=order))
 
 
 def assigned(
-    files: Mapping[str, Mapping[str, Any]], held: Mapping[str, Mapping[str, Group]]
-) -> list[dict[str, Any]]:
-    """Which album each file goes with. files: each one's recordings and album tag; held: the
-    albums each recording is on. The album it was from when it was sorted out before; else the
-    one its tag names, if it is on it; else one that enough of the folder is on; else the one
-    the track is best known from."""
-    options: dict[str, dict[str, Group]] = {}
-    on: dict[str, Counter[str]] = {}  # of each album, how many files each release holds
-    share: Counter[str] = Counter()
+    files: Mapping[str, Mapping[str, Any]],
+    held: Mapping[str, Mapping[str, Group]],
+    least: int = Limits().files,
+    known: Collection[str] = (),
+) -> tuple[dict[str, dict[str, Any]], dict[str, Group]]:
+    """Which album each file is taken to be from, and what is known of those albums and of the
+    compilations much of the folder is on. files: each one's recordings and album tag; held:
+    the albums each recording is on. Of a file: the album it was from when it was sorted out
+    before; else the one its tag names, if it is on it (said: either of the two); else of its
+    albums that are no compilation the one the most of the folder is on, from this many files on
+    (least); else the one it is best known from. own: which it would be were it not from the
+    compilation it is said to be from. known: albums kept however little of them is there, as
+    others of the folder are on them."""
     albums: dict[str, Group] = {}
+    options: dict[str, list[str]] = {}
     for name, file in files.items():
-        mine: dict[str, Group] = {}
+        mine: dict[str, None] = {}
         for recording in file["recordings"]:
             for key, album in held.get(recording, {}).items():
-                known = albums.setdefault(key, {**album, "releases": {}})
-                known["releases"].update(album["releases"])
-                known["official"] |= album["official"]
-                there = mine.setdefault(key, {**album, "releases": {}})
-                there["releases"].update(album["releases"])
-        options[name] = mine
-        for key, album in mine.items():
-            share[key] += 1
-            on.setdefault(key, Counter()).update(list(album["releases"]))
+                its = albums.setdefault(key, {**album, "releases": {}})
+                its["official"] |= album["official"]
+                for release, about in album["releases"].items():
+                    on = its["releases"].setdefault(release, {**about, "files": []})["files"]
+                    if name not in on:
+                        on.append(name)
+                mine[key] = None
+        options[name] = list(mine)
+    share = Counter(key for mine in options.values() for key in mine)
 
-    def enough(key: str, count: int) -> bool:
-        return count >= WHOLE and count * 2 >= _release(albums[key], on[key])[1]
+    def best(keys: Sequence[str]) -> str:
+        return min(keys, key=lambda k: plainest(albums[k]))
 
-    chosen: dict[str, list[str]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for name, file in files.items():
-        mine = options[name]
-        if not mine:
+        if not (each := options[name]):
             continue
         said = _album_names(file.get("album"))
-        named = [k for k in mine if said & _album_names(albums[k]["title"])]
-        shared = [k for k in mine if enough(k, share[k])]
-        before = [k for k in mine if file.get("release") in mine[k]["releases"]]
-        if before:
-            key = before[0]
-        elif named:
-            key = min(named, key=lambda k: plainest(albums[k]))
+        before = [k for k in each if file.get("release") in albums[k]["releases"]]
+        named = before or [k for k in each if said & _album_names(albums[k]["title"])]
+        real = [k for k in each if albums[k]["official"] and not albums[k]["second"]]
+        shared = [k for k in real if share[k] >= max(least, FEWEST)]
+        own = None
+        if own_named := [k for k in named if k in real]:
+            own = best(own_named)
         elif shared:
-            key = min(shared, key=lambda k: (-share[k], plainest(albums[k])))
-        else:
-            key = min(mine, key=lambda k: plainest(albums[k]))
-        chosen.setdefault(key, []).append(name)
-    out = []
-    for key, names in chosen.items():
-        holds: Counter[str] = Counter()
-        for name in names:
-            holds.update(list(options[name][key]["releases"]))
-        release, tracks = _release(albums[key], holds)
-        out.append(
-            {
-                "group": key,
-                "release": release,
-                "tracks": tracks,
-                "files": names,
-                "whole": len(names) >= WHOLE and len(names) * 2 >= tracks,
-            }
-        )
-    return sorted(out, key=lambda g: (not g["whole"], -len(g["files"]), g["files"][0]))
+            own = min(shared, key=lambda k: (-share[k], plainest(albums[k])))
+        elif real:
+            own = best(real)
+        of = best(named) if named else own or best(each)
+        out[name] = {
+            "of": of,
+            "said": bool(named),
+            **({"own": own} if own not in (None, of) else {}),
+        }
+    kept = {key for each in out.values() for key in (each["of"], each.get("own")) if key}
+    kept |= {key for key in albums if key in known or _much(albums[key])}
+    return out, {key: _as_kept(albums[key]) for key in albums if key in kept}
+
+
+def _much(album: Group) -> bool:
+    """Whether the folder holds enough of a compilation for it to be offered at all."""
+    return bool(album["second"] and album["official"]) and any(
+        len(r["files"]) >= FEWEST and len(r["files"]) >= r["tracks"] * LEAST
+        for r in album["releases"].values()
+        if r["official"]
+    )
+
+
+def _as_kept(album: Group) -> dict[str, Any]:
+    """An album as it is kept with what was found: its releases, the official ones where it has
+    any, each with the folder's files that are on it."""
+    rows = album["releases"]
+    if any(r["official"] for r in rows.values()):
+        rows = {k: r for k, r in rows.items() if r["official"]}
+    holds = {k: len(r["files"]) for k, r in rows.items()}
+    return {
+        **{k: album[k] for k in ("title", "artist", "kinds", "second")},
+        "year": int(album["date"][:4]) if album["date"][:4] not in ("", "9999") else None,
+        "first": _release({**album, "releases": rows}, holds),
+        "releases": rows,
+    }
 
 
 # The worker's side ---------------------------------------------------------------------
@@ -244,7 +292,7 @@ class Asked:
             found = self.get(
                 "release",
                 recording=recording,
-                inc="release-groups+media",
+                inc="release-groups+media+artist-credits",
                 limit=PAGE,
                 offset=page * PAGE,
             )
@@ -295,8 +343,7 @@ class Asked:
 def _credited(recording: Mapping[str, Any]) -> set[str]:
     """An artist credit as printed, and each artist of it."""
     credit = recording.get("artist-credit") or []
-    whole = "".join(str(c.get("name", "")) + str(c.get("joinphrase") or "") for c in credit)
-    return {plain(whole)} | {plain(c.get("name")) for c in credit}
+    return {plain(_credit(recording)[0])} | {plain(c.get("name")) for c in credit}
 
 
 # A file's album-level tags that a collection takes in place of its album's, as they are
@@ -329,12 +376,16 @@ def sorted_out(
     propose: Callable[[Any], dict[str, Any]],
     name_of: Callable[[Any], str],
     before: Mapping[str, str] | None = None,
+    scores: Mapping[str, float] | None = None,
+    least: int = Limits().files,
+    known: Collection[str] = (),
 ) -> dict[str, Any]:
-    """Each file of the folder recognised on its own, and what its album's tags change in it.
-    lookup: a release as beets reads it, with some files; propose: its changes (matching.py);
-    before: the release each track of a collection was from when it was sorted out."""
-    own = {name_of(item): {f: item.get(f) or None for f in OWN} for item in items}
+    """Each file of the folder recognised on its own, the albums they are from, and what those
+    albums' tags change in them. lookup: a release as beets reads it, with some files; propose:
+    its changes (matching.py); before: the release each track of a collection was from when it
+    was sorted out; scores: how well AcoustID knew each file's sound."""
     by_name = {name_of(item): item for item in items}
+    tags = {n: {f: item.get(f) for f in ("title", "artist")} for n, item in by_name.items()}
     files: dict[str, dict[str, Any]] = {}
     for name, item in by_name.items():
         heard = [r for r in recordings.get(name) or []][:HEARD]
@@ -344,8 +395,9 @@ def sorted_out(
             heard, how = ([tagged], "id") if tagged else (ask.by_tags(item), "tags")
         files[name] = {
             "recordings": heard,
-            "album": item.get("album"),
             "how": how,
+            "score": (scores or {}).get(name) if how == "sound" else None,
+            "album": item.get("album"),
             "release": (before or {}).get(name),
         }
     held: dict[str, dict[str, Group]] = {}
@@ -353,36 +405,68 @@ def sorted_out(
         for recording in file["recordings"]:
             if recording not in held:
                 held[recording] = ask.albums(recording)
-    out: dict[str, Any] = {"groups": [], "changes": [], "unknown": []}
-    for group in assigned(files, held):
-        match = lookup([by_name[n] for n in group["files"]], group["release"])
-        fits = _paired(match, group["files"], by_name, files) if match is not None else {}
-        out["unknown"] += [n for n in group["files"] if n not in fits]
-        if not fits:
-            continue
-        match.mapping = {by_name[n]: track for n, track in fits.items()}
-        info = match.info
-        tracks = len(info.tracks)
-        out["changes"] += [
-            {**c, "own": own[c["file"]], "recordings": files[c["file"]]["recordings"]}
-            for c in propose(match)["changes"]
-        ]
-        out["groups"].append(
-            {
-                "release": str(info.album_id),
-                "release_group": info.get("releasegroup_id"),
-                "title": info.get("album") or "",
-                "artist": info.get("artist") or "",
-                "year": info.get("original_year") or info.get("year") or None,
-                "tracks": tracks,
-                "files": list(fits),
-                "whole": len(fits) >= WHOLE and len(fits) * 2 >= tracks,
-                "how": sorted({files[n]["how"] for n in fits}),
+    placed, albums = assigned(files, held, least, known)
+    out: dict[str, Any] = {"files": {}, "albums": albums, "changes": {}}
+    first: dict[str, list[str]] = {}
+    for name, at in placed.items():
+        first.setdefault(albums[at["of"]]["first"], []).append(name)
+    for release, names in first.items():
+        changes = changed({n: by_name[n] for n in names}, files, release, lookup, propose)
+        out["changes"][release] = changes
+        for change in changes:
+            name = change["file"]
+            out["files"][name] = {
+                **{k: files[name][k] for k in ("recordings", "how", "score")},
+                **placed[name],
+                **about(change),
+                "agrees": agrees(tags[name], change),
+                "tagged": change["own"]["mb_albumid"],
             }
-        )
-    placed = {n for g in out["groups"] for n in g["files"]} | set(out["unknown"])
-    out["unknown"] = sorted([*out["unknown"], *(n for n in by_name if n not in placed)])
+    out["unknown"] = sorted(n for n in by_name if n not in out["files"])
     return out
+
+
+def changed(
+    items: Mapping[str, Any],
+    files: Mapping[str, Mapping[str, Any]],
+    release: str,
+    lookup: Callable[[Sequence[Any], str], Any],
+    propose: Callable[[Any], dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """What a release's tags change in some of the folder's files; not of those that fit no
+    track of it. Each with its own album-level tags as they are now, and its recordings."""
+    match = lookup(list(items.values()), release)
+    fits = _paired(match, list(items), items, files) if match is not None else {}
+    if not fits:
+        return []
+    match.mapping = {items[n]: track for n, track in fits.items()}
+    # Read before: working the changes out gives the files, in memory, the release's tags.
+    own = {n: {f: items[n].get(f) or None for f in OWN} for n in fits}
+    return [
+        {**c, "own": own[c["file"]], "recordings": files[c["file"]]["recordings"]}
+        for c in propose(match)["changes"]
+    ]
+
+
+def about(change: Mapping[str, Any]) -> dict[str, Any]:
+    """A song as the lists show it, by what it was recognised as."""
+    names = change.get("names") or {}
+    return {
+        "title": names.get("title"),
+        "artist": names.get("artist"),
+        "year": names.get("original_year") or names.get("year"),
+    }
+
+
+def agrees(tags: Mapping[str, Any], change: Mapping[str, Any]) -> bool:
+    """Whether a file's own tags name the song it was recognised as: its title and artist."""
+    names = change.get("names") or {}
+    said = (change.get("credit") or {}).get("artist") or {}
+    artists = {
+        plain(a) for a in (names.get("artist"), said.get("printed"), *(said.get("values") or []))
+    }
+    title, artist = plain(tags.get("title")), plain(tags.get("artist"))
+    return bool(title and artist) and title == plain(names.get("title")) and artist in artists
 
 
 def _paired(
@@ -404,14 +488,3 @@ def _paired(
             next((t for t in every if title and plain(t.title) == title), None),
         )
     return {name: track for name, track in out.items() if track is not None}
-
-
-def summary(found: Mapping[str, Any]) -> dict[str, Any]:
-    """What Identify's row says of a folder sorted out."""
-    known = sum(len(g["files"]) for g in found["groups"])
-    return {
-        "albums": len(found["groups"]),
-        "known": known,
-        "files": known + len(found["unknown"]),
-        "whole": sum(bool(g["whole"]) for g in found["groups"]),
-    }

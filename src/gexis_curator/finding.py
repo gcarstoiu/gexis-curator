@@ -282,10 +282,10 @@ def _same_name(service: MatchService, library: int, artist: str, but: str) -> li
     return out
 
 
-async def _ask(
+async def look_up(
     request: web.Request, library: dict[str, Any], folder: str, kind: str, more: Mapping[str, Any]
 ) -> dict[str, Any] | web.Response:
-    """One of the units above, for a folder; or why there is no answer."""
+    """One of the units above, or of songs.py, for a folder; or why there is no answer."""
     service = request.app[MATCH_KEY]
     if not service.on():
         return refuse(
@@ -336,7 +336,7 @@ async def show_names(request: web.Request) -> web.Response:
         before = service.before(library["id"], folder)
         said, sound = before.get("said") or {}, bool(before.get("heard"))
         return web.json_response({**names, "said": said, "sound": sound})
-    heard_by = await _ask(request, library, folder, "heard", {})
+    heard_by = await look_up(request, library, folder, "heard", {})
     return heard_by if isinstance(heard_by, web.Response) else web.json_response(heard_by)
 
 
@@ -357,7 +357,7 @@ async def find(request: web.Request) -> web.Response:
         return found
     library, names = found
     typed = {"artist": artist, "album": album, "files": body["files"], "by": body.get("by")}
-    answer = await _ask(request, library, body["folder"], "find", typed)
+    answer = await look_up(request, library, body["folder"], "find", typed)
     if isinstance(answer, web.Response):
         return answer
     was = names["tags"]["artist"] or names["folder"]["artist"]
@@ -379,7 +379,7 @@ async def find_editions(request: web.Request) -> web.Response:
     if isinstance(found, web.Response):
         return found
     said = {"artist": body["artist"].strip(), "album": body["album"].strip()}
-    answer = await _ask(
+    answer = await look_up(
         request, found[0], body["folder"], "editions", {"group": body["group"], "said": said}
     )
     return answer if isinstance(answer, web.Response) else web.json_response(answer)

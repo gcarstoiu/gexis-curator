@@ -401,6 +401,7 @@ def create_app(
         covers=lambda: app[PLUGINS_KEY].is_on("caa"),
         apart=lambda library: app[MATCH_KEY].same(library) == "apart",
         marks=app[damage.DAMAGE_KEY].marks,
+        limits=app[MATCH_KEY].limits,
     )
     app[NOTIFY_KEY] = Notifications(
         app[PLUGINS_KEY],

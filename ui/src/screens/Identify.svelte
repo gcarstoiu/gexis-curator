@@ -215,14 +215,11 @@
 
   /** What is known of a folder's loose tracks (decision 0097). @param {FolderRow['loose']} l */
   function looseSays(l) {
-    if (l?.left) {
-      const stayed = l.stayed ?? 0;
-      const unknown = l.left - stayed;
-      return `${[unknown > 0 ? `${count(unknown, 'file')} not recognised` : '', stayed ? `${count(stayed, 'file')} whose name was taken` : ''].filter(Boolean).join(', ')} · the others went to their folders`;
-    }
+    if (l?.again) return 'Looked at by an earlier version. Identified again, it says which editions fit and which songs are unsure';
     if (l?.files === undefined) return 'Single tracks of many albums: no one release is theirs';
-    if (!l.known) return 'None of its files was recognised on its own';
-    return `${l.known} of ${l.files} recognised${l.whole ? ` · ${count(l.whole, 'album')} nearly whole among them` : ''}`;
+    const went = l.went ? `${count(l.went, 'song')} went · ` : '';
+    if (!l.known) return went ? `${went}${count(l.files, 'song')} not recognised` : 'None of its files was recognised on its own';
+    return `${went}${l.known} of ${l.files}${went ? ' left' : ''} recognised${l.whole ? ` · ${count(l.whole, 'album')} among them` : ''}${l.unsure ? ` · ${l.unsure} unsure` : ''}`;
   }
   /** Why an album wasn't written, without what the page says anyway. @param {FolderRow} r */
   const whyNot = (r) =>
@@ -253,7 +250,7 @@
   // What was found for a folder is of its files as they were: more came since, or others.
   const FOUND = ['sure', 'picked', 'pick', 'loose', 'none'];
   /** Whether a row's tracks can be sorted out: each was looked at on its own. @param {FolderRow} r */
-  const sortable = (r) => r.proposal != null && !!r.loose?.known && !r.loose.left;
+  const sortable = (r) => r.proposal != null && !!r.loose?.files;
   const rows = $derived(
     folders.rows.map((r) => {
       const st = stateOf(r);
@@ -832,14 +829,16 @@
       acts.push({ label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
       if (r.proposal != null) acts.push({ label: 'Paste a release link', cls: 'cq-btn--ghost', go: () => ((linking = r), (link = ''), (linkBad = '')) });
     } else if (x.st === 'loose') {
-      note = r.loose?.left
-        ? `${r.loose.stayed ? 'A file whose name was taken is likely a track that is there already. ' : ''}${r.loose.left > (r.loose.stayed ?? 0) ? 'Tracks no service knew can be named by hand, with Edit; then identify the folder again.' : ''}`.trim()
+      note = r.loose?.again
+        ? `${looseSays(r.loose)}. Nothing is written by that.`
         : sortable(r)
-          ? 'No release holds most of its files, so none is offered for the folder. Sort out shows what it holds and where each track would go, before anything is written.'
+          ? r.loose?.went
+            ? `${r.loose.stayed ? 'A song whose name was taken where it would have gone is likely there already. ' : ''}Sort out shows what is left: albums whose edition isn’t chosen, songs that are unsure, and those not recognised, which can be found by hand.`
+            : 'No release holds most of its files, so none is offered for the folder. Sort out shows what it holds and where each song would go, before anything is written.'
           : 'No release holds most of its files, so none is offered: its tags would be written over tracks that aren’t its own. Identify it again to have each track looked at on its own.';
       if (x.changed) acts.push(again, ...(sortable(r) ? [{ label: 'Sort out…', cls: 'cq-btn--quiet', go: () => (sorting = r) }] : []));
-      else if (!sortable(r)) acts.push({ ...again, cls: 'cq-btn--quiet' });
-      acts.push({ label: 'It is one album', cls: 'cq-btn--ghost', go: () => one(r.folder, true) }, { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
+      else if (!sortable(r) && !r.loose?.again) acts.push({ ...again, cls: 'cq-btn--quiet' });
+      acts.push(...(r.loose?.went ? [] : [{ label: 'It is one album', cls: 'cq-btn--ghost', go: () => one(r.folder, true) }]), { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
     } else if (x.st === 'edited') {
       note = `Its tags were written by hand: ${x.is}. It stays here until you add it to Library.`;
       acts.push({ label: 'Add to Library', cls: 'cq-btn--primary', go: () => addToLibrary(r) }, { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
@@ -918,6 +917,7 @@
     if (x.st === 'stuck') return { label: openFolder === r.folder ? 'Close' : 'Choose', cls: 'cq-btn--quiet', go: () => toggle(r.folder) };
     if (x.st === 'stays') return { label: openFolder === r.folder ? 'Close' : 'Choose', cls: 'cq-btn--ghost', go: () => toggle(r.folder) };
     if ((x.st === 'going' || x.st === 'writing') && source) return { label: 'Open Jobs', cls: 'cq-btn--ghost', go: () => go('jobs') };
+    if (x.st === 'loose' && r.loose?.again) return { label: 'Identify again', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) };
     if (x.st === 'loose' && sortable(r)) return { label: 'Sort out…', cls: 'cq-btn--primary', go: () => (sorting = r) };
     if (x.st === 'pick' || x.st === 'clash' || x.st === 'left') return { label: openFolder === r.folder ? 'Close' : x.st === 'pick' ? 'Pick a release' : 'Choose', cls: 'cq-btn--quiet', go: () => toggle(r.folder) };
     if (x.st === 'kept') return { label: openFolder === r.folder ? 'Close' : 'Choose', cls: 'cq-btn--ghost', go: () => toggle(r.folder) };
@@ -1272,7 +1272,7 @@
 </Held>
 <Held of={sorting}>
   {#snippet children(r)}
-    <SortSheet proposal={r.proposal ?? 0} folder={r.folder || library?.name || ''} oneAlbum={() => one(r.folder, true)} done={() => Promise.all([loadFolders(), loadProposals()])} close={() => (sorting = null)} />
+    <SortSheet proposal={r.proposal ?? 0} folder={r.folder || library?.name || ''} oneAlbum={() => one(r.folder, true)} again={() => (identifying = [r.folder])} done={() => Promise.all([loadFolders(), loadProposals()])} close={() => (sorting = null)} />
   {/snippet}
 </Held>
 {#if checkingUp && library}
