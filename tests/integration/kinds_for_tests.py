@@ -124,6 +124,19 @@ _SONGS = {
 }
 
 
+# As Many's, in the disc folders of Discs.
+DISCS = {n: f"CD{1 + n % 2}/{n}.mp3" for n in range(6)}
+
+
+def _in_discs(said: Any) -> Any:
+    """What is said of Many's files, of those of Discs."""
+    if isinstance(said, dict):
+        return {_in_discs(k): _in_discs(v) for k, v in said.items()}
+    if isinstance(said, list):
+        return [_in_discs(v) for v in said]
+    return DISCS[int(said[0])] if said in {f"{n}.mp3" for n in DISCS} else said
+
+
 def _change(n: int, release: str) -> dict[str, Any]:
     album, artist, year, track, _ = _SONGS[n]
     new = {
@@ -207,7 +220,7 @@ def fake_song_tags(_subject: str, params: Mapping[str, Any], _slots: SlotClient)
     assert all(params["songs"][f]["recordings"] for fs in params["wanted"].values() for f in fs)
     return {
         "changes": {
-            release: [_change(int(f[0]), release) for f in files]
+            release: [{**_change(int(f[-5]), release), "file": f} for f in files]
             for release, files in params["wanted"].items()
         }
     }
@@ -259,6 +272,9 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             "chosen": {"release": "release-Lacks", "cover": None, "changes": [first]},
         }
     # Single tracks of many albums (decision 0097), until the user says it is one album.
+    if subject == "Discs":
+        whole = _known(params, _sorted(params, *range(5), unknown=["5.mp3"]))
+        return dict(_in_discs({**seen, "state": "review", "candidates": [], **whole}))
     if subject == "Many":
         far = {**seen, "state": "review", "candidates": [_candidate("far", 0.68)]}
         if params.get("whole"):

@@ -156,17 +156,6 @@ def plainest(album: Group) -> tuple[Any, ...]:
     return (not album["official"], album["second"], kind, album["date"], album["group"])
 
 
-def _release(album: Group, holds: Mapping[str, int]) -> str:
-    """The release of an album its files are matched to unless the user names another: the one
-    most of them are on, official, the earliest, the shortest."""
-    rows = album["releases"]
-
-    def order(r: str) -> tuple[Any, ...]:
-        return (-holds.get(r, 0), not rows[r]["official"], rows[r]["date"], rows[r]["tracks"], r)
-
-    return str(min(rows, key=order))
-
-
 def assigned(
     files: Mapping[str, Mapping[str, Any]],
     held: Mapping[str, Mapping[str, Group]],
@@ -222,9 +211,12 @@ def assigned(
             "said": bool(named),
             **({"own": own} if own not in (None, of) else {}),
         }
-    kept = {key for each in out.values() for key in (each["of"], each.get("own")) if key}
-    kept |= {key for key in albums if key in known or _much(albums[key])}
-    return out, {key: _as_kept(albums[key]) for key in albums if key in kept}
+    of_it: dict[str, set[str]] = {}
+    for name, at in out.items():
+        for key in {at["of"], at.get("own") or at["of"]}:
+            of_it.setdefault(key, set()).add(name)
+    kept = of_it.keys() | {key for key in albums if key in known or _much(albums[key])}
+    return out, {k: _as_kept(albums[k], of_it.get(k)) for k in albums if k in kept}
 
 
 def _much(album: Group) -> bool:
@@ -236,19 +228,38 @@ def _much(album: Group) -> bool:
     )
 
 
-def _as_kept(album: Group) -> dict[str, Any]:
-    """An album as it is kept with what was found: its releases, the official ones where it has
-    any, each with the folder's files that are on it."""
-    rows = album["releases"]
-    if any(r["official"] for r in rows.values()):
-        rows = {k: r for k, r in rows.items() if r["official"]}
-    holds = {k: len(r["files"]) for k, r in rows.items()}
+def _as_kept(album: Group, mine: Collection[str] | None) -> dict[str, Any]:
+    """An album as it is kept with what was found: its releases, the official ones and any other
+    that alone has one of the folder's files, each with those that are on it; and which of them
+    its songs are matched to unless the user names another (first): the one the most of those
+    taken to be from it are on (mine), official, the earliest, the shortest."""
+    every = album["releases"]
+    official = {f for r in every.values() if r["official"] for f in r["files"]}
+    rows = {k: r for k, r in every.items() if r["official"] or set(r["files"]) - official}
+
+    def order(r: str) -> tuple[Any, ...]:
+        row = rows[r]
+        holds = len(set(row["files"]).intersection(row["files"] if mine is None else mine))
+        return (-holds, not row["official"], row["date"], row["tracks"], r)
+
     return {
         **{k: album[k] for k in ("title", "artist", "kinds", "second")},
         "year": int(album["date"][:4]) if album["date"][:4] not in ("", "9999") else None,
-        "first": _release({**album, "releases": rows}, holds),
+        "first": min(rows, key=order),
         "releases": rows,
     }
+
+
+def release_of(album: Mapping[str, Any], file: str) -> str:
+    """The release of an album one song is tagged by as a single track: the one the album's
+    songs are matched to, or where it isn't on that one, the earliest it is on."""
+    rows = album["releases"]
+    on = [r for r, row in rows.items() if file in row["files"]]
+    if album["first"] in on or not on:
+        return str(album["first"])
+    return str(
+        min(on, key=lambda r: (not rows[r]["official"], rows[r]["date"], rows[r]["tracks"], r))
+    )
 
 
 # The worker's side ---------------------------------------------------------------------
@@ -409,7 +420,7 @@ def sorted_out(
     out: dict[str, Any] = {"files": {}, "albums": albums, "changes": {}}
     first: dict[str, list[str]] = {}
     for name, at in placed.items():
-        first.setdefault(albums[at["of"]]["first"], []).append(name)
+        first.setdefault(release_of(albums[at["of"]], name), []).append(name)
     for release, names in first.items():
         changes = changed({n: by_name[n] for n in names}, files, release, lookup, propose)
         out["changes"][release] = changes

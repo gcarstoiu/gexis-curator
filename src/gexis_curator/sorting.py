@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -16,12 +16,22 @@ from aiohttp import web
 
 from . import wider
 from .apply import APPLY_KEY, ApplyService, done_with, queue_apply
-from .arranging import ALBUMS, ARTIST, WAYS, arranged, homes_of
+from .arranging import ALBUMS, ARTIST, WAYS, arranged, goes, homes_of
 from .body import NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, album_is, read_json, refuse
-from .choosing import Choices, by_default, compilations, editions, summary, there, unsure
+from .choosing import (
+    Choices,
+    by_default,
+    compilations,
+    editions,
+    members,
+    same_as,
+    summary,
+    there,
+    unsure,
+)
 from .damage import HELD
 from .finding import look_up
-from .loose import Limits
+from .loose import Limits, release_of
 from .matching import _MBID
 from .players import ID3_DEFAULT
 from .proposals import MATCH_KEY, TEMPLATE
@@ -35,12 +45,15 @@ NOT_SORTED = (
 NAME = "write a name for the collection, of at most 200 characters."
 NOT_FOUND = "MusicBrainz has no album that song is on, so it can’t be filed. Choose another."
 OTHER = "the folder has changed since this was opened. Close it and open it again."
+# How many editions are asked for in one go: MusicBrainz's own servers answer one question a
+# second, and what came is kept, for the next try to go on from.
+AT_ONCE = 10
 
 
 class _Folder(NamedTuple):
     """The folder asked about: its library and proposal, what was found for each of its songs,
-    the profile's limits, those of its files still to be sorted out, and the damaged ones among
-    them that are set aside."""
+    the profile's limits, and those of its files still to be sorted out; but for the damaged
+    ones set aside, and those of songs that went before, as another file of theirs did."""
 
     service: ApplyService
     library: dict[str, Any]
@@ -49,6 +62,12 @@ class _Folder(NamedTuple):
     limits: Limits
     names: list[str]
     aside: list[str]
+    same: list[str]
+
+    @property
+    def done(self) -> dict[str, int]:
+        """The files that went before, each with the job it went with."""
+        return dict(self.found["detail"].get("done") or {})
 
 
 def _found(request: web.Request) -> _Folder | web.Response:
@@ -70,29 +89,36 @@ def _found(request: web.Request) -> _Folder | web.Response:
     marks = service.marks(library["id"])
     if found["folder"] in marks.whole:
         return refuse("damaged", HELD, 409)
-    left = there(each, found["detail"].get("done") or {})
+    done = found["detail"].get("done") or {}
+    left = there(each, done)
     aside = marks.of(found["folder"])
-    names = [n for n in left if n not in aside]
+    same = same_as(each, [n for n in left if n not in aside], done)
+    names = [n for n in left if n not in aside and n not in same]
+    limits = service.limits(library["id"])
     held = [n for n in left if n in aside]
-    return _Folder(service, library, found, each, service.limits(library["id"]), names, held)
+    return _Folder(service, library, found, each, limits, names, held, same)
 
 
 def _collection(of: _Folder) -> tuple[str, int]:
-    """What a collection of the folder's songs is called unless the user says otherwise, its
-    folder's name; and the highest number in it: of one some of them went to before, its own."""
-    name = str(of.found["folder"]).rsplit("/", 1)[-1] or str(of.library["name"])
+    """What a collection some of the folder's songs went to before is called, and the highest
+    number in it; with none, "" and 0."""
     landing = of.service.libraries.landing(of.library)
     if landing["id"] == of.library["id"]:
-        return name, 0
-    at = of.service.libraries.inside(of.library, of.found["folder"])
-    theirs = of.service.proposals.find(landing["id"], at) or {}
-    before = ((theirs.get("chosen") or {}).get("loose") or {}).get("name")
-    if not before:
-        return name, 0
+        # The folder itself, once some of its songs were kept together there.
+        at, theirs = str(of.found["folder"]), of.found if of.done else {}
+    else:
+        at = of.service.libraries.inside(of.library, of.found["folder"])
+        theirs = of.service.proposals.find(landing["id"], at) or {}
+    name = ((theirs.get("chosen") or {}).get("loose") or {}).get("name")
     files = (of.service.libraries.album(landing["id"], at) or {}).get("files") or []
-    return str(before), max(
-        (int((f.get("tags") or {}).get("track") or 0) for f in files), default=0
-    )
+    tags = [f.get("tags") or {} for f in files]
+    numbers = [int(t.get("track") or 0) for t in tags if name and t.get("album") == name]
+    return (str(name), max(numbers)) if numbers else ("", 0)
+
+
+def _usual(of: _Folder) -> str:
+    """What a new collection is called unless the user says otherwise: its folder."""
+    return str(of.found["folder"]).rsplit("/", 1)[-1] or str(of.library["name"])
 
 
 def _homes(request: web.Request, of: _Folder) -> list[dict[str, Any]]:
@@ -130,47 +156,39 @@ def _arranged(
     return arranged(of.each, choices, name, folder, template, forms, v23, homes, last)
 
 
-def _goes(request: web.Request, of: _Folder, way: str) -> tuple[dict[str, str], list[str]]:
-    """Where each song would go as a single track this way; and those that would stay, as they
-    are the same track as another."""
-    known = {n: (way, of.each["files"][n]["of"]) for n in of.names if n in of.each["files"]}
-    plan = _arranged(request, of, Choices([], known, [], {}), "", [])
-    to = {c["file"]: c["path"]["to"] for c in plan["changes"] if c["path"]}
-    return to, plan["loose"]["copies"]
-
-
 def _shown(request: web.Request, of: _Folder) -> dict[str, Any]:
-    each, limits = of.each, of.limits
+    each, limits, files = of.each, of.limits, of.each["files"]
     landing = of.service.libraries.landing(of.library)
-    ways = {way: _goes(request, of, way) for way in (ALBUMS, ARTIST)}
+    template = str(landing.get("template") or TEMPLATE)
     offered = compilations(each, limits, of.names)
-    keys = {c["album"] for c in offered}
-    known = [n for n in of.names if n in each["files"]]
-    tagged = {each["files"][n].get("tagged") for n in known}
+    known = [n for n in of.names if n in files]
+    tagged = {files[n].get("tagged") for n in known}
     # Of an album too few songs can be from to be listed, the editions aren't sent: of hundreds
     # of well-known songs that was most of it.
-    most = Counter(k for n in known for k in {each["files"][n]["of"], each["files"][n].get("own")})
-    many = {k for k, count in most.items() if count >= limits.files} | keys
+    most = Counter(k for n in known for k in {files[n]["of"], files[n].get("own")} if k)
+    listed = {c["album"] for c in offered}
+    listed |= {k for k, count in most.items() if count >= limits.files}
+    numbers: dict[tuple[str, ...], int] = {}
     songs = []
     for name in known:
-        song = each["files"][name]
-        keys |= {song["of"], song.get("own") or song["of"]}
+        song, folder = files[name], of.found["folder"]
         songs.append(
             {
                 "file": name,
                 **{k: song.get(k) for k in ("title", "artist", "year", "how", "of", "own")},
                 "score": None if song["score"] is None else round(song["score"] * 100),
                 "unsure": _unsure(of, name),
-                "to": {way: to.get(name) for way, (to, _) in ways.items()},
-                "twice": {way: name in copies for way, (_, copies) in ways.items()},
+                "to": {way: goes(each, name, way, folder, template) for way in (ALBUMS, ARTIST)},
+                # The same number for two files of one song.
+                "song": numbers.setdefault(tuple(song["recordings"]), len(numbers)),
             }
         )
     here = {}
-    for key in keys:
+    for key in most.keys() | listed:
         album = each["albums"][key]
+        its = editions(each, key, members(each, key, offered, known)) if key in listed else []
         here[key] = {
             **{k: album[k] for k in ("title", "artist", "year", "kinds")},
-            "first": album["first"],
             "editions": [
                 {
                     "release": r,
@@ -178,12 +196,14 @@ def _shown(request: web.Request, of: _Folder) -> dict[str, Any]:
                     # Whether tags of its songs name this very edition.
                     "tagged": r in tagged,
                 }
-                for r in (editions(each, key, known) if key in many else ())
+                for r in its
             ],
         }
+    joins, _ = _collection(of)
     return {
         "folder": of.found["folder"],
-        "name": _collection(of)[0],
+        "name": joins or _usual(of),
+        "joins": bool(joins),
         "way": landing["loose"],
         "ask": landing["loose_ask"],
         "limits": limits._asdict(),
@@ -191,12 +211,21 @@ def _shown(request: web.Request, of: _Folder) -> dict[str, Any]:
         "albums": here,
         "compilations": offered,
         "homes": _homes(request, of),
-        "unknown": [n for n in of.names if n not in each["files"]],
+        "unknown": [n for n in of.names if n not in files],
         "aside": len(of.aside),
-        "went": len(of.found["detail"].get("done") or {}),
+        "same": len(of.same),
+        "went": len(of.done),
+        "ends": _ends(of),
         # Whether what is written goes into another folder: moved there, or copied.
         "lands": of.library["mode"] if of.library["copy_to"] else None,
     }
+
+
+def _ends(of: _Folder) -> bool:
+    """Whether what is left of the folder can stay where it is for good: of one some of whose
+    songs were copied; or kept together where they are, which is a collection then."""
+    detail = of.found["detail"]
+    return bool(detail.get("went_to") or detail.get("collected"))
 
 
 async def show(request: web.Request) -> web.Response:
@@ -211,6 +240,7 @@ async def show(request: web.Request) -> web.Response:
 def _said(body: Mapping[str, Any], of: _Folder) -> Choices | str:
     """What the user chose, as Choices; or why it can't be written."""
     albums, singles, along = body["albums"], body["singles"], body["along"]
+    stay = body["stay"]
     named: list[str] = []
     chosen = Choices([], {}, list(along), {})
     of_release = {r: a for a in of.each["albums"].values() for r in a["releases"]}
@@ -230,11 +260,11 @@ def _said(body: Mapping[str, Any], of: _Folder) -> Choices | str:
             return OTHER
         chosen.singles[file] = (how["way"], how["album"])
         named.append(file)
-    if any(f not in of.names for f in [*named, *along]) or any(
-        n in of.each["files"] for n in along
-    ):
+    if any(f not in of.names for f in (*named, *along, *stay)):
         return OTHER
-    if len({*named, *along}) != len(named) + len(along):
+    if any(f in of.each["files"] for f in along):
+        return OTHER
+    if len({*named, *along, *stay}) != len(named) + len(along) + len(stay):
         return UNEXPECTED
     if along and not of.library["copy_to"]:
         return UNEXPECTED  # they are where they would go
@@ -246,29 +276,45 @@ async def _with_editions(
 ) -> web.Response | None:
     """The tags of the releases chosen, asked for where identifying didn't need them, and kept;
     or why they can't be had."""
-    first = {k: a["first"] for k, a in of.each["albums"].items()}
-    wanted = dict(choices.albums)
+    albums, files = of.each["albums"], of.each["files"]
+    wanted = {release: list(names) for release, names in choices.albums}
     for file, (_, key) in choices.singles.items():
-        wanted[first[key]] = [*wanted.get(first[key], []), file]
-    have = {r: {c["file"] for c in each} for r, each in of.each["changes"].items()}
-    lacking = {
-        r: left
-        for r, files in wanted.items()
-        if (left := [f for f in files if f not in have.get(r, ())])
-    }
-    if not lacking:
-        return None
-    songs = {
-        f: {"recordings": of.each["files"][f]["recordings"]} for fs in lacking.values() for f in fs
-    }
-    more = {"wanted": lacking, "songs": songs}
-    answer = await look_up(request, of.library, of.found["folder"], "song-tags", more)
-    if isinstance(answer, web.Response):
-        return answer
-    for release, changes in answer["changes"].items():
-        of.each["changes"].setdefault(release, []).extend(changes)
-    of.service.proposals.keep_found(of.found["id"], of.each)
+        wanted.setdefault(release_of(albums[key], file), []).append(file)
+    have = {(r, c["file"]) for r, changes in of.each["changes"].items() for c in changes}
+    lacking = {r: [f for f in names if (r, f) not in have] for r, names in wanted.items()}
+    todo = [(r, names) for r, names in lacking.items() if names]
+    for at in range(0, len(todo), AT_ONCE):
+        some = dict(todo[at : at + AT_ONCE])
+        songs = {f: {"recordings": files[f]["recordings"]} for fs in some.values() for f in fs}
+        more = {"wanted": some, "songs": songs}
+        answer = await look_up(request, of.library, of.found["folder"], "song-tags", more)
+        if isinstance(answer, web.Response):
+            return answer
+        now = _now(of, songs)
+        if now is None:
+            return refuse("state", OTHER, 409)
+        for release, changes in answer["changes"].items():
+            came = {c["file"] for c in changes}
+            kept = [c for c in now["changes"].get(release, []) if c["file"] not in came]
+            now["changes"][release] = [*kept, *changes]
+        of.service.proposals.keep_found(of.found["id"], now)
+        of.each["changes"] = now["changes"]
     return None
+
+
+def _now(of: _Folder, songs: Collection[str]) -> dict[str, Any] | None:
+    """What was found for the folder as it is kept now, after something else was asked: another
+    song may have been named meanwhile. None where it is no longer to be sorted out, or was
+    identified again and these songs aren't what they were."""
+    found = of.service.proposals.get(of.found["id"])
+    each = of.service.proposals.found(of.found["id"])
+    if found is None or found["state"] != "review" or not each or "files" not in each:
+        return None
+    if (found["detail"].get("done") or {}) != of.done:
+        return None
+    was = {f: (of.each["files"].get(f) or {}).get("recordings") for f in songs}
+    now = {f: (each["files"].get(f) or {}).get("recordings") for f in songs}
+    return each if was == now else None
 
 
 async def write(request: web.Request) -> web.Response:
@@ -276,8 +322,16 @@ async def write(request: web.Request) -> web.Response:
     profile's limits: an album of several editions waits then, as do the songs that are unsure."""
     body = await read_json(
         request,
-        {"way": str, "name": str, "albums": list, "singles": dict, "along": list, "homes": list},
-        optional=("way", "name", "albums", "singles", "along", "homes"),
+        {
+            "way": str,
+            "name": str,
+            "albums": list,
+            "singles": dict,
+            "along": list,
+            "stay": list,
+            "homes": list,
+        },
+        optional=("way", "name", "albums", "singles", "along", "stay", "homes"),
     )
     of = _found(request)
     if isinstance(of, web.Response):
@@ -287,7 +341,7 @@ async def write(request: web.Request) -> web.Response:
     if way not in WAYS:
         return refuse("way", UNEXPECTED, 422)
     if "albums" in body:
-        said = _said({"singles": {}, "along": [], **body}, of)
+        said = _said({"singles": {}, "along": [], "stay": [], **body}, of)
         if isinstance(said, str):
             return refuse("choice", said, 409 if said == OTHER else 422)
         choices = said
@@ -298,8 +352,9 @@ async def write(request: web.Request) -> web.Response:
         return refuse(
             "way", "the library’s setting says what becomes of loose tracks. Reload the page.", 409
         )
-    usual, last = _collection(of)
-    name = " ".join((body.get("name") or usual).split())
+    # What is kept together joins the collection others of the folder went to, by its name.
+    joins, last = _collection(of)
+    name = joins or " ".join((body.get("name") or _usual(of)).split())
     if not name or len(name) > 200:
         return refuse("name", NAME, 422)
     homes = await asyncio.to_thread(_homes, request, of)
@@ -308,10 +363,16 @@ async def write(request: web.Request) -> web.Response:
     if (refused := await _with_editions(request, of, choices)) is not None:
         return refused
     service, found = of.service, of.found
-    if (now := service.proposals.get(found["id"])) is None or now["state"] != "review":
+    if _now(of, [f for _, fs in choices.albums for f in fs] + list(choices.singles)) is None:
         # Something else came to it while MusicBrainz was asked.
         return refuse("state", OTHER, 409)
     chosen = _arranged(request, of, choices, name, homes, last)
+    chosen["loose"]["stay"] = list(body.get("stay") or [])
+    if joins and not of.library["copy_to"]:
+        # Of the songs kept together here before, too, which album each is from.
+        before = (found["chosen"] or {}).get("loose") or {}
+        chosen["loose"]["of"] = {**(before.get("of") or {}), **chosen["loose"]["of"]}
+        chosen["loose"]["name"] = joins
     if not chosen["changes"]:
         return refuse(
             "nothing", "none of its songs fits what was chosen. Nothing was written.", 409
@@ -352,24 +413,29 @@ async def name_song(request: web.Request) -> web.Response:
     song = of.each["files"].get(file)
     if file not in of.names or (song is not None and song["how"] != "found"):
         return refuse("file", OTHER, 409)
-    each = _forgotten(of.each, file)
+    known: dict[str, Any] | None = None
     if recording is not None:
         if not isinstance(recording, str) or not _MBID.fullmatch(recording):
             return refuse("recording", UNEXPECTED, 422)
-        more = {"file": file, "recording": recording, "known": list(each["albums"])}
+        more = {"file": file, "recording": recording, "known": list(of.each["albums"])}
         answer = await look_up(request, of.library, of.found["folder"], "song", more)
         if isinstance(answer, web.Response):
             return answer
         if file not in answer["files"]:
             return refuse("nothing", NOT_FOUND, 409)
-        _taken_in(each, answer, file)
+        known = answer
+    # As it is by now: another song may have been named meanwhile.
+    if (each := _now(of, [file])) is None:
+        return refuse("state", OTHER, 409)
+    each = _forgotten(each, file)
+    if known is not None:
+        _taken_in(each, known, file)
     service, number = of.service, of.found["id"]
     now = service.proposals.get(number)
-    if now is None or now["state"] != "review":
-        return refuse("state", OTHER, 409)
+    assert now is not None
     service.proposals.keep_found(number, each)
-    left = there(each, now["detail"].get("done") or {})
     said = {k: v for k, v in now["detail"]["loose"].items() if k in ("went", "stayed")}
+    left = [n for n in there(each, of.done) if n not in (*of.aside, *of.same)]
     loose = {**summary(each, of.limits, left), **said}
     service.proposals.set_state(number, "review", {**now["detail"], "loose": loose})
     again = _found(request)
@@ -412,16 +478,16 @@ def _taken_in(each: dict[str, Any], answer: Mapping[str, Any], file: str) -> Non
 
 
 async def leave_rest(request: web.Request) -> web.Response:
-    """What is left of a folder some of whose songs were copied stays where it is for good: the
-    folder is done with, as one copied whole is."""
+    """What is left of a folder some of whose songs went stays where it is for good: the folder
+    is done with, as one copied whole is, or it is the collection some of them were kept in."""
     await read_json(request, {})
     of = _found(request)
     if isinstance(of, web.Response):
         return of
-    if of.found["detail"].get("went_to") is None:
+    if not _ends(of):
         return refuse("state", OTHER, 409)
     done_with(of.service, of.found, of.found["detail"])
-    return web.json_response({"left": len(of.names) + len(of.aside)})
+    return web.json_response({"left": len(of.names) + len(of.aside) + len(of.same)})
 
 
 async def set_way(request: web.Request) -> web.Response:

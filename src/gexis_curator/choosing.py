@@ -6,8 +6,9 @@ what is chosen until the user says otherwise."""
 
 from __future__ import annotations
 
+import os
 from collections import Counter
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, NamedTuple
 
 from .loose import Limits
@@ -38,6 +39,18 @@ def unsure(song: Mapping[str, Any], limits: Limits) -> bool:
     return round(float(song["score"]) * 100) < limits.sure
 
 
+def same_as(found: Mapping[str, Any], names: Collection[str], gone: Collection[str]) -> list[str]:
+    """Of these files, those that are the same song as one that went before, in the same format:
+    they would get its name, and stay."""
+
+    def song(n: str) -> tuple[Any, ...] | None:
+        known = found["files"].get(n)
+        return (*known["recordings"], os.path.splitext(n)[1].lower()) if known else None
+
+    went = {song(n) for n in gone} - {None}
+    return [n for n in names if song(n) in went]
+
+
 def once(found: Mapping[str, Any], names: Collection[str]) -> list[str]:
     """These songs, one file of each: a second file of the same doesn't make an album fuller."""
     seen: dict[tuple[str, ...], str] = {}
@@ -46,14 +59,19 @@ def once(found: Mapping[str, Any], names: Collection[str]) -> list[str]:
     return list(seen.values())
 
 
-def share_of(album: Mapping[str, Any], names: Collection[str]) -> float:
-    """How much of an album these songs are, by the edition of which they are the most."""
-    each = [
-        len(set(names).intersection(r["files"])) / r["tracks"]
-        for r in album["releases"].values()
-        if r["tracks"]
-    ]
-    return max(each, default=0.0)
+def members(
+    found: Mapping[str, Any],
+    key: str,
+    offered: Collection[Mapping[str, Any]],
+    names: Collection[str],
+) -> set[str]:
+    """The songs that can be from an album: a compilation's that is offered, else those taken to
+    be from it, or that would be were they not from a compilation."""
+    for each in offered:
+        if each["album"] == key:
+            return set(each["files"])
+    files = found["files"]
+    return {n for n in names if n in files and key in (files[n]["of"], files[n].get("own"))}
 
 
 def editions(found: Mapping[str, Any], key: str, names: Collection[str]) -> list[str]:
@@ -62,9 +80,10 @@ def editions(found: Mapping[str, Any], key: str, names: Collection[str]) -> list
     music files are made from first, a CD or a download, and the earliest. One that lacks more
     than half of what another has isn't offered."""
     rows = found["albums"][key]["releases"]
-    on = {r: len(set(names).intersection(row["files"])) for r, row in rows.items()}
+    mine = once(found, sorted(names))
+    on = {r: len(set(mine).intersection(row["files"])) for r, row in rows.items()}
     most = max(on.values(), default=0)
-    tagged = Counter(found["files"][n].get("tagged") for n in names if n in found["files"])
+    tagged = Counter(found["files"][n].get("tagged") for n in names)
 
     def order(r: str) -> tuple[Any, ...]:
         row = rows[r]
@@ -72,6 +91,23 @@ def editions(found: Mapping[str, Any], key: str, names: Collection[str]) -> list
         return (-tagged[r], -on[r], row["tracks"], not digital, row["date"], row["country"], r)
 
     return sorted((r for r in rows if on[r] and on[r] * 2 >= most), key=order)
+
+
+def enough(
+    found: Mapping[str, Any],
+    limits: Limits,
+    key: str,
+    offered: Sequence[str],
+    names: Collection[str],
+) -> bool:
+    """Whether an album is ticked to begin with: as many of its songs are there as the profile
+    says, and as much of one of the editions offered."""
+    mine = set(once(found, sorted(names)))
+    rows = found["albums"][key]["releases"]
+    return len(mine) >= limits.files and any(
+        len(mine.intersection(rows[r]["files"])) >= rows[r]["tracks"] * limits.share
+        for r in offered
+    )
 
 
 def compilations(
@@ -99,8 +135,8 @@ def compilations(
         )
         its = on.pop(key)
         sure = once(found, sorted(f for f in its if not unsure(files[f], limits)))
-        enough = said[key] or share_of(found["albums"][key], sure) >= limits.share
-        if len(sure) < limits.files or not enough:
+        there = said[key] or enough(found, limits, key, editions(found, key, its), sure)
+        if len(sure) < limits.files or not there:
             continue
         others = any(files[f]["said"] and files[f]["of"] != key for f in its)
         out.append({"album": key, "files": sorted(its), "own": others and not said[key]})
@@ -113,29 +149,43 @@ def by_default(
 ) -> Choices:
     """What is chosen until the user says otherwise: the albums enough of which is there become
     albums of their own, but one of several editions waits until the user names it; the other
-    songs go this way; those unsure or not recognised stay."""
+    songs go this way; those unsure or not recognised stay. As sortOut.js has it in the
+    browser: the two are to agree."""
     files = found["files"]
-    at = {n: files[n]["of"] for n in names if n in files and not unsure(files[n], limits)}
-    for each in compilations(found, limits, names):
-        for n in at.keys() & set(each["files"]):
-            at[n] = (files[n].get("own") or at[n]) if each["own"] else each["album"]
+    live = [n for n in names if n in files and not unsure(files[n], limits)]
+    at = {n: files[n]["of"] for n in live}
+    offered = compilations(found, limits, names)
+    out = Choices([], {}, [], {})
+    apart: set[str] = set()
+
+    def album(key: str, mine: Collection[str]) -> None:
+        """An album of its own, if enough of it is there."""
+        its = editions(found, key, members(found, key, offered, names))
+        if not enough(found, limits, key, its, mine):
+            return
+        if len(its) > 1:
+            out.waits[key] = sorted(mine)
+            apart.update(mine)
+        elif on := sorted(
+            set(mine).intersection(found["albums"][key]["releases"][its[0]]["files"])
+        ):
+            out.albums.append((its[0], on))
+            apart.update(on)
+
+    for each in offered:
+        its = [n for n in live if n in each["files"]]
+        if each["own"]:
+            at.update({n: files[n].get("own") or at[n] for n in its})
+        elif its:
+            album(each["album"], its)
     groups: dict[str, list[str]] = {}
     for n, key in at.items():
-        groups.setdefault(key, []).append(n)
-    out = Choices([], {}, [], {})
+        if n not in apart:
+            groups.setdefault(key, []).append(n)
     for key, mine in groups.items():
-        album = found["albums"][key]
-        rest = mine
-        each_once = once(found, mine)
-        if len(each_once) >= limits.files and share_of(album, each_once) >= limits.share:
-            offered = editions(found, key, mine)
-            if len(offered) > 1:
-                out.waits[key] = mine
-                continue
-            its = album["releases"][offered[0]]["files"]
-            out.albums.append((offered[0], [n for n in mine if n in its]))
-            rest = [n for n in mine if n not in its]
-        out.singles.update({n: (way, key) for n in rest})
+        if all(each["album"] != key for each in offered):
+            album(key, mine)
+    out.singles.update({n: (way, at[n]) for n in live if n not in apart})
     return out
 
 

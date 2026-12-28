@@ -1456,9 +1456,10 @@ def _apply_loose(
             counts["written"] += done["written"]
             counts["renamed"] += done["renamed"]
             new = mine[0]["dest"].parent
-            if part["kind"] == "together":
+            if part["kind"] in ("together", "along"):
+                # As they lay: in the folder, or in its disc folders.
                 made += [(part, f) for f in sorted({p["dest"].parent for p in mine})]
-                if copy or move:
+                if part["kind"] == "together" and (copy or move):
                     # The collection's folder goes into the library, with what else it holds.
                     planned = {p["source"] for p in plan} | album.sidecars
                     goes = Along(here, root, params, own=True)
@@ -1482,6 +1483,7 @@ def _apply_loose(
         **counts,
         **_owners(album),
         "taken": taken,
+        "went": [p["key"] for p in plan],
     }
     # Each other folder its tracks went to.
     out["also_to"] = [

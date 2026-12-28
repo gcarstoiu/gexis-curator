@@ -1,6 +1,6 @@
 # Handoff
 
-As of 27 December 2026.
+As of 28 December 2026.
 
 ## Where we are
 
@@ -215,6 +215,7 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
 - Release candidate 34 is tagged on 27 December 2026 on af09e35 at George’s word: a draft release with its two source archives, and the image 0.1.0-rc.34 on ghcr. A tag now also goes by a pull request’s passed tests of exactly the same files (#197), so they didn’t run again. The image was started over a library loaded with 33 and with an empty `/config`: its health check found the same 13 damaged files of 55 in both, marked five albums and one single track, and left two albums ready to copy. Release candidate 33 refuses the database afterwards.
 - After release candidate 34, for the next one: Identify's labels Sure and Ready to copy are **Match found** and **Has MusicBrainz ID** ([0126](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0126-labels-say-how-the-release-is-known)). A folder with an ID can be looked up too; `POST /api/proposals/{id}/keep-id` forgets what was found, so that it goes as it was. Board: canvas page "Health check in Identify", "Labels that say how the release is known".
 - What happens to damaged music is chosen since, for a level, a release or a track ([0127](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0127-what-happens-to-damaged-music-is-chosen)): `damage.py` has the choices (`waits`, `copy`, `tracks`, `release`), and `moving.py` and `apply.py` take neither what is set aside nor what waits. Identify's lists and counts leave those out (`heldBack`, `identifyCounts`); Library shows `hurt` and `of` of each album. Board: canvas page "Damaged: what to do".
+- Also for the next one: **Sort out**, after seven answers of George's and a drawing he approved ([0128](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0128-loose-tracks-are-sorted-out-by-the-user), #201). `choosing.py` works out what is offered from what `loose.sorted_out` kept and the profile's limits; `ui/src/lib/sortOut.js` does the same in the browser, and the two have to agree: `tests/unit/test_sheet_agrees.py` compares them. `songs.py` looks up a song by its names and the tags of an edition chosen. A folder can be sorted out in several goes, kept in its proposal's `done`, and each is undone by itself. Schema 39. AcoustID's scores for the sample are on the decision's page; its lookups without a user's key end on 31 December 2026. A trial with 40 silent files standing for known songs is in `~/projects/scratch/curator-loose2/e2e`.
 - The probes are on the branch `probe/marked-files` (`tools/marked_files.py`, `damaged_flac.py`, `damaged_bits.py`, `damaged_where.py`), not in main: delete it once they are of no more use.
 - Open: how likely damage is heard is a judgement, not tried with listeners.
 

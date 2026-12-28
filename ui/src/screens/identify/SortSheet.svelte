@@ -11,7 +11,7 @@
   import { startedOf } from '../../lib/jobNames.js';
   import { WAYS } from '../../lib/loose.svelte.js';
   import { region } from '../../lib/matching.svelte.js';
-  import { brief, nothingYet, sortedOut } from '../../lib/sortOut.js';
+  import { brief, nothingYet, onIt, sortedOut, whose } from '../../lib/sortOut.js';
   import { onTop } from '../../lib/onTop.js';
 
   /** @typedef {import('../../lib/sortOut.js').Plan} Plan */
@@ -81,8 +81,6 @@
   const which = (e) => [[region(e.country), e.date === '9999' ? '' : e.date.slice(0, 4)].filter(Boolean).join(', ') || 'Release of an unknown date', e.media].filter(Boolean).join(' · ');
   /** @param {Edition} e */
   const about = (e) => [e.says ? e.says.charAt(0).toUpperCase() + e.says.slice(1) : '', e.tagged ? 'Named by their tags' : ''].filter(Boolean).join(' · ');
-  /** @param {Edition} e @param {Row} r */
-  const has = (e, r) => r.songs.filter((s) => !s.twice.albums && e.files.includes(s.file)).length;
   /** How a song was recognised. @param {Song} s */
   const how = (s) => (s.how === 'sound' ? `by its sound${s.score === null ? '' : `, ${s.score}%`}` : s.how === 'found' ? 'found by you' : 'by its tags');
   /** @param {Song} s */
@@ -90,10 +88,12 @@
   /** Where a single song goes. @param {Song & { album: string, goes: Way | 'stay' }} s */
   function goes(s) {
     if (s.goes === 'stay') return 'stays where it is';
-    if (now?.isTwice(s)) return 'stays: another is the same track';
+    if (now?.doubles.has(s.file)) return 'stays: another is the same track';
     if (s.goes === 'together') return `in the collection “${name.trim() || leaf}”`;
     const album = plan?.albums[s.album];
-    const to = s.goes === 'artist' ? s.to.artist : s.album === s.of ? s.to.albums : [album?.artist, album?.title].filter(Boolean).join(' / ');
+    if (!album) return '';
+    // Of another album than it was found on, only the folder can be said beforehand.
+    const to = s.album === s.of ? s.to[s.goes] : s.goes === 'artist' ? `${whose(s, album)}/Loose tracks` : `${album.artist} / ${album.title}`;
     return to ? `into ${to}` : 'where it is, with new tags';
   }
   const goRest = $derived.by(() => {
@@ -110,11 +110,11 @@
       now.waiting.length > 3 ? `the songs of ${many(now.waiting.length - 3, 'more album')}, until you choose their editions` : '',
       now.unsure ? `${n(now.unsure)} unsure` : '',
       now.unknown ? `${n(now.unknown)} not recognised` : '',
-      now.twice ? `${n(now.twice)} the same track as another` : '',
+      now.doubles.size + plan.same ? `${n(now.doubles.size + plan.same)} the same track as another` : '',
       now.left ? `${n(now.left)} you leave here` : '',
       plan.aside ? `${n(plan.aside)} set aside as damaged` : '',
     ].filter(Boolean);
-    const stays = all + plan.aside - now.goes;
+    const stays = all + plan.aside + plan.same - now.goes;
     return `${what.length ? `${what.join(', ')}. ` : ''}${stay.length ? `${n(stays)} ${stays === 1 ? 'stays' : 'stay'}: ${stay.join(', ')}.` : ''}`;
   });
   const goHead = $derived(!now?.goes ? (gone ? `Nothing is ${gone}.` : 'Nothing is written.') : `${many(now.goes, 'song')} ${gone ? `${now.goes === 1 ? 'is' : 'are'} ${gone}` : now.goes === 1 ? 'gets new tags' : 'get new tags'}:`);
@@ -261,7 +261,7 @@
                   {#each shown as e (e.release)}
                     {@const on = r.edition?.release === e.release}
                     <button type="button" class="srt-ed {on ? 'is-on' : ''}" role="radio" aria-checked={on ? 'true' : 'false'} disabled={busy} onclick={() => (chosen.edition[r.key] = e.release)}
-                      ><i aria-hidden="true"></i><span>{which(e)}{#if about(e)}<small>{about(e)}</small>{/if}</span><span class="srt-n">{n(has(e, r))} of {many(e.tracks, 'track')}</span></button
+                      ><i aria-hidden="true"></i><span>{which(e)}{#if about(e)}<small>{about(e)}</small>{/if}</span><span class="srt-n">{n(onIt(e, r.songs))} of {many(e.tracks, 'track')}</span></button
                     >
                   {/each}
                   {#if r.album.editions.length > shown.length}<button type="button" class="cq-btn cq-btn--quiet srt-more" onclick={() => (every[r.key] = true)}>Show all {n(r.album.editions.length)} editions</button>{/if}
@@ -319,7 +319,9 @@
         {:else}
           <p><strong>{WAYS.find(([id]) => id === plan?.way)?.[1]}</strong>, as this library’s setting says. {WAYS.find(([id]) => id === plan?.way)?.[2]} Settings → Libraries can change it, or have it asked for each folder.</p>
         {/if}
-        {#if named}
+        {#if named && plan.joins}
+          <p>They join the collection “{name}”, which others of the folder went to.</p>
+        {:else if named}
           <div class="cq-field"><label class="cq-label" for="srt-name">The collection’s name</label><input id="srt-name" class="cq-input" maxlength="200" disabled={busy} bind:value={name} /></div>
         {/if}
         <div class="srt-card">
@@ -392,7 +394,7 @@
       {:else if plan}
         <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !now?.goes} onclick={write}>{button}</button>
         <button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={startOver}>Start over</button>
-        {#if plan.went && lands === 'copy'}<button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={leaveRest}>Leave the rest here</button>{/if}
+        {#if plan.ends}<button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={leaveRest}>Leave the rest here</button>{/if}
       {/if}
     </div>
   </div>

@@ -218,6 +218,7 @@
     if (l?.again) return 'Looked at by an earlier version. Identified again, it says which editions fit and which songs are unsure';
     if (l?.files === undefined) return 'Single tracks of many albums: no one release is theirs';
     const went = l.went ? `${count(l.went, 'song')} went · ` : '';
+    if (!l.files) return `${went}${count(l.stayed ?? 0, 'file')} left, the same songs or set aside as damaged`;
     if (!l.known) return went ? `${went}${count(l.files, 'song')} not recognised` : 'None of its files was recognised on its own';
     return `${went}${l.known} of ${l.files}${went ? ' left' : ''} recognised${l.whole ? ` · ${count(l.whole, 'album')} among them` : ''}${l.unsure ? ` · ${l.unsure} unsure` : ''}`;
   }
@@ -831,9 +832,11 @@
     } else if (x.st === 'loose') {
       note = r.loose?.again
         ? `${looseSays(r.loose)}. Nothing is written by that.`
+        : r.loose?.went && !r.loose.files
+          ? 'What could go went. What is left is another file of a song that went, or damaged and set aside.'
         : sortable(r)
           ? r.loose?.went
-            ? `${r.loose.stayed ? 'A song whose name was taken where it would have gone is likely there already. ' : ''}Sort out shows what is left: albums whose edition isn’t chosen, songs that are unsure, and those not recognised, which can be found by hand.`
+            ? `${r.loose.taken ? `${count(r.loose.taken, 'song')} stayed, as a file of that name is there already. ` : ''}Sort out shows what is left: albums whose edition isn’t chosen, songs that are unsure, and those not recognised, which can be found by hand.`
             : 'No release holds most of its files, so none is offered for the folder. Sort out shows what it holds and where each song would go, before anything is written.'
           : 'No release holds most of its files, so none is offered: its tags would be written over tracks that aren’t its own. Identify it again to have each track looked at on its own.';
       if (x.changed) acts.push(again, ...(sortable(r) ? [{ label: 'Sort out…', cls: 'cq-btn--quiet', go: () => (sorting = r) }] : []));

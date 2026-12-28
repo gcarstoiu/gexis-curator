@@ -14,7 +14,7 @@ from typing import Any
 
 from . import profiles
 from .choosing import Choices, by_default
-from .loose import OWN, VARIOUS_ID, Limits
+from .loose import OWN, VARIOUS_ID, Limits, release_of
 from .matching import FIELDS, FILLED, path_for
 
 TOGETHER, ALBUMS, ARTIST = "together", "albums", "artist"
@@ -238,6 +238,16 @@ def _placed(change: dict[str, Any], folder: str, template: str) -> dict[str, Any
     return {**change, "path": {"from": old, "to": new} if new != old else None}
 
 
+def goes(found: Mapping[str, Any], file: str, way: str, folder: str, template: str) -> str | None:
+    """Where a song would go as a single track this way, by the album it is taken to be from;
+    None where it is there already."""
+    release = release_of(found["albums"][found["files"][file]["of"]], file)
+    change = next(c for c in found["changes"][release] if c["file"] == file)
+    made = _placed(dict(change), folder, template) if way == ALBUMS else None
+    path = (made or _placed(_by_artist(change), folder, BY_ARTIST))["path"]
+    return str(path["to"]) if path else None
+
+
 def _along(file: str) -> dict[str, Any]:
     return {"file": file, "tags": [], "path": None, "names": {}, "own": {}}
 
@@ -259,7 +269,9 @@ def arranged(
     already. A song that fits no track of the edition chosen stays, and the second of two files
     that would get one name does, and is said to (copies)."""
     by_release = {r: {c["file"]: c for c in each} for r, each in found["changes"].items()}
-    first = {key: album["first"] for key, album in found["albums"].items()}
+
+    def single(file: str, key: str) -> str:
+        return release_of(found["albums"][key], file)
 
     def of(file: str, release: str) -> Mapping[str, Any] | None:
         return by_release.get(release, {}).get(file)
@@ -270,7 +282,8 @@ def arranged(
         made = [
             _home(change, home, t, folder, template)
             for t in home["tracks"]
-            if (change := of(t["file"], first[found["files"][t["file"]]["of"]])) is not None
+            if (change := of(t["file"], single(t["file"], found["files"][t["file"]]["of"])))
+            is not None
         ]
         gone |= {c["file"] for c in made}
         parts.append({"kind": HOME, "release": home["release"], "changes": made})
@@ -285,7 +298,7 @@ def arranged(
         album("album", release, files)
     ways: dict[str, dict[str, list[str]]] = {way: {} for way in WAYS}
     for file, (way, key) in choices.singles.items():
-        ways[way].setdefault(first[key], []).append(file)
+        ways[way].setdefault(single(file, key), []).append(file)
     for release, files in ways[ALBUMS].items():
         album("single", release, files)
 
@@ -304,7 +317,7 @@ def arranged(
         for change in together:
             key = choices.singles[change["file"]][1]
             its = found["albums"][key]
-            origin[change["file"]] = [its["title"], its["year"], its["first"]]
+            origin[change["file"]] = [its["title"], its["year"], single(change["file"], key)]
         # Those taken along as they are lie in the collection's folder.
         made = [*_together(together, name, last), *along]
         parts.append({"kind": TOGETHER, "release": None, "changes": made})

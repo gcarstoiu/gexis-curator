@@ -52,7 +52,7 @@ from .body import (
     why_held,
 )
 from .checks import LOSSLESS, describe
-from .choosing import summary, there
+from .choosing import same_as, summary, there
 from .db import whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
@@ -1068,20 +1068,32 @@ class MatchService:
         same = settled(each, found["chosen"] or {}, limits, folder, template, forms, v23)
         return found if same else None
 
-    def gone(self, library: int, folder: str, each: Mapping[str, Any] | None) -> dict[str, Any]:
-        """Loose tracks looked at again of which some were copied into the library before
-        (decision 0128): those aren't to be copied once more, though their files are here."""
+    def gone(
+        self, library: int, folder: str, each: Mapping[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """Loose tracks looked at again of which some went already (decision 0128) and are here
+        all the same: copied, or kept together where they are while others wait. They aren't to
+        go once more. None where that is all there is."""
         before = self.proposals.known(library, folder)
         home = self.libraries.found(library) or {}
-        if not each or not before.get("done") or home.get("mode") != "copy":
+        copies = home.get("mode") == "copy"
+        waits = bool(before.get("collected")) and not before.get("collection")
+        if not each or not before.get("done") or not (copies or waits):
             return {}
-        done = {f: job for f, job in before["done"].items() if f in set(there(each))}
+        here = set(there(each))
+        if not copies:
+            found = self.proposals.find(library, folder) or {}
+            here &= set(((found.get("chosen") or {}).get("loose") or {}).get("of") or {})
+        done = {f: job for f, job in before["done"].items() if f in here}
         rest = there(each, done)
-        if not done or not rest:
+        rest = [n for n in rest if n not in set(same_as(each, rest, done))]
+        if not done:
             return {}
+        if not rest:
+            return None
         loose = {**summary(each, self.limits(library), rest), "went": len(done), "stayed": 0}
-        went_to = {k: before[k] for k in ("went_to",) if k in before}
-        return {"done": done, "loose": loose, **went_to}
+        kept = {k: v for k, v in before.items() if k in ("went_to", "collected")}
+        return {"done": done, "loose": loose, **kept}
 
     def lacking(self, library: int) -> list[dict[str, Any]]:
         """The albums in Library that miss tracks of the release they are identified as, and
@@ -1624,7 +1636,6 @@ def match_hooks(service: MatchService) -> Hooks:
             extra["said"] = detail["said"]
         if detail.get("loose"):
             extra["loose"] = detail["loose"]
-            extra |= service.gone(library, folder, detail.get("sorted"))
         extra["seen"] = service.libraries.signature(library, folder)
         each = detail.get("sorted")
         same = service.settled(library, folder, each) if each else None
@@ -1637,6 +1648,13 @@ def match_hooks(service: MatchService) -> Hooks:
                 library, folder, "applied", [], same["chosen"], kept, job["id"], first
             )
             return {"state": "up to date"}
+        went = service.gone(library, folder, each) if detail.get("loose") else {}
+        if went is None and (all_went := service.proposals.find(library, folder)) is not None:
+            # Every song of it is in the library already: there is nothing more to do with it.
+            kept = {**_went_well(all_went["detail"]), "seen": extra["seen"]}
+            service.proposals.keep(library, folder, "applied", [], None, kept, job["id"], each)
+            return {"state": "up to date"}
+        extra |= went or {}
         chosen, hand = detail.get("chosen"), _hand(service, library, folder)
         if hand:
             extra["hand"] = hand
