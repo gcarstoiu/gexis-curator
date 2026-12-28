@@ -9,7 +9,7 @@
 
 <div class="lc-says">
   <p><strong>Load and identify</strong> reads every file, then looks up on MusicBrainz each folder whose files don’t name a release yet. {sure ? `Releases sure enough are written when it ends, as ${sure} says.` : 'A release is written only when you use it.'}</p>
-  <p><strong>Load only</strong> reads every file. Nothing is looked up or changed. Albums whose files already name their release {goes ? `are ready to ${goes}` : 'show in Library'}; the rest wait in Identify.</p>
+  <p><strong>Load only</strong> reads every file. Nothing is looked up or changed. Albums whose files have a MusicBrainz ID already {goes ? `are ready to ${goes}` : 'show in Library'}; the rest wait in Identify.</p>
 </div>
 <div class="lc-acts">
   <button type="button" class="cq-btn cq-btn--ghost lc-back" onclick={back}>Back</button>

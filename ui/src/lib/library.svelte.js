@@ -313,7 +313,7 @@ export function activity() {
   return {
     state: paused ? 'paused' : 'running', running: !paused, finding: false, pct, bar: paused ? 'cq-bar--idle' : '', chip: paused ? '' : 'cq-chip--ok',
     line: `${nameOf(running)} · ${paused ? 'paused at ' : ''}${done} of ${total}`,
-    sub: `${done} of ${total} ${running.kind === 'delete-copies' ? 'folders' : 'albums'} · ${running.kind === 'match' ? (running.params?.apply ? 'those sure of their release are written when it ends' : 'nothing is written') : running.kind === 'delete-copies' ? 'it can’t be undone' : 'undo kept for every file'}`,
+    sub: `${done} of ${total} ${running.kind === 'delete-copies' ? 'folders' : 'albums'} · ${running.kind === 'match' ? (running.params?.apply ? 'those with a match are written when it ends' : 'nothing is written') : running.kind === 'delete-copies' ? 'it can’t be undone' : 'undo kept for every file'}`,
   };
 }
 

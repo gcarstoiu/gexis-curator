@@ -150,13 +150,13 @@ def test_a_match_says_what_waits_for_the_user() -> None:
     )
     assert said("match", found, facts(unmatched=frozenset({"Night Ferry"}))) == (
         "Identified 3 folders, 1 failed · Music",
-        "2 are sure and wait for Use. 1 waits for you to pick a release: Low Tide. "
+        "2 have a match and wait for Use. 1 waits for you to pick a release: Low Tide. "
         "1 has no match: Night Ferry. 1 got no answer: City of Glass. It is tried again "
         "next time.",
     )
     assert said("match", units(("Copper Hills", "sure")), apply=True) == (
         "Identified 1 folder · Music",
-        "1 is sure and being written.",
+        "1 has a match and is being written.",
     )
     assert said("match", units(("Copper Hills", "empty"), ("Salt Flats", "up to date"))) == (
         "Identified 1 folder · Music",

@@ -112,8 +112,8 @@
   const room = $derived(!plan || !written || plan.free === null || plan.free > bytes);
   const tiles = $derived(
     [
-      { num: sure.length, label: sure.length === 1 ? 'gets its release’s tags' : 'get their release’s tags', hint: `${sure.length === 1 ? 'it is sure of it' : 'they are sure of them'}, or you picked ${sure.length === 1 ? 'it' : 'them'}` },
-      { num: folders.length, label: folders.length === 1 ? 'keeps its tags' : 'keep their tags', hint: `${folders.length === 1 ? 'it names its' : 'they name their'} release already` },
+      { num: sure.length, label: sure.length === 1 ? 'gets its release’s tags' : 'get their release’s tags', hint: `${sure.length === 1 ? 'it has a match' : 'they have a match'}, or you picked ${sure.length === 1 ? 'it' : 'them'}` },
+      { num: folders.length, label: folders.length === 1 ? 'keeps its tags' : 'keep their tags', hint: `${folders.length === 1 ? 'it has' : 'they have'} a MusicBrainz ID already` },
       { num: stays, label: stays === 1 ? 'stays' : 'stay', hint: `${stays === 1 ? 'its folder is' : 'their folders are'} in the library already` },
       { num: beside, label: beside === 1 ? 'goes beside another edition' : 'go beside another edition', hint: `in ${beside === 1 ? 'a folder of its own' : 'folders of their own'}` },
     ].filter((t) => t.num),

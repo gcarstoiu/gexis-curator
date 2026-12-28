@@ -150,7 +150,7 @@ export function nowLine(j) {
   // The sound analysis says how many it does at once, and which (rc.21 findings).
   const pace = j.at === undefined || j.params?.now || actionOf(j) !== 'sound' ? '' : `${j.at} at ${j.at === 1 ? 'a time' : 'once'}, as set in Settings → Sound.`;
   if (j.now?.length) return `${pace ? pace + ' ' : ''}Now: ${j.now.length > 1 ? `${j.now.slice(0, -1).join(', ')} and ${j.now[j.now.length - 1]}` : j.now[0]}`;
-  const doing = j.kind === 'match' && j.params?.apply ? 'those sure of their release are written when it ends' : DOING[j.kind];
+  const doing = j.kind === 'match' && j.params?.apply ? 'those with a match are written when it ends' : DOING[j.kind];
   return doing ? doing[0].toUpperCase() + doing.slice(1) : '';
 }
 
@@ -343,7 +343,7 @@ export function groupLine(g) {
   if (c.match) {
     const parts = g.watched ? [`${albumsN(c.came)} came in`, c.written ? `${c.written} moved into ${c.into}` : ''] : [`${albumsN(c.matched)} identified`, c.written ? `${c.written} written` : ''];
     parts.push(
-      c.waiting ? `${c.waiting} sure, waiting for Use` : '',
+      c.waiting ? `${c.waiting} with a match, waiting for Use` : '',
       c.review ? `${c.review} ${c.review === 1 ? 'waits' : 'wait'} for a release to be picked` : '',
       !g.watched && c.current ? `${c.current} up to date` : '',
       c.retry ? `${c.retry} to try again` : '',

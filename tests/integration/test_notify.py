@@ -179,7 +179,7 @@ async def matched(client: Client, tmp_path: Path) -> dict[str, Any]:
     [said] = sent(tmp_path)
     assert said["title"] == "Identified 2 folders, 1 failed · Music"
     assert said["body"] == (
-        "1 is sure and waits for Use. 1 waits for you to pick a release: Hard. "
+        "1 has a match and waits for Use. 1 waits for you to pick a release: Hard. "
         "1 got no answer: Busy. It is tried again next time."
     )
     # The message was sent, whatever became of its picture.

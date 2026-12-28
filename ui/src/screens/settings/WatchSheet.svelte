@@ -86,7 +86,7 @@
         <span class="gx-label">What happens to a new album</span>
         <ol class="wf-steps">
           <li>Once its files have stopped changing for 2 minutes, it is checked and identified, like any folder of {library.name}.</li>
-          <li>A sure release waits in Identify for Use, or is written when identifying ends, as the library’s profile says. For the others, you pick the release in Identify.</li>
+          <li>A match found waits in Identify for Use, or is written when identifying ends, as the library’s profile says. For the others, you pick the release in Identify.</li>
           <li>Written, it is tagged and moved into {library.folder} by {library.name}’s names, {library.template || TEMPLATE}. The emptied folder is removed.</li>
           <li>Until then it stays where it is, shown as Incoming for {library.name} in the library picker. So does an album already in {library.name} under the same name: it is never merged.</li>
         </ol>

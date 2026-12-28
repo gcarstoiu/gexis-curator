@@ -34,7 +34,7 @@
   import EmptyNotice from './shared/EmptyNotice.svelte';
   import OtherSource from './identify/OtherSource.svelte';
   import { albums } from '../lib/albums.svelte.js';
-  import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts, grouped } from '../lib/folders.svelte.js';
+  import { folders, loadFolders, undoPick, keepId, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts, grouped } from '../lib/folders.svelte.js';
   import { match, loadDetail, loadProposals, region, differs, score, needed } from '../lib/matching.svelte.js';
   import { paced, follower } from '../lib/paced.js';
   import CheckSheet from './shared/CheckSheet.svelte';
@@ -112,7 +112,7 @@
   const ST = /** @type {Record<string, { color: string, says: string, icon: string }>} */ ({
     new: { color: '#8fc4d8', says: 'Not identified yet', icon: 'new' },
     looking: { color: '#9fb4e8', says: 'Identifying…', icon: 'busy' },
-    sure: { color: '#7ed6bc', says: 'Sure', icon: 'sure' },
+    sure: { color: '#7ed6bc', says: 'Match found', icon: 'sure' },
     picked: { color: '#7ed6bc', says: 'Picked by you', icon: 'sure' },
     pick: { color: '#e0a758', says: 'Pick a release', icon: 'pick' },
     clash: { color: '#f2a48f', says: 'Same release twice', icon: 'pick' },
@@ -126,7 +126,7 @@
     waiting: { color: '#9fb4e8', says: 'Being written', icon: 'busy' },
     edited: { color: '#c8a2d8', says: 'Edited · not on MusicBrainz', icon: 'edited' },
     kept: { color: '#93a3ad', says: 'A copy you keep', icon: 'pick' },
-    ready: { color: '#8fc4d8', says: 'Identified', icon: 'done' },
+    ready: { color: '#8fc4d8', says: 'Has MusicBrainz ID', icon: 'done' },
     going: { color: '#9fb4e8', says: 'On its way to Library…', icon: 'busy' },
     stuck: { color: '#f2a48f', says: 'Not written', icon: 'pick' },
     stays: { color: '#93a3ad', says: 'Left where it is', icon: 'pick' },
@@ -147,8 +147,8 @@
   const CHIPS = /** @type {[string, string, string][]} */ ([
     ['todo', 'To do', '#93a3ad'],
     ['new', 'Not identified', '#8fc4d8'],
-    ['sure', 'Sure', '#7ed6bc'],
-    ['ready', 'Ready to move', '#8fc4d8'],
+    ['sure', 'Match found', '#7ed6bc'],
+    ['ready', 'Has MusicBrainz ID', '#8fc4d8'],
     ['pick', 'Pick a release', '#e0a758'],
     ['none', 'No match', '#b0bcc4'],
     ['edited', 'Edited', '#c8a2d8'],
@@ -178,7 +178,7 @@
   let checkingUp = $state(false);
   const copies_ = $derived(source?.mode === 'copy');
   /** A chip's words, which say what happens to this folder's albums. @param {string} id @param {string} label */
-  const chipSays = (id, label) => (id === 'ready' && copies_ ? 'Ready to copy' : id === 'stuck' && source ? (copies_ ? 'Not copied' : 'Not moved') : label);
+  const chipSays = (id, label) => (id === 'stuck' && source ? (copies_ ? 'Not copied' : 'Not moved') : label);
   const LEVELS = ['', 'Very poor match', 'Poor match', 'Fair match', 'Close match', 'Exact match'];
 
   /** @param {number} n @param {string} one @param {string} [many] */
@@ -265,10 +265,9 @@
       const changed = newer > 0 && FOUND.includes(st) && !broken(r);
       const stSays =
         changed ? 'Files changed'
-        : st === 'sure' && c ? `Sure · ${score(c.distance)}%`
+        : st === 'sure' && c ? `Match found · ${score(c.distance)}%`
         : st === 'picked' && c ? `Picked by you · ${score(c.distance)}%`
         : st === 'pick' && c ? `Pick a release · best ${score(c.distance)}%`
-        : st === 'ready' ? `Ready to ${r.goes}`
         : st === 'stuck' && source ? (copies_ ? 'Not copied' : 'Not moved')
         : st === 'writing' && source ? ST.going.says
         : st === 'loose' && r.loose?.albums ? `Loose tracks · from ${r.loose.albums} albums`
@@ -459,7 +458,7 @@
     folded = [];
     localStorage.setItem(GROUP, value);
   }
-  const SAYS = /** @type {[string, string][]} */ ([['new', 'not identified'], ['way', 'on their way'], ['sure', 'sure'], ['ready', 'ready'], ['stuck', 'not written'], ['pick', 'to pick'], ['loose', 'loose tracks'], ['none', 'no match'], ['edited', 'edited'], ['kept', 'kept'], ['done', 'in Library']]);
+  const SAYS = /** @type {[string, string][]} */ ([['new', 'not identified'], ['way', 'on their way'], ['sure', 'with a match'], ['ready', 'with a MusicBrainz ID'], ['stuck', 'not written'], ['pick', 'to pick'], ['loose', 'loose tracks'], ['none', 'no match'], ['edited', 'edited'], ['kept', 'kept'], ['done', 'in Library']]);
   const groups = $derived(
     by === 'none'
       ? []
@@ -594,6 +593,12 @@
     say([startedOf(result.data.job), leftSays(result.data.left_out ?? 0), 'progress in Jobs'].filter(Boolean).join(' · '));
     ticked = [];
     await Promise.all([loadFolders(), loadProposals()]);
+  }
+  /** @param {FolderRow} r */
+  async function keepOwn(r) {
+    const result = await keepId(/** @type {number} */ (r.proposal));
+    if (isOk(result.status)) say(`${r.title || leaf(r.folder)} keeps the MusicBrainz ID it has, and is ready to ${source?.mode ?? 'copy'}`);
+    else failed(result, 'It wasn’t put back');
   }
   /** @param {FolderRow} r @param {boolean} [many] */
   async function addToLibrary(r, many = false) {
@@ -858,13 +863,18 @@
         if (r.release && (await keepBoth(r.release.release, false, 'Listed under Duplicates again'))) filter = 'dupes';
       } });
     } else if (x.st === 'ready') {
-      note = `It goes into ${library?.copy_to} when you say so, in a folder named by the library’s pattern, and shows in Library.`;
-      acts.push({ label: r.goes === 'copy' ? 'Copy…' : 'Move…', cls: 'cq-btn--primary', go: () => (toMove = [r.folder]) });
+      note = `Every file has a MusicBrainz release ID in its tags, so it wasn’t looked up. The ID itself isn’t checked: if you doubt it, Identify looks the folder up. It goes into ${library?.copy_to} when you say so, in a folder named by the library’s pattern, and shows in Library.`;
+      acts.push({ label: r.goes === 'copy' ? 'Copy…' : 'Move…', cls: 'cq-btn--primary', go: () => (toMove = [r.folder]) }, { label: 'Identify', cls: 'cq-btn--ghost', go: () => (identifying = [r.folder]) });
     } else if (x.st === 'going') {
       note = 'It is on its way into the library. Progress in Jobs.';
     } else if (x.st === 'done') {
       note = 'Its tags are written. Names, cover and the rest are in Library.';
       acts.push({ label: 'Open in Library', cls: 'cq-btn--ghost', go: () => openInLibrary(r) });
+    }
+    // Looked up though its files name a release already: that one is a way back.
+    if (source && r.named && r.proposal != null && ['sure', 'picked', 'pick', 'none', 'failed', 'loose'].includes(x.st)) {
+      note = `${note} Its files had a MusicBrainz ID before it was looked up: Keep the ID it has puts it back under Has MusicBrainz ID.`.trim();
+      acts.push({ label: 'Keep the ID it has', cls: 'cq-btn--quiet', go: () => keepOwn(r) });
     }
     // How folders make albums, as the user chose (0076 to 0078).
     const free = !['working', 'writing', 'editing', 'kept', 'stays', 'stuck', 'done', 'ready', 'going'].includes(x.st);
@@ -1143,7 +1153,7 @@
         <div class="id-all">
           <p>
             <strong>{canGo.n.toLocaleString('en-GB')} albums are ready to {act} into {source.copy_to}.</strong>
-            {[canGo.free.sure ? `${canGo.free.sure.toLocaleString('en-GB')} ${canGo.free.sure === 1 ? 'is sure of its release, and gets its' : 'are sure of their release, and get its'} tags as ${canGo.free.sure === 1 ? 'it goes' : 'they go'}.` : '', canGo.free.ready ? `${canGo.free.ready.toLocaleString('en-GB')} ${canGo.free.ready === 1 ? 'names its release in its' : 'name their release in their'} tags already: ${canGo.free.ready === 1 ? 'that one stays as it is' : 'those stay as they are'}.` : '', canGo.held ? `${canGo.held.toLocaleString('en-GB')} more ${canGo.held === 1 ? 'is marked as damaged, and stays' : 'are marked as damaged, and stay'}.` : '', leftOut ? `${leftSays(leftOut)}.` : ''].filter(Boolean).join(' ')}
+            {[canGo.free.sure ? `${canGo.free.sure.toLocaleString('en-GB')} ${canGo.free.sure === 1 ? 'has a match, and gets its release’s' : 'have a match, and get their release’s'} tags as ${canGo.free.sure === 1 ? 'it goes' : 'they go'}.` : '', canGo.free.ready ? `${canGo.free.ready.toLocaleString('en-GB')} ${canGo.free.ready === 1 ? 'has' : 'have'} a MusicBrainz ID already: ${canGo.free.ready === 1 ? 'that one keeps its' : 'those keep their'} tags.` : '', canGo.held ? `${canGo.held.toLocaleString('en-GB')} more ${canGo.held === 1 ? 'is marked as damaged, and stays' : 'are marked as damaged, and stay'}.` : '', leftOut ? `${leftSays(leftOut)}.` : ''].filter(Boolean).join(' ')}
           </p>
           <button type="button" class="cq-btn cq-btn--primary" onclick={() => ([withSure, toMove] = [canGo.sure, canGo.ready])}>{copies_ ? 'Copy' : 'Move'} all {canGo.n.toLocaleString('en-GB')}…</button>
         </div>
@@ -1152,10 +1162,10 @@
         {@const goes = source ? `${source.mode === 'copy' ? 'copies' : 'moves'} it into ${source.copy_to}` : ''}
         <div class="id-all">
           {#if everySure.length}
-            <p><strong>{n} folders are sure of their release.</strong> Use writes each one’s tags{goes ? ` and ${goes}` : ''}. {leftOut ? `${leftSays(leftOut)}.` : ''}</p>
+            <p><strong>{n} folders have a match.</strong> Use writes each one’s tags{goes ? ` and ${goes}` : ''}. {leftOut ? `${leftSays(leftOut)}.` : ''}</p>
             <button type="button" class="cq-btn cq-btn--primary" onclick={() => goWith(everySure, leftOut)}>Use all {n}…</button>
           {:else}
-            <p><strong>{n} albums name their release in their tags already</strong>, and are ready to {source?.mode} into {source?.copy_to}.{canGo && canGo.ready.length > canGo.free.ready ? ` ${(canGo.ready.length - canGo.free.ready).toLocaleString('en-GB')} of them ${canGo.ready.length - canGo.free.ready === 1 ? 'is' : 'are'} marked as damaged, and ${canGo.ready.length - canGo.free.ready === 1 ? 'stays' : 'stay'} unless you say so.` : ''}</p>
+            <p><strong>{n} albums have a MusicBrainz ID already</strong>, and are ready to {source?.mode} into {source?.copy_to}.{canGo && canGo.ready.length > canGo.free.ready ? ` ${(canGo.ready.length - canGo.free.ready).toLocaleString('en-GB')} of them ${canGo.ready.length - canGo.free.ready === 1 ? 'is' : 'are'} marked as damaged, and ${canGo.ready.length - canGo.free.ready === 1 ? 'stays' : 'stay'} unless you say so.` : ''}</p>
             <button type="button" class="cq-btn cq-btn--primary" onclick={() => ([withSure, toMove] = [[], shown.map((x) => x.r.folder)])}>{source?.mode === 'copy' ? 'Copy' : 'Move'} {canGo && canGo.free.ready && canGo.free.ready < canGo.ready.length ? canGo.free.ready.toLocaleString('en-GB') : `all ${n}`}…</button>
           {/if}
         </div>
@@ -1201,7 +1211,7 @@
     {#if tickedRows.length}
       <div class="id-bulk" role="region" aria-label="Ticked folders">
         <span><b>{tickedRows.length}</b> ticked{bulk.picks.length ? ` · ${bulk.picks.length === 1 ? '1 needs' : `${bulk.picks.length} need`} a release picked on its own` : ''}</span>
-        {#if bulk.sure.length}<button type="button" class="cq-btn cq-btn--primary" onclick={() => goWith(bulk.sure, bulk.left)}>Use {count(bulk.sure.length, 'sure release')}</button>{/if}
+        {#if bulk.sure.length}<button type="button" class="cq-btn cq-btn--primary" onclick={() => goWith(bulk.sure, bulk.left)}>Use {count(bulk.sure.length, 'match', 'matches')}</button>{/if}
         {#if bulk.ready.length && source}<button type="button" class="cq-btn cq-btn--primary" onclick={() => ([withSure, toMove] = [[], bulk.ready.map((x) => x.r.folder)])}>{source.mode === 'copy' ? 'Copy' : 'Move'} {count(bulk.ready.length, 'album')}…</button>{/if}
         {#if bulk.stuck.length}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (retrying = bulk.stuck)}>Try {bulk.stuck.length} again…</button>{/if}
         {#if bulk.fresh.length}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (identifying = bulk.fresh.map((x) => x.r.folder))}>Identify {count(bulk.fresh.length, 'folder')}</button>{/if}
@@ -1230,7 +1240,7 @@
 {#if usingMany}
   {@const many = usingMany}
   <ConfirmSheet
-    title="Use {count(many.length, 'sure release')}?"
+    title="Use {count(many.length, 'match', 'matches')}?"
     lines={[
       `Their tags are written into their files now: ${many.length > 3 ? `${many.slice(0, 3).map((x) => x.r.release?.title ?? leaf(x.r.folder)).join(', ')} and ${(many.length - 3).toLocaleString('en-GB')} more` : listed(many.map((x) => x.r.release?.title ?? leaf(x.r.folder)))}.`,
       'Names, covers and the rest are done in Library, where each album’s Changes can undo it.',

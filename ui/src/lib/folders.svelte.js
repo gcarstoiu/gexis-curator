@@ -186,6 +186,14 @@ export async function choosePair(id, how) {
   return result;
 }
 
+/** Keep the MusicBrainz ID an album's files have, after it was looked up all the same.
+ *  @param {number} id */
+export async function keepId(id) {
+  const result = await api(`/api/proposals/${id}/keep-id`, {});
+  await Promise.all([loadFolders(), loadProposals()]);
+  return result;
+}
+
 /** Undo a pick: the album uses what it did before it. @param {number} id */
 export async function undoPick(id) {
   const result = await api(`/api/proposals/${id}/unpick`, {});
