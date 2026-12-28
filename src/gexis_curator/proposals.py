@@ -847,7 +847,7 @@ class MatchService:
     # The folders in Identify the user keeps beside a copy in Library, which are no longer to
     # do (duplicates.py, decision 0087); set when the app is made.
     keeps: Callable[[int], set[str]] = lambda _library: set()
-    # The albums with damaged files, and what of them is marked (damage.py, decision 0125).
+    # The albums with damaged files, and what happens to them (damage.py, decision 0127).
     damaged: Callable[[int], Mapping[str, Any]] = lambda _library: {}
     # How many albums each library's Identify holds, with the mark it was worked out at.
     _identify: dict[int, tuple[str, int]] = dataclass_field(default_factory=dict)
@@ -2463,11 +2463,13 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                 # Kept beside a copy in Library, as the user chose (decision 0087).
                 "keeps": folder in keeps,
                 "stays": folder in stay,
-                # Its damaged files, and whether it is marked for them (decision 0125).
+                # Its damaged files, what happens to it, and how many of them are set aside
+                # (decision 0127); there is nothing to choose where nothing goes anywhere.
                 "damage": {
                     "files": len(hurt.files),
                     "worst": hurt.worst,
-                    "marked": hurt.marked if goes else "none",
+                    "how": hurt.how if goes else None,
+                    "aside": len(hurt.names) if goes else 0,
                 }
                 if (hurt := damaged.get(folder)) is not None
                 else None,

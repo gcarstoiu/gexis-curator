@@ -107,7 +107,12 @@ async def test_what_doesnt_play_is_known_from_loading_and_from_playing_it_whole(
     assert await flagged(client) == {"flaws": [f"02.mp3: {short}"]}
     row = (await rows(client))["Band/Tide"]
     assert (row["unread"], row["broken"]) == ([], [])
-    assert row["damage"] == {"files": 1, "worst": 3, "marked": "none"}  # nothing goes from here
+    assert row["damage"] == {
+        "files": 1,
+        "worst": 3,
+        "how": None,
+        "aside": 0,
+    }  # nothing goes from here
     now = await albums(client)
     assert {t: (a["wrong"], a["played"]) for t, a in now.items()} == {
         "Tide": (0, False),
@@ -222,8 +227,11 @@ async def test_a_copy_breaks_off_where_its_original_does(
     client = await service(aiohttp_client, tmp_path, load="identify")
     short = "Stops early: 0:35 of 1:10 are there."
     assert await listed(client) == {"Band/Tide/02.mp3": short}
-    # Clearly heard, it marks its album, which goes only where the user says so.
-    assert (await posted(client, "/api/libraries/1/move", {"marked": True}))[0] == 202
+    # Its album goes once the user says so (decision 0127).
+    for level in (1, 2, 3, 4):
+        goes = {"level": level, "how": "copy"}
+        assert (await posted(client, "/api/libraries/1/damage/levels", goes))[0] == 200
+    assert (await posted(client, "/api/libraries/1/move", {}))[0] == 202
     [(name, why)] = (await listed(client, number=2)).items()
     assert why == short
     copy = tmp_path / "share" / "new" / name

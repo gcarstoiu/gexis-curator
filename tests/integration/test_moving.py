@@ -245,6 +245,9 @@ async def test_what_stays_in_the_old_folder_is_said_before_and_after(
     first.save()
     client = await service(aiohttp_client, tmp_path)
     await add(client, tmp_path, mode)
+    # An album with a file that doesn't play goes once the user says so (decision 0127).
+    aside = {"level": 4, "how": "tracks"}
+    assert (await posted(client, "/api/libraries/1/damage/levels", aside))[0] == 200
     plan = await said(client, "/api/libraries/1/move")
     unread = [
         {"folder": RIGHT, "file": "03 Can't.mp3", "why": "unread", "of": None},
@@ -253,9 +256,7 @@ async def test_what_stays_in_the_old_folder_is_said_before_and_after(
     in_order = sorted(unread, key=lambda left: str(left["folder"]))
     assert plan["behind"] == in_order
     assert (await said(client, "/api/libraries/1/left"))["files"] == []
-    # An album with a file that doesn't play is marked, and goes where the user says so (0125).
-    assert sorted(plan["marked"]) == sorted([RIGHT, DISCS])
-    await moved(client, {"marked": True})
+    await moved(client)
     assert albums_in(new) == NAMED
     assert (old / RIGHT / "03 Can't.mp3").read_bytes() == b"no sound in it"
     assert (await source(client))["stayed"] == 0
