@@ -1885,6 +1885,16 @@ class Libraries:
             self._folders[library] = kept
         return list(kept[1])
 
+    def filled(self, library: int, folder: str) -> bool:
+        """Whether a folder has files of its own, or in disc folders inside it: other albums in
+        it, as in an artist's folder, are no files of its."""
+        known = self.folders(library)
+        if folder in known:
+            return True
+        inside = f"{folder}/"
+        leaves = [f[len(inside) :] for f in known if folder and f.startswith(inside)]
+        return any("/" not in leaf and any(m.match(leaf) for m in _DISC) for leaf in leaves)
+
     def called(self, library: int, folders: Iterable[str]) -> dict[str, str]:
         """Albums as a job's report names them: artist and title, where their files say."""
         out = {}

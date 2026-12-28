@@ -16,7 +16,7 @@ from aiohttp import web
 
 from . import wider
 from .apply import APPLY_KEY, ApplyService, done_with, queue_apply
-from .arranging import ALBUMS, ARTIST, WAYS, arranged, goes, homes_of
+from .arranging import ALBUMS, ARTIST, TOGETHER, VARIOUS, WAYS, arranged, goes, homes_of
 from .body import NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, album_is, read_json, refuse
 from .choosing import (
     Choices,
@@ -45,6 +45,10 @@ NOT_SORTED = (
 NAME = "write a name for the collection, of at most 200 characters."
 NOT_FOUND = "MusicBrainz has no album that song is on, so it can’t be filed. Choose another."
 OTHER = "the folder has changed since this was opened. Close it and open it again."
+WAITS = (
+    "what is kept together here is one collection from then on. Choose the edition of each album "
+    "first, or untick it."
+)
 # How many editions are asked for in one go: MusicBrainz's own servers answer one question a
 # second, and what came is kept, for the next try to go on from.
 AT_ONCE = 10
@@ -104,16 +108,19 @@ def _collection(of: _Folder) -> tuple[str, int]:
     number in it; with none, "" and 0."""
     landing = of.service.libraries.landing(of.library)
     if landing["id"] == of.library["id"]:
-        # The folder itself, once some of its songs were kept together there.
-        at, theirs = str(of.found["folder"]), of.found if of.done else {}
-    else:
-        at = of.service.libraries.inside(of.library, of.found["folder"])
-        theirs = of.service.proposals.find(landing["id"], at) or {}
-    name = ((theirs.get("chosen") or {}).get("loose") or {}).get("name")
+        return "", 0  # the folder itself, whose files say their numbers
+    at = of.service.libraries.inside(of.library, of.found["folder"])
+    theirs = of.service.proposals.find(landing["id"], at) or {}
+    if not (theirs.get("detail") or {}).get("collection"):
+        return "", 0
     files = (of.service.libraries.album(landing["id"], at) or {}).get("files") or []
-    tags = [f.get("tags") or {} for f in files]
-    numbers = [int(t.get("track") or 0) for t in tags if name and t.get("album") == name]
-    return (str(name), max(numbers)) if numbers else ("", 0)
+    tags = [t for f in files if (t := f.get("tags") or {}).get("album")]
+    # One made by an earlier version is known by its files alone.
+    names = Counter(str(t["album"]) for t in tags if t.get("albumartist") == VARIOUS)
+    name = ((theirs.get("chosen") or {}).get("loose") or {}).get("name")
+    name = str(name or (names.most_common(1)[0][0] if names else ""))
+    numbers = [int(t.get("track") or 0) for t in tags if t["album"] == name]
+    return (name, max(numbers)) if numbers else ("", 0)
 
 
 def _usual(of: _Folder) -> str:
@@ -215,17 +222,11 @@ def _shown(request: web.Request, of: _Folder) -> dict[str, Any]:
         "aside": len(of.aside),
         "same": len(of.same),
         "went": len(of.done),
-        "ends": _ends(of),
+        # Whether the rest can be left where it is for good: some of the folder was copied.
+        "ends": bool(of.found["detail"].get("went_to")),
         # Whether what is written goes into another folder: moved there, or copied.
         "lands": of.library["mode"] if of.library["copy_to"] else None,
     }
-
-
-def _ends(of: _Folder) -> bool:
-    """Whether what is left of the folder can stay where it is for good: of one some of whose
-    songs were copied; or kept together where they are, which is a collection then."""
-    detail = of.found["detail"]
-    return bool(detail.get("went_to") or detail.get("collected"))
 
 
 async def show(request: web.Request) -> web.Response:
@@ -348,6 +349,8 @@ async def write(request: web.Request) -> web.Response:
     else:
         choices = by_default(of.each, of.limits, of.names, way)
     ways = {w for w, _ in choices.singles.values()} | {way}
+    if choices.waits and TOGETHER in ways and not of.library["copy_to"]:
+        return refuse("edition", WAITS, 409)
     if ways != {landing["loose"]} and not landing["loose_ask"]:
         return refuse(
             "way", "the library’s setting says what becomes of loose tracks. Reload the page.", 409
@@ -368,11 +371,6 @@ async def write(request: web.Request) -> web.Response:
         return refuse("state", OTHER, 409)
     chosen = _arranged(request, of, choices, name, homes, last)
     chosen["loose"]["stay"] = list(body.get("stay") or [])
-    if joins and not of.library["copy_to"]:
-        # Of the songs kept together here before, too, which album each is from.
-        before = (found["chosen"] or {}).get("loose") or {}
-        chosen["loose"]["of"] = {**(before.get("of") or {}), **chosen["loose"]["of"]}
-        chosen["loose"]["name"] = joins
     if not chosen["changes"]:
         return refuse(
             "nothing", "none of its songs fits what was chosen. Nothing was written.", 409
@@ -478,13 +476,13 @@ def _taken_in(each: dict[str, Any], answer: Mapping[str, Any], file: str) -> Non
 
 
 async def leave_rest(request: web.Request) -> web.Response:
-    """What is left of a folder some of whose songs went stays where it is for good: the folder
-    is done with, as one copied whole is, or it is the collection some of them were kept in."""
+    """What is left of a folder some of whose songs were copied stays where it is for good: the
+    folder is done with, as one copied whole is."""
     await read_json(request, {})
     of = _found(request)
     if isinstance(of, web.Response):
         return of
-    if not _ends(of):
+    if not of.found["detail"].get("went_to"):
         return refuse("state", OTHER, 409)
     done_with(of.service, of.found, of.found["detail"])
     return web.json_response({"left": len(of.names) + len(of.aside) + len(of.same)})

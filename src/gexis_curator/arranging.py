@@ -238,11 +238,25 @@ def _placed(change: dict[str, Any], folder: str, template: str) -> dict[str, Any
     return {**change, "path": {"from": old, "to": new} if new != old else None}
 
 
+def _found_as(found: Mapping[str, Any], file: str) -> Mapping[str, Any] | None:
+    """What was found to change in a song, by the album it is taken to be from: by the release it
+    is tagged by as a single track, else by any other of that album, as one named by hand may
+    have only that until it is written."""
+    album = found["albums"][found["files"][file]["of"]]
+    first = release_of(album, file)
+    for release in (first, *(r for r in album["releases"] if r != first)):
+        for change in found["changes"].get(release) or ():
+            if change["file"] == file:
+                return dict(change)
+    return None
+
+
 def goes(found: Mapping[str, Any], file: str, way: str, folder: str, template: str) -> str | None:
     """Where a song would go as a single track this way, by the album it is taken to be from;
     None where it is there already."""
-    release = release_of(found["albums"][found["files"][file]["of"]], file)
-    change = next(c for c in found["changes"][release] if c["file"] == file)
+    change = _found_as(found, file)
+    if change is None:
+        return None
     made = _placed(dict(change), folder, template) if way == ALBUMS else None
     path = (made or _placed(_by_artist(change), folder, BY_ARTIST))["path"]
     return str(path["to"]) if path else None
@@ -282,8 +296,7 @@ def arranged(
         made = [
             _home(change, home, t, folder, template)
             for t in home["tracks"]
-            if (change := of(t["file"], single(t["file"], found["files"][t["file"]]["of"])))
-            is not None
+            if (change := _found_as(found, t["file"])) is not None
         ]
         gone |= {c["file"] for c in made}
         parts.append({"kind": HOME, "release": home["release"], "changes": made})

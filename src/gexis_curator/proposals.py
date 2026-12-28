@@ -1071,29 +1071,36 @@ class MatchService:
     def gone(
         self, library: int, folder: str, each: Mapping[str, Any] | None
     ) -> dict[str, Any] | None:
-        """Loose tracks looked at again of which some went already (decision 0128) and are here
-        all the same: copied, or kept together where they are while others wait. They aren't to
-        go once more. None where that is all there is."""
+        """Loose tracks looked at again of which some were copied into the library before
+        (decision 0128): those aren't to be copied once more, though their files are here. None
+        where that is all there is."""
         before = self.proposals.known(library, folder)
         home = self.libraries.found(library) or {}
-        copies = home.get("mode") == "copy"
-        waits = bool(before.get("collected")) and not before.get("collection")
-        if not each or not before.get("done") or not (copies or waits):
+        if not each or not before.get("done") or home.get("mode") != "copy":
             return {}
+        found = self.proposals.find(library, folder) or {}
+        was = (self.proposals.found(found["id"]) if found else None) or {}
+
+        def song(of: Mapping[str, Any], name: str) -> Any:
+            return ((of.get("files") or {}).get(name) or {}).get("recordings")
+
+        # Not a file that is another song now, saved under the name of one that went.
         here = set(there(each))
-        if not copies:
-            found = self.proposals.find(library, folder) or {}
-            here &= set(((found.get("chosen") or {}).get("loose") or {}).get("of") or {})
-        done = {f: job for f, job in before["done"].items() if f in here}
-        rest = there(each, done)
-        rest = [n for n in rest if n not in set(same_as(each, rest, done))]
+        done = {
+            f: job
+            for f, job in before["done"].items()
+            if f in here and song(each, f) == song(was, f)
+        }
         if not done:
             return {}
+        rest = there(each, done)
+        same = same_as(each, rest, done)
+        rest = [n for n in rest if n not in same]
         if not rest:
             return None
         loose = {**summary(each, self.limits(library), rest), "went": len(done), "stayed": 0}
-        kept = {k: v for k, v in before.items() if k in ("went_to", "collected")}
-        return {"done": done, "loose": loose, **kept}
+        went_to = {"went_to": before["went_to"]} if before.get("went_to") else {}
+        return {"done": done, "loose": loose, **went_to}
 
     def lacking(self, library: int) -> list[dict[str, Any]]:
         """The albums in Library that miss tracks of the release they are identified as, and
@@ -1541,6 +1548,24 @@ def pace(times: Sequence[str]) -> float | None:
     return statistics.mean(g for g in gaps if g <= longest)
 
 
+def unseen_in(
+    libraries: Libraries,
+    library: int,
+    folder: str,
+    each: Mapping[str, Any],
+    done: Mapping[str, int],
+) -> list[str]:
+    """The files in a folder of loose tracks that what was found for it says nothing of (each):
+    put back by an Undo since, or saved under the name of one that went away (done)."""
+    known = set(there(each))
+    if (libraries.found(library) or {}).get("mode") != "copy":
+        known -= done.keys()
+    files = (libraries.album(library, folder) or {}).get("files") or []
+    left = libraries.ignored(library).get(folder, set())
+    names = [str(f["name"]) for f in files if not f.get("error")]
+    return [n for n in names if n not in known and n not in left]
+
+
 def _hand(service: MatchService, library: int, folder: str) -> list[str]:
     found = service.proposals.find(library, folder)
     return list((found or {}).get("detail", {}).get("hand") or [])
@@ -1651,10 +1676,22 @@ def match_hooks(service: MatchService) -> Hooks:
         went = service.gone(library, folder, each) if detail.get("loose") else {}
         if went is None and (all_went := service.proposals.find(library, folder)) is not None:
             # Every song of it is in the library already: there is nothing more to do with it.
+            to = list((all_went["detail"].get("went_to") or {"": folder}).values())[-1]
             kept = {**_went_well(all_went["detail"]), "seen": extra["seen"]}
+            kept |= {"added": True, "copied": to}
             service.proposals.keep(library, folder, "applied", [], None, kept, job["id"], each)
             return {"state": "up to date"}
         extra |= went or {}
+        if each and detail.get("loose"):
+            # Songs an Undo put back into the folder while it was being looked at: files that
+            # were known before. Not any other, or one no one can read would ask for ever.
+            old = service.proposals.find(library, folder) or {}
+            was = (service.proposals.found(old["id"]) if old else None) or {}
+            back = [*((old.get("detail") or {}).get("changed") or [])]
+            back += there(was) if "files" in was else []
+            unseen = unseen_in(service.libraries, library, folder, each, extra.get("done") or {})
+            if late := sorted({*back} & {*unseen}):
+                extra |= {"seen": "", "changed": late}
         chosen, hand = detail.get("chosen"), _hand(service, library, folder)
         if hand:
             extra["hand"] = hand

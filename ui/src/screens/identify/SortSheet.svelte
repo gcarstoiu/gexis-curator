@@ -118,6 +118,9 @@
     return `${what.length ? `${what.join(', ')}. ` : ''}${stay.length ? `${n(stays)} ${stays === 1 ? 'stays' : 'stay'}: ${stay.join(', ')}.` : ''}`;
   });
   const goHead = $derived(!now?.goes ? (gone ? `Nothing is ${gone}.` : 'Nothing is written.') : `${many(now.goes, 'song')} ${gone ? `${now.goes === 1 ? 'is' : 'are'} ${gone}` : now.goes === 1 ? 'gets new tags' : 'get new tags'}:`);
+  // What is kept together where it is makes the folder a collection of the library's, which isn't
+  // sorted out next: an album that waits for its edition would be a part of it.
+  const first = $derived(!lands && named && now ? now.waiting : []);
   // Where the folder is the library itself, what is kept together isn't moved.
   const moved = $derived(!now || lands ? 0 : now.inAlbums + now.homeFiles.size + now.going.filter((s) => s.goes !== 'together').length);
   const button = $derived(busy ? 'Starting…' : !now?.goes ? (lands === 'copy' ? 'Copy' : lands === 'move' ? 'Move' : 'Write tags') : lands === 'copy' ? `Copy ${many(now.goes, 'song')}` : lands === 'move' ? `Move ${many(now.goes, 'song')}` : `Write tags to ${many(now.goes, 'song')}${!moved ? '' : moved === now.goes ? ` and move ${moved === 1 ? 'it' : 'them'}` : `, move ${n(moved)}`}`);
@@ -387,12 +390,13 @@
   {/if}
   <div class="srt-foot">
     {#if plan}<p aria-live="polite"><strong>{goHead}</strong> {goRest}</p>{/if}
+    {#if first.length}<p><strong>Choose the edition of {first.length === 1 ? first[0].album.title : many(first.length, 'album')} first, or untick {first.length === 1 ? 'it' : 'them'}.</strong> What is kept together here is one collection from then on, with all that is left in the folder.</p>{/if}
     {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
     <div class="srt-acts">
       {#if stale}
         <button type="button" class="cq-btn cq-btn--primary" onclick={() => (close(), again())}>Identify again</button>
       {:else if plan}
-        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !now?.goes} onclick={write}>{button}</button>
+        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !now?.goes || first.length > 0} onclick={write}>{button}</button>
         <button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={startOver}>Start over</button>
         {#if plan.ends}<button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={leaveRest}>Leave the rest here</button>{/if}
       {/if}

@@ -1483,7 +1483,8 @@ def _apply_loose(
         **counts,
         **_owners(album),
         "taken": taken,
-        "went": [p["key"] for p in plan],
+        # Each file that went, and what it is now.
+        "went": {p["key"]: p["dest"].relative_to(target).as_posix() for p in plan},
     }
     # Each other folder its tracks went to.
     out["also_to"] = [

@@ -40,12 +40,14 @@ def unsure(song: Mapping[str, Any], limits: Limits) -> bool:
 
 
 def same_as(found: Mapping[str, Any], names: Collection[str], gone: Collection[str]) -> list[str]:
-    """Of these files, those that are the same song as one that went before, in the same format:
-    they would get its name, and stay."""
+    """Of these files, those that are the same song of the same album as one that went before, in
+    the same format: they would get its name, and stay."""
 
     def song(n: str) -> tuple[Any, ...] | None:
         known = found["files"].get(n)
-        return (*known["recordings"], os.path.splitext(n)[1].lower()) if known else None
+        if known is None:
+            return None
+        return (*known["recordings"], known["of"], os.path.splitext(n)[1].lower())
 
     went = {song(n) for n in gone} - {None}
     return [n for n in names if song(n) in went]

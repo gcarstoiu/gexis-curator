@@ -835,7 +835,7 @@
         : r.loose?.went && !r.loose.files
           ? 'What could go went. What is left is another file of a song that went, or damaged and set aside.'
         : sortable(r)
-          ? r.loose?.went
+          ? r.loose?.went || r.loose?.taken
             ? `${r.loose.taken ? `${count(r.loose.taken, 'song')} stayed, as a file of that name is there already. ` : ''}Sort out shows what is left: albums whose edition isn’t chosen, songs that are unsure, and those not recognised, which can be found by hand.`
             : 'No release holds most of its files, so none is offered for the folder. Sort out shows what it holds and where each song would go, before anything is written.'
           : 'No release holds most of its files, so none is offered: its tags would be written over tracks that aren’t its own. Identify it again to have each track looked at on its own.';
