@@ -66,7 +66,7 @@
         <dt>Finds</dt>
         <dd>In FLAC, Apple Lossless and WavPack, any damage. In AAC, Ogg, Opus, WMA and MP3, pieces that are lost; a few wrong bytes in an MP3 or WMA file can go unnoticed. In WAV and AIFF, only files that stop early.</dd>
         <dt>Changes</dt>
-        <dd>Nothing. {goes ? `Damaged music is marked, and isn’t ${goes === 'move' ? 'moved' : 'copied'} until you say so.` : 'Damaged music is listed, for you to decide.'}</dd>
+        <dd>Nothing. {goes ? `Damaged music waits under Damaged, and isn’t ${goes === 'move' ? 'moved' : 'copied'} until you choose what happens to it.` : 'Damaged music is listed, for you to decide.'}</dd>
         <dt>Takes</dt>
         <dd>{takes}: every file is read whole, so it is your disks that decide. You can go on identifying meanwhile, pause it in Jobs, and close this page.</dd>
       </dl>

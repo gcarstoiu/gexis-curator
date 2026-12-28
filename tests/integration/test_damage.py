@@ -185,6 +185,8 @@ async def test_what_goes_into_the_library(aiohttp_client: ClientMaker, tmp_path:
     assert (old / "Band" / "Clearly" / "02.mp3").is_file()
     albums = (await said(client, "/api/libraries/2/albums"))["albums"]
     assert {(a["files"], a["hurt"], a["of"]) for a in albums} == {(2, 1, 0), (1, 0, 2)}
+    left = (await said(client, "/api/libraries/1/left"))["files"]
+    assert [(f["file"], f["why"], f["of"]) for f in left] == [("02.mp3", "aside", None)]
 
 
 async def test_a_file_that_cant_be_opened_stays(

@@ -23,14 +23,14 @@
   import { say, failed, sentence } from '../lib/toast.svelte.js';
   import { go } from '../lib/router.svelte.js';
   import { lib, current, shownLibrary, sourcesOf, identifyIn, latestCheck, when, settingsView, working } from '../lib/library.svelte.js';
-  import { moving, sources } from '../lib/moving.svelte.js';
+  import { loadMoving, moving, sources } from '../lib/moving.svelte.js';
   import MoveSheet from './shared/MoveSheet.svelte';
   import SortSheet from './identify/SortSheet.svelte';
   import FindSheet from './identify/FindSheet.svelte';
   import UnreadList from './identify/UnreadList.svelte';
   import DamagedList from './identify/DamagedList.svelte';
   import HealthSheet from './identify/HealthSheet.svelte';
-  import { damage, loadDamage, checking, damageOf, isHeld } from '../lib/damage.svelte.js';
+  import { damage, loadDamage, checking, damageOf, heldBack } from '../lib/damage.svelte.js';
   import EmptyNotice from './shared/EmptyNotice.svelte';
   import OtherSource from './identify/OtherSource.svelte';
   import { albums } from '../lib/albums.svelte.js';
@@ -294,8 +294,8 @@
       // What the row says of how its folders make an album.
       const notes = [];
       const bad = damageOf(r.folder);
-      if (isHeld(r.folder)) notes.push(`It is marked as damaged, so it isn’t ${copies_ ? 'copied' : 'moved'} into the library until whole files take its place, or you take the mark off under Damaged.`);
-      else if (bad) notes.push(`${bad.damaged === 1 ? 'One of its tracks is damaged' : `${bad.damaged} of its tracks are damaged`}: see Damaged, above.`);
+      if (bad?.aside.length) notes.push(`${bad.aside.length === 1 ? 'One of its tracks is set aside as damaged and stays' : `${bad.aside.length} of its tracks are set aside as damaged and stay`} where ${bad.aside.length === 1 ? 'it is' : 'they are'}: see Damaged, above.`);
+      else if (bad) notes.push(`${bad.damaged === 1 ? 'One of its tracks is damaged' : `${bad.damaged} of its tracks are damaged`}, and ${bad.damaged === 1 ? 'goes' : 'go'} all the same: see Damaged, above.`);
       if (r.look_failed) notes.push(`The last look-up failed: ${r.look_failed}. What was found before is kept.`);
       if (joined) notes.push(`${listed(r.pieces.map(leaf))} hold the discs of one release, so they are one album. They stay as they are until Rename in Library puts them in one folder.`);
       if (away.length && !r.leave) notes.push(`${count(r.pulls.length, 'track')} ${r.pulls.length === 1 ? 'is' : 'are'} in ${listed(away)}, among another album’s files. ${r.pulls.length === 1 ? 'It stays' : 'They stay'} there until Rename in Library puts the album in one folder.`);
@@ -314,16 +314,17 @@
       if (r.unread.length) notes.unshift(`${listed(r.unread)} can’t be read, so identifying leaves ${r.unread.length === 1 ? 'it' : 'them'} out, and ${r.unread.length === 1 ? 'it stays where it is. The curator can’t repair it; a new copy from the original source can.' : 'they stay where they are. The curator can’t repair them; new copies from the original source can.'}`);
       const silent = r.broken ?? [];
       if (silent.length) notes.push(`${listed(silent)} ${silent.length === 1 ? 'doesn’t' : 'don’t'} play as ${silent.length === 1 ? 'it' : 'they'} should. Don’t play, above, says what is wrong with ${silent.length === 1 ? 'it' : 'each'}; ${silent.length === 1 ? 'it is' : 'they are'} identified with the rest all the same.`);
+      // What comes of its damage, once it is in the library's reach again (0127).
+      const dmg = !bad || !source || bad.how === 'waits' || bad.how === 'release' ? null : bad.aside.length ? { cls: 'is-no', says: `${count(bad.aside.length, 'track')} set aside` } : { cls: 'is-go', says: `Damaged, ${copies_ ? 'copied' : 'moved'} anyway` };
       const pathSays = [
         joined ? `${r.folder} · ${r.pieces.map(leaf).join(' + ')}` : r.folder,
         ...away,
         count(r.files, 'file'),
         r.unread.length ? `${r.unread.length} can’t be read` : '',
         silent.length ? `${silent.length} ${silent.length === 1 ? 'doesn’t' : 'don’t'} play` : '',
-        isHeld(r.folder) ? 'marked as damaged' : '',
         joined ? 'disc folders of one release' : away.length ? `its tracks are in ${count(away.length + 1, 'folder')}` : '',
       ].filter(Boolean).join(' · ');
-      return { r, st, changed, cat: CHIP_OF[st], color: changed ? ST.pick.color : ST[st].color, icon: changed ? 'new' : ST[st].icon, stSays, relSays, is, uses, notes, pathSays, name: joined ? leaf(r.folder) : leaf(r.folder) || library?.name || '' };
+      return { r, st, changed, cat: CHIP_OF[st], color: changed ? ST.pick.color : ST[st].color, icon: changed ? 'new' : ST[st].icon, stSays, relSays, is, uses, notes, pathSays, dmg, name: joined ? leaf(r.folder) : leaf(r.folder) || library?.name || '' };
     }),
   );
 
@@ -331,10 +332,12 @@
   // The folders whose release Library, or another folder here, has too (decision 0087).
   const doubled = $derived(copies.library === library?.id && copies.offered ? foldersInIdentify(copies.releases) : 0);
   const counts = $derived.by(() => {
-    const c = identifyCounts(folders.rows);
+    const c = identifyCounts(folders.rows, heldBack);
     return /** @type {Record<string, number>} */ ({ ...c, todo: c.all, dupes: doubled, damaged: (hurt?.rows ?? []).filter((r) => !r.loose).length });
   });
-  const shown = $derived(rows.filter((x) => (filter === 'todo' ? !['done', 'kept', 'way'].includes(x.cat) : x.cat === filter)));
+  // A damaged album that is set aside or waits for a choice is under Damaged alone (0127).
+  const free = $derived(rows.filter((x) => ['done', 'kept', 'way'].includes(x.cat) || !heldBack(x.r)));
+  const shown = $derived(free.filter((x) => (filter === 'todo' ? !['done', 'kept', 'way'].includes(x.cat) : x.cat === filter)));
   // Another page opened this one on some of its folders.
   $effect(() => {
     if (!identifyIn.show) return;
@@ -347,7 +350,7 @@
       // Those that don't play have a chip of their own.
       damaged: hurt ? hurt.grades[1] + hurt.grades[2] + hurt.grades[3] : 0,
       unread: counts.unread,
-      loose: rows.reduce((sum, x) => sum + (x.cat === 'loose' ? x.r.files : 0), 0),
+      loose: free.reduce((sum, x) => sum + (x.cat === 'loose' ? x.r.files : 0), 0),
     }),
   );
   const unchecked = $derived(!check && here && folders.rows.length === 0);
@@ -430,7 +433,7 @@
   const canTickAll = $derived(new Set(tickable));
   const isTicked = $derived(new Set(ticked));
   const allOn = $derived(tickable.length > 0 && tickable.every((x) => isTicked.has(x.r.folder)));
-  const tickedRows = $derived(rows.filter((x) => isTicked.has(x.r.folder) && x.cat !== 'done' && x.cat !== 'way'));
+  const tickedRows = $derived(free.filter((x) => isTicked.has(x.r.folder) && x.cat !== 'done' && x.cat !== 'way'));
   const bulk = $derived.by(() => {
     const sure = tickedRows.filter(usable);
     const fresh = tickedRows.filter((x) => x.changed || ['new', 'failed', 'none'].includes(x.st));
@@ -496,11 +499,20 @@
   // written as they go, and those whose tags name it already (0105).
   const canGo = $derived.by(() => {
     if (!source) return null;
-    const sure = rows.filter(usable).map((x) => x.r);
-    const ready = rows.filter((x) => x.st === 'ready').map((x) => x.r.folder);
-    // Those marked as damaged stay, unless the sheet is told to take them too (decision 0125).
-    const free = { sure: sure.filter((r) => !isHeld(r.folder)).length, ready: ready.filter((f) => !isHeld(f)).length };
-    return { sure, ready, free, n: free.sure + free.ready, held: sure.length + ready.length - free.sure - free.ready };
+    const sure = free.filter(usable).map((x) => x.r);
+    const ready = free.filter((x) => x.st === 'ready').map((x) => x.r.folder);
+    return { sure, ready, n: sure.length + ready.length };
+  });
+  /** The damaged albums that stay, in a sentence. */
+  const heldSays = $derived.by(() => {
+    const of = hurt?.goes ? hurt.rows : [];
+    const aside = of.filter((r) => r.how === 'release').length;
+    const waits = of.filter((r) => r.how === 'waits').length;
+    const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
+    return [
+      aside ? `${n(aside)} damaged ${aside === 1 ? 'one is' : 'ones are'} set aside, and ${aside === 1 ? 'stays' : 'stay'}.` : '',
+      waits ? `${n(waits)} damaged ${waits === 1 ? 'one waits' : 'ones wait'} for your choice, under Damaged.` : '',
+    ].filter(Boolean).join(' ');
   });
   const onTheirWay = $derived(counts.way ?? 0);
   // Those that couldn't be written or go, asked for again together.
@@ -983,7 +995,7 @@
         <span class="id-sico"><svg viewBox="0 0 24 24" aria-hidden="true">{@html ICONS[x.icon]}</svg></span>
         <span class="id-name"><strong>{x.name}</strong><span class="cq-path">{x.pathSays}</span></span>
       </button>
-      <div class="id-rel"><span class="id-st">{x.stSays}</span><span>{x.relSays}{x.uses && !isOpen ? ` ${x.uses}` : ''}</span></div>
+      <div class="id-rel"><span class="id-st">{x.stSays}</span><span>{x.relSays}{x.uses && !isOpen ? ` ${x.uses}` : ''}</span>{#if x.dmg}<span class="id-dmg {x.dmg.cls}">{x.dmg.says}</span>{/if}</div>
       <div class="id-act">{#if b}<button type="button" class="cq-btn {b.cls}" disabled={held(x.r)} onclick={() => press(x.r.folder, b.go)}>{b.label}</button>{/if}</div>
     </div>
     {#if isOpen}
@@ -1131,14 +1143,14 @@
     {#if filter === 'dupes'}
       <IdentifyCopies />
     {:else if filter === 'damaged' && library}
-      <DamagedList library={library.id} check={() => (checkingUp = true)} changed={loadFolders} />
+      <DamagedList library={library.id} check={() => (checkingUp = true)} changed={() => void Promise.all([loadFolders(), loadMoving()])} />
     {:else if filter === 'unread' && library}
       <UnreadList library={library.id} n={counts.unread} changed={loadFolders} />
     {:else if shown.length === 0}
       <div class="cq-empty" style="margin: 12px auto;">
-        <h2 class="cq-h2" style="margin: 0;">{filter !== 'todo' ? 'No folder here' : 'Every folder is identified'}</h2>
-        <p class="cq-sub" style="margin: 0;">{filter !== 'todo' ? 'Choose another state above.' : onTheirWay ? `${onTheirWay === 1 ? 'One album is' : `${onTheirWay.toLocaleString('en-GB')} albums are`} on ${onTheirWay === 1 ? 'its' : 'their'} way into the library. Progress in Jobs.` : 'Every album is in Library. Folders added later show here after the next check.'}</p>
-        {#if filter === 'todo'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Open Library</button>{/if}
+        <h2 class="cq-h2" style="margin: 0;">{filter !== 'todo' ? 'No folder here' : heldSays ? 'Only damaged ones are left' : 'Every folder is identified'}</h2>
+        <p class="cq-sub" style="margin: 0;">{filter !== 'todo' ? 'Choose another state above.' : heldSays ? heldSays : onTheirWay ? `${onTheirWay === 1 ? 'One album is' : `${onTheirWay.toLocaleString('en-GB')} albums are`} on ${onTheirWay === 1 ? 'its' : 'their'} way into the library. Progress in Jobs.` : 'Every album is in Library. Folders added later show here after the next check.'}</p>
+        {#if filter === 'todo' && heldSays}<button type="button" class="cq-btn cq-btn--primary" onclick={() => (filter = 'damaged')}>Show the damaged ones</button>{:else if filter === 'todo'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Open Library</button>{/if}
       </div>
     {:else}
       {#if afresh.length > 1}
@@ -1153,7 +1165,7 @@
         <div class="id-all">
           <p>
             <strong>{canGo.n.toLocaleString('en-GB')} albums are ready to {act} into {source.copy_to}.</strong>
-            {[canGo.free.sure ? `${canGo.free.sure.toLocaleString('en-GB')} ${canGo.free.sure === 1 ? 'has a match, and gets its release’s' : 'have a match, and get their release’s'} tags as ${canGo.free.sure === 1 ? 'it goes' : 'they go'}.` : '', canGo.free.ready ? `${canGo.free.ready.toLocaleString('en-GB')} ${canGo.free.ready === 1 ? 'has' : 'have'} a MusicBrainz ID already: ${canGo.free.ready === 1 ? 'that one keeps its' : 'those keep their'} tags.` : '', canGo.held ? `${canGo.held.toLocaleString('en-GB')} more ${canGo.held === 1 ? 'is marked as damaged, and stays' : 'are marked as damaged, and stay'}.` : '', leftOut ? `${leftSays(leftOut)}.` : ''].filter(Boolean).join(' ')}
+            {[canGo.sure.length ? `${canGo.sure.length.toLocaleString('en-GB')} ${canGo.sure.length === 1 ? 'has a match, and gets its release’s' : 'have a match, and get their release’s'} tags as ${canGo.sure.length === 1 ? 'it goes' : 'they go'}.` : '', canGo.ready.length ? `${canGo.ready.length.toLocaleString('en-GB')} ${canGo.ready.length === 1 ? 'has' : 'have'} a MusicBrainz ID already: ${canGo.ready.length === 1 ? 'that one keeps its' : 'those keep their'} tags.` : '', heldSays, leftOut ? `${leftSays(leftOut)}.` : ''].filter(Boolean).join(' ')}
           </p>
           <button type="button" class="cq-btn cq-btn--primary" onclick={() => ([withSure, toMove] = [canGo.sure, canGo.ready])}>{copies_ ? 'Copy' : 'Move'} all {canGo.n.toLocaleString('en-GB')}…</button>
         </div>
@@ -1165,8 +1177,8 @@
             <p><strong>{n} folders have a match.</strong> Use writes each one’s tags{goes ? ` and ${goes}` : ''}. {leftOut ? `${leftSays(leftOut)}.` : ''}</p>
             <button type="button" class="cq-btn cq-btn--primary" onclick={() => goWith(everySure, leftOut)}>Use all {n}…</button>
           {:else}
-            <p><strong>{n} albums have a MusicBrainz ID already</strong>, and are ready to {source?.mode} into {source?.copy_to}.{canGo && canGo.ready.length > canGo.free.ready ? ` ${(canGo.ready.length - canGo.free.ready).toLocaleString('en-GB')} of them ${canGo.ready.length - canGo.free.ready === 1 ? 'is' : 'are'} marked as damaged, and ${canGo.ready.length - canGo.free.ready === 1 ? 'stays' : 'stay'} unless you say so.` : ''}</p>
-            <button type="button" class="cq-btn cq-btn--primary" onclick={() => ([withSure, toMove] = [[], shown.map((x) => x.r.folder)])}>{source?.mode === 'copy' ? 'Copy' : 'Move'} {canGo && canGo.free.ready && canGo.free.ready < canGo.ready.length ? canGo.free.ready.toLocaleString('en-GB') : `all ${n}`}…</button>
+            <p><strong>{n} albums have a MusicBrainz ID already</strong>, and are ready to {source?.mode} into {source?.copy_to}.</p>
+            <button type="button" class="cq-btn cq-btn--primary" onclick={() => ([withSure, toMove] = [[], shown.map((x) => x.r.folder)])}>{source?.mode === 'copy' ? 'Copy' : 'Move'} all {n}…</button>
           {/if}
         </div>
       {:else if filter === 'way'}
@@ -1340,6 +1352,11 @@
   .id-rel > span:last-child { color: var(--ink-body); overflow-wrap: anywhere; }
   .id-st { color: var(--st); font-weight: 700; font-size: 14px; }
   .id-act { display: flex; justify-content: flex-end; }
+  .id-rel > .id-dmg:last-child { color: #8fc4d8; }
+  .id-rel > .id-dmg.is-no:last-child { color: #1d1406; }
+  .id-rel .id-dmg { align-self: flex-start; margin-top: 4px; padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 700; }
+  .id-dmg.is-no { background: #e0a758; }
+  .id-dmg.is-go { border: 1px solid #8fc4d8; }
   .id-act .cq-btn { min-height: 40px; padding: 0 14px; font-size: 15px; }
   .id-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 18px 106px; }
   .id-body .cq-hint { margin: 0; }

@@ -136,7 +136,7 @@ class MovingService:
         if not names:
             return []
         album = self.libraries.album(source, folder) or {}
-        there = {f["name"]: bool(f.get("error")) for f in album.get("files") or []}
+        there = {f["name"]: _why(f) for f in album.get("files") or []}
         return [
             _left(folder, name, there[name], found)
             for name in names
@@ -166,8 +166,8 @@ class MovingService:
         extra: list[str] = []
         if found is not None and (gone or found["detail"].get("tags_only")):
             extra = (found["brief"].get("extra") or []) if found["brief"].get("release") else []
-        return [_left(folder, name, True, found) for name in unread] + [
-            _left(folder, name, False, found)
+        return [_left(folder, name, "unread", found) for name in unread] + [
+            _left(folder, name, "extra", found)
             for name in extra
             if name not in unread and _within(folder, name) not in elsewhere
         ]
@@ -210,11 +210,19 @@ def _pulled(briefs: Iterable[Mapping[str, Any]]) -> set[str]:
     return {p for b in briefs for p in paths_of({"files": b["brief"].get("pulls") or []})}
 
 
-def _left(folder: str, name: str, unread: bool, found: Mapping[str, Any] | None) -> dict[str, Any]:
-    """A music file that stays, and why: it can't be read, or fits no track of a release."""
+def _why(f: Mapping[str, Any]) -> str:
+    """Why a file didn't go with its album."""
+    if f.get("error"):
+        return "unread"
+    return "aside" if (f.get("wrong") or {}).get("grade") else "extra"
+
+
+def _left(folder: str, name: str, why: str, found: Mapping[str, Any] | None) -> dict[str, Any]:
+    """A music file that stays, and why: it can't be read ("unread"), is damaged and was set
+    aside ("aside"), or fits no track of a release ("extra")."""
     used = (found["brief"].get("chosen") or {}) if found is not None else {}
-    title = None if unread else used.get("title")
-    return {"folder": folder, "file": name, "why": "unread" if unread else "extra", "of": title}
+    title = used.get("title") if why == "extra" else None
+    return {"folder": folder, "file": name, "why": why, "of": title}
 
 
 MOVING_KEY = web.AppKey("moving", MovingService)

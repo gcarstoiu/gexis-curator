@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Damaged music in Identify (decision 0125): what loading and the health check found of each
-// album, how likely it is heard, and what is marked, which isn't copied into the library.
+// Damaged music in Identify (decisions 0125 and 0127): what loading and the health check found
+// of each album, how likely it is heard, and what happens to it. What is set aside, or waits for
+// a choice, doesn't go into the library.
 import { api, isOk, tagged } from './api.js';
 import { current, lib } from './library.svelte.js';
 import { single } from './paced.js';
 
 /**
+ * waits: nothing chosen yet; copy: it goes as it is; tracks: without its damaged files; release:
+ * all of it is set aside. at, aside: where its damaged files, and those that stay, are among its
+ * tracks, from 1; numbers: its tracks' own, where they aren't 1, 2, 3.
+ * @typedef {'copy' | 'tracks' | 'release'} Choice
  * @typedef {{ folder: string, title: string, artist: string, loose: boolean, tracks: number, damaged: number,
- *   worst: number, marked: 'all' | 'tracks' | 'none', names: number, by_hand: boolean }} DamagedAlbum
- * @typedef {{ name: string, format: string, length: number, size: number, grade: number, why: string, marked: boolean,
- *   count?: number, lost?: number, longest?: number, at?: number, places?: [number, number][], of?: number, have?: number }} DamagedFile
- * @typedef {{ rows: DamagedAlbum[], from: number, grades: Record<string, number>, files: number, played: number,
- *   last: string | null, unplayed: number, marked: { albums: number, files: number }, goes: 'copy' | 'move' | null }} Damage
+ *   worst: number, how: Choice | 'waits', by_hand: boolean, at: number[], aside: number[], numbers?: number[] }} DamagedAlbum
+ * @typedef {{ name: string, format: string, length: number, size: number, grade: number, why: string, how: 'copy' | 'aside' | null,
+ *   stays: boolean, at_track: number, count?: number, lost?: number, longest?: number, at?: number, places?: [number, number][], of?: number, have?: number }} DamagedFile
+ * @typedef {{ rows: DamagedAlbum[], levels: Record<string, Choice>, grades: Record<string, number>, albums: Record<string, number>,
+ *   files: number, played: number, last: string | null, unplayed: number, goes: 'copy' | 'move' | null }} Damage
  */
 
 /** How likely damage is heard: its words, what it means, and its colour. @type {Record<number, [string, string, string]>} */
@@ -45,19 +50,28 @@ export const loadDamage = single(async () => {
 
 // By folder, for the rows and sheets that say it of an album.
 const by = $derived(new Map((data?.rows ?? []).map((r) => [r.folder, r])));
-/** What is damaged of an album, and marked; null where nothing is. @param {string} folder @returns {DamagedAlbum | null} */
+/** What is damaged of an album, and what happens to it; null where nothing is. @param {string} folder @returns {DamagedAlbum | null} */
 export const damageOf = (folder) => (damage.library === current()?.id ? (by.get(folder) ?? null) : null);
-/** Whether an album stays where it is, marked as damaged as a whole. @param {string} folder */
-export const isHeld = (folder) => !!data?.goes && damageOf(folder)?.marked === 'all';
+/** Whether an album is held back: set aside, or waiting for a choice. As the service said it with
+ *  its row, until the page knows of it itself. @param {{ folder: string, damage?: { how: string | null } | null }} row */
+export function heldBack(row) {
+  const known = data && damage.library === current()?.id;
+  const how = known ? (data?.goes ? by.get(row.folder)?.how : null) : row.damage?.how;
+  return how === 'waits' || how === 'release';
+}
+/** What comes of it: one that goes without a file that can't be opened is one with a track set
+ *  aside, whatever was chosen. @param {DamagedAlbum} r @returns {Choice | 'waits'} */
+export const outcome = (r) => (r.how === 'copy' && r.aside.length ? 'tracks' : r.how);
 
 /** The health check of a library's music that is under way. @param {number | undefined} library */
 export const checking = (library) => lib.jobs.find((j) => j.kind === 'health' && j.library.split(':')[0] === String(library) && !j.params?.now && ['running', 'queued', 'paused'].includes(j.state)) ?? null;
 
-/** @param {number} library @param {number} from */
-export const markFrom = (library, from) => api(`/api/libraries/${library}/damage/from`, { from });
+/** What happens to a level of damage. @param {number} library @param {number} level @param {Choice} how */
+export const chooseLevel = (library, level, how) => api(`/api/libraries/${library}/damage/levels`, { level, how });
 
-/** @param {number} library @param {string[]} folders @param {{ how?: 'all' | 'tracks' | 'none', name?: string, on?: boolean }} how */
-export const mark = (library, folders, how) => api(`/api/libraries/${library}/damage/marks`, { folders, ...how });
+/** What happens to one album, by its level again without how; or to one file of it.
+ *  @param {number} library @param {string} folder @param {{ how?: Choice, name?: string, aside?: boolean }} what */
+export const chooseFor = (library, folder, what) => api(`/api/libraries/${library}/damage/choices`, { folder, ...what });
 
 /** 2:51, or 1:02:51. @param {number} seconds */
 export function clock(seconds) {
