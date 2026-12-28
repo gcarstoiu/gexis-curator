@@ -66,7 +66,7 @@ def asked(
     monkeypatch.setattr(matching, "_items", lambda *_a: items)
     # What MusicBrainz gives beyond the names is test_wider's.
     monkeypatch.setattr(matching, "_wider", lambda *_a: [])
-    monkeypatch.setattr(matching, "_recordings", lambda *_a: {})
+    monkeypatch.setattr(matching, "_recordings", lambda *_a: matching.Heard())
     monkeypatch.setitem(matching._ready, "sources", [Source("MusicBrainz"), Source("Discogs")])
     monkeypatch.setitem(matching._active, "now", matching._ready["sources"])
     covers: list[str] = []
@@ -129,7 +129,7 @@ def test_fingerprints_keep_a_discogs_release_from_being_sure(
     item = next(iter(answers["Discogs"][0].mapping))
     assert isinstance(item, beets.library.Item)
     # AcoustID knows the file: it names a MusicBrainz recording, which no Discogs track is.
-    matching_recordings = {"01 Morning.flac": ["mb-recording"]}
+    matching_recordings = matching.Heard({"01 Morning.flac": ["mb-recording"]})
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(matching, "_recordings", lambda *_a: matching_recordings)
         result = matching.match_album("Album", PARAMS, None)  # type: ignore[arg-type]
