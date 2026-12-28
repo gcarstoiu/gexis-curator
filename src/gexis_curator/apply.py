@@ -31,7 +31,7 @@ from .body import (
     read_json,
     refuse,
 )
-from .damage import MARKED, Marks
+from .damage import HELD, Marks
 from .db import at_once, whole
 from .editing import UPLOADS_KEY, left_by_use, prune_uploads, restore, stays_named
 from .finding import by_hand
@@ -88,12 +88,12 @@ class ApplyService:
     covers: Callable[[], bool] = _always
     # Whether a library's profile keeps copies of a release apart (0075); set the same way.
     apart: Callable[[int], bool] = _never
-    # What of a folder music comes from is marked as damaged (decision 0125): it isn't taken
-    # into the library. Set the same way.
+    # What of a folder music comes from is damaged and stays there, set aside or waiting for a
+    # choice (decision 0127). Set the same way.
     marks: Callable[[int], Marks] = _none
 
-    def unmarked(self, library: int, chosen: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Those of these albums that aren't marked as a whole."""
+    def free(self, library: int, chosen: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Those of these albums that aren't held back as damaged."""
         whole = self.marks(library).whole
         return [found for found in chosen if found["folder"] not in whole]
 
@@ -338,7 +338,7 @@ def written_all(chosen: Mapping[str, Any], tags_only: bool) -> list[str]:
 
 
 def _without(chosen: Mapping[str, Any], names: Collection[str]) -> dict[str, Any]:
-    """What was chosen for an album, less the files marked as damaged, which stay behind."""
+    """What was chosen for an album, less its damaged files that are set aside."""
     out = {**chosen, "changes": [c for c in chosen["changes"] if c["file"] not in names]}
     if loose := chosen.get("loose"):
         parts = [{**p, "files": [f for f in p["files"] if f not in names]} for p in loose["parts"]]
@@ -577,7 +577,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             return {"gone": True}
         landing = service.libraries.landing(library)
         copy = library["mode"] == "copy" and bool(library["copy_to"])
-        if landing["id"] != library["id"] and not job["params"].get("marked"):
+        if landing["id"] != library["id"]:
             hurt = service.marks(library["id"]).of(folder)
             found = {**found, "chosen": _without(found["chosen"], hurt)} if hurt else found
         # A watched folder's album moves into its library; folders put together stay in the
@@ -789,6 +789,11 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 # takes it again.
                 seen = ""
         used_up = None
+        # How many files it has, with those set aside as damaged: the library says of how many
+        # it holds the rest (decision 0127).
+        aside = service.marks(library).of(folder) if into is not None else ()
+        went = (service.libraries.album(into, detail["to"]) if into and aside else None) or {}
+        of = {"of": len(went.get("files") or []) + len(aside)} if went else {}
         if found:
             # Fields edited by hand stay edited when the album is matched again (0040).
             by_hand = (found.get("chosen") or {}).get("by_hand") or []
@@ -820,6 +825,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 # Its names and cover are left to Library's actions (decision 0079).
                 "tags_only": bool(detail.get("tags_only")),
                 **({"hand": hand} if hand else {}),
+                **of,
             }
             if copied and into is not None:
                 # The copy is the library's, known by the same release; the album it was made
@@ -1518,7 +1524,6 @@ def queue_apply(
     quick: bool = False,
     place: int | None = None,
     beside: bool = False,
-    marked: bool = False,
 ) -> int:
     """An apply job for these albums, whole, or in brief where only their tags are written;
     after: the match whose sure albums they are;
@@ -1526,8 +1531,7 @@ def queue_apply(
     as soon as possible, as one album's changes the user asked to write now are;
     place: the job that worked out where they go in the library their folder is kept for
     (decision 0092), which Jobs shows it with;
-    beside: into a folder beside the same release, where that is there already (0108);
-    marked: with what is marked as damaged, as the user asked (0125)."""
+    beside: into a folder beside the same release, where that is there already (0108)."""
     with whole(service.proposals.conn):  # a library's thousands would hold the screens up
         for found in chosen:
             # Where the album is shown while it is written: where it was (decision 0079).
@@ -1562,7 +1566,6 @@ def queue_apply(
             **({"place": library["mode"], "group": place} if place is not None else {}),
             **({"after": after} if after is not None else {}),
             **({"beside": True} if beside else {}),
-            **({"marked": True} if marked else {}),
             **({"tags_only": True} if tags_only else {}),
         },
     )
@@ -1664,7 +1667,7 @@ def apply_sure(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], N
             for b in service.proposals.briefs(library["id"], ("sure",))
             if b["folder"] in matched and b["brief"].get("release") and not _changed(b)
         ]
-        if chosen := service.unmarked(library["id"], chosen):
+        if chosen := service.free(library["id"], chosen):
             # As Use does: the release's tags only (decision 0079).
             queue_apply(service, library, chosen, after=int(job["id"]), tags_only=True)
             scheduler.poke()
@@ -1688,7 +1691,7 @@ def use_picked(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], N
             if (found := service.proposals.find(library["id"], unit["subject"]))
             and found["state"] == "picked"
         ]
-        if picked := service.unmarked(library["id"], picked):
+        if picked := service.free(library["id"], picked):
             queue_apply(service, library, picked, tags_only=True)
             scheduler.poke()
 
@@ -1713,8 +1716,8 @@ def edits_written(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]]
         ]
         if edited:
             place = int(job["id"]) if job["params"].get("place") else None
-            ways = {k: bool(job["params"].get(k)) for k in ("beside", "marked")}
-            queue_apply(service, library, edited, quick=place is None, place=place, **ways)
+            beside = bool(job["params"].get("beside"))
+            queue_apply(service, library, edited, quick=place is None, place=place, beside=beside)
             scheduler.poke()
 
     return finished
@@ -1805,8 +1808,8 @@ async def use_release(request: web.Request) -> web.Response:
         return refuse("away", why, 409)
     if request.app[MATCH_KEY].is_loose(found):
         return refuse("loose", LOOSE, 409)
-    if not await asyncio.to_thread(service.unmarked, library["id"], [found]):
-        return refuse("marked", MARKED, 409)
+    if not await asyncio.to_thread(service.free, library["id"], [found]):
+        return refuse("damaged", HELD, 409)
     part = body.get("part") or 0
     parts = (found["chosen"] or {}).get("parts") or []
     if part and part >= len(parts):
@@ -1840,11 +1843,7 @@ async def use_many(request: web.Request) -> web.Response:
     of their release, or with one picked; the others are left as they are. One whose files
     changed since it was identified is left out, and counted (left_out)."""
     service = request.app[APPLY_KEY]
-    body = await read_json(
-        request,
-        {"proposals": list, "beside": bool, "marked": bool},
-        optional=("beside", "marked"),
-    )
+    body = await read_json(request, {"proposals": list, "beside": bool}, optional=("beside",))
     library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
@@ -1858,17 +1857,16 @@ async def use_many(request: web.Request) -> web.Response:
         and service.place_of(found := {**b, "library": library["id"]}) == "identify"
     ]
     chosen = [found for found in usable if not _changed(found)]
-    # Those marked as damaged stay, unless the user has them go too (decision 0125).
-    too = bool(body.get("marked"))
-    whole_ones = chosen if too else await asyncio.to_thread(service.unmarked, library["id"], chosen)
-    if chosen and not whole_ones:
+    # The damaged ones stay that are set aside, or that wait for a choice (decision 0127).
+    free = await asyncio.to_thread(service.free, library["id"], chosen)
+    if chosen and not free:
         return refuse(
-            "marked",
-            "those albums are marked as damaged, so they aren’t copied into the library. Put "
-            "whole files in their place, or take the marks off under Damaged.",
+            "damaged",
+            "those albums are damaged, and are set aside or wait for your choice under Damaged, "
+            "in Identify. Choose Copy anyway there for them to go.",
             409,
         )
-    marked, chosen = len(chosen) - len(whole_ones), whole_ones
+    held, chosen = len(chosen) - len(free), free
     if usable and not chosen:
         return refuse(
             "changed",
@@ -1887,15 +1885,15 @@ async def use_many(request: web.Request) -> web.Response:
     if why := await _away(service, library):
         return refuse("away", why, 409)
     beside = bool(body.get("beside"))
-    job = queue_apply(service, library, chosen, tags_only=True, beside=beside, marked=too)
+    job = queue_apply(service, library, chosen, tags_only=True, beside=beside)
     service.poke(request)
-    left_out = len(usable) - len(chosen) - marked
+    left_out = len(usable) - len(chosen) - held
     return web.json_response(
         {
             "job": service.jobs.get(job),
             "albums": len(chosen),
             "left_out": left_out,
-            "marked": marked,
+            "held": held,
         },
         status=202,
     )

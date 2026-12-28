@@ -9,11 +9,11 @@ import { size } from './applying.svelte.js';
 
 /**
  * @typedef {{ library: number, folder: string, copy_to: string, mode: 'move' | 'copy', there: boolean, ready: number,
- *   stayed: number, working: number, copied: number, behind: number, identify: number, sure: number, stuck: number, back: boolean }} Source
+ *   stayed: number, working: number, copied: number, behind: number, identify: number, sure: number, stuck: number, aside: number, waits: number, back: boolean }} Source
  * @typedef {{ albums: number, tracks: number, covers: number, made: number, scans: number, lyrics: number, artist: number, other: number, bytes: number, owners?: number }} Carried what went with the albums, by kind (0104)
- * @typedef {{ folder: string, file: string, why: 'unread' | 'extra', of: string | null }} Left a music file that stays, and why
+ * @typedef {{ folder: string, file: string, why: 'unread' | 'aside' | 'extra', of: string | null }} Left a music file that stays, and why
  * @typedef {{ mode: 'move' | 'copy', folder: string, to: string, ready: string[], stayed: { folder: string, reason: string }[],
- *   marked: string[], hurt: string[], without: Record<string, number>, behind: Left[], waiting: number, sizes: Record<string, number>, free: number | null, renames: boolean, there: Record<string, string>, releases: Record<string, string> }} Plan
+ *   hurt: string[], without: Record<string, number>, behind: Left[], waiting: number, sizes: Record<string, number>, free: number | null, renames: boolean, there: Record<string, string>, releases: Record<string, string> }} Plan
  */
 
 export const moving = $state({
@@ -83,7 +83,7 @@ export function staysSay(unread, extra) {
   return `${files(all)} ${all === 1 ? 'stays' : 'stay'} behind. ${why}.`;
 }
 /** Why one file stayed. @param {Left} left */
-export const whyLeft = (left) => (left.why === 'unread' ? 'It can’t be read' : left.of ? `It fits no track of ${left.of}` : 'It fits no track of the album');
+export const whyLeft = (left) => (left.why === 'unread' ? 'It can’t be read' : left.why === 'aside' ? 'It is damaged, and was set aside' : left.of ? `It fits no track of ${left.of}` : 'It fits no track of the album');
 
 /** What is still only in the folder music comes from. @param {number} source
  *  @returns {Promise<{ folder: string, files: Left[], identify: number, stayed: number, ready: number, carried: Carried } | null>} */
@@ -122,9 +122,9 @@ export async function movePlan(source) {
   return isOk(status) ? /** @type {Plan} */ (data) : null;
 }
 
-/** Move or copy albums into the library: those named, or every one that is ready; marked: also those marked as damaged. @param {number} source @param {string[]} [folders] @param {boolean} [marked] */
-export async function moveAlbums(source, folders, marked = false) {
-  const result = await api(`/api/libraries/${source}/move`, { ...(folders ? { folders } : {}), ...(marked ? { marked } : {}) });
+/** Move or copy albums into the library: those named, or every one that is ready. @param {number} source @param {string[]} [folders] */
+export async function moveAlbums(source, folders) {
+  const result = await api(`/api/libraries/${source}/move`, folders ? { folders } : {});
   await Promise.all([pokeJobs(), loadMoving()]);
   return result;
 }

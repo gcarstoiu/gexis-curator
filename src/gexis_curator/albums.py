@@ -12,7 +12,7 @@ import json
 import os
 import re
 import unicodedata
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from functools import partial
 from itertools import pairwise
@@ -78,6 +78,12 @@ def listed(
             units[unit] = describe(album)
             whole[unit] = (discs[unit], album)
     names = _names(service, library, named, briefs, whole)
+    # Files that play though they are damaged (decision 0127).
+    hurt = Counter(
+        album_of.get(f["folder"], f["folder"])
+        for f in service.libraries.wrong(library)
+        if (f["wrong"] or {}).get("small") and not (f["wrong"] or {}).get("left")
+    )
     out = []
     for folder, summary in sorted(units.items()):
         first = (discs.get(folder) or [folder])[0]
@@ -125,6 +131,10 @@ def listed(
                 "place": place(brief, releases.get(folder, False)),
                 # Loose tracks kept together, or an artist's (decision 0097).
                 "loose": bool(brief and brief["detail"].get("collection")),
+                # How many of its files are damaged; and how many it has with those set aside
+                # as it came into the library.
+                "hurt": hurt[folder],
+                "of": (brief["detail"].get("of") if brief else None) or 0,
                 # Disc folders it is in, which Rename puts in one (decision 0079); and, Use
                 # having written its tags only, its tracks in other albums' folders, which
                 # Rename brings to it, and the other albums its folder holds, which Rename

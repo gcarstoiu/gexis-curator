@@ -3,15 +3,14 @@
      Find24.dc.html, Copying.dc.html): how many get their release's tags and how many keep
      theirs, each one's folder now and after, by the library's names, what goes with them,
      how much there is to copy, and which music files stay. One album, from its row in
-     Identify, or every one that can go (0105). Those marked as damaged stay, unless they are
-     to go too (0125; HC-copy.dc.html). -->
+     Identify, or every one that can go (0105). Of the damaged ones only those come here that
+     are to go (0127). -->
 <script>
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { shownLibrary, pokeJobs } from '../../lib/library.svelte.js';
   import { movePlan, moveAlbums, staysSay } from '../../lib/moving.svelte.js';
-  import { isHeld } from '../../lib/damage.svelte.js';
   import LeftList from './LeftList.svelte';
   import { startedOf } from '../../lib/jobNames.js';
   import { size } from '../../lib/applying.svelte.js';
@@ -41,17 +40,11 @@
     plan = found;
   });
 
-  // Marked as damaged (decision 0125): they stay, unless the user has them go too.
-  let too = $state(false);
-  const held = $derived(new Set([...(plan?.marked ?? []), ...askedSure.filter((r) => isHeld(r.folder)).map((r) => r.folder)]));
-  const heldBack = $derived([...asked, ...askedSure.map((r) => r.folder)].filter((f) => held.has(f)).length);
-  // svelte-ignore state_referenced_locally
-  const one = asked.length + askedSure.length === 1;
-  const folders = $derived(too ? asked : asked.filter((f) => !held.has(f)));
-  const sure = $derived(too ? askedSure : askedSure.filter((r) => !held.has(r.folder)));
-  // Single files marked in albums that go, and albums whose damage doesn't mark them.
+  const folders = $derived(asked);
+  const sure = $derived(askedSure);
+  // Single files set aside in albums that go, and albums that go as damaged as they are.
   const goingAll = $derived([...folders, ...sure.map((r) => r.folder)]);
-  const tracksHeld = $derived(too ? 0 : goingAll.reduce((sum, f) => sum + (plan?.without[f] ?? 0), 0));
+  const tracksHeld = $derived(goingAll.reduce((sum, f) => sum + (plan?.without[f] ?? 0), 0));
   const hurt = $derived.by(() => {
     const there = new Set(plan?.hurt ?? []);
     return goingAll.filter((f) => there.has(f)).length;
@@ -124,8 +117,8 @@
     busy = true;
     fault = '';
     const results = [];
-    if (sure.length) results.push(await api(`/api/libraries/${source.library}/use`, { proposals: sure.map((r) => r.proposal), ...(too ? { marked: true } : {}) }));
-    if (folders.length) results.push(await moveAlbums(source.library, folders, too));
+    if (sure.length) results.push(await api(`/api/libraries/${source.library}/use`, { proposals: sure.map((r) => r.proposal) }));
+    if (folders.length) results.push(await moveAlbums(source.library, folders));
     busy = false;
     const bad = results.find((r) => !isOk(r.status));
     if (bad) {
@@ -155,17 +148,10 @@
           {#each tiles as t (t.label)}<div><b>{n(t.num)}</b><span>{t.label}</span><small>{t.hint}</small></div>{/each}
         </div>
       {/if}
-      {#if heldBack || tracksHeld || hurt}
+      {#if tracksHeld || hurt}
         <div class="ms-behind">
-          {#if heldBack}
-            <p>
-              {#if one}<strong>It is marked as damaged{too ? '.' : ', so it stays where it is.'}</strong>{:else}<strong>{albums(heldBack)} marked as damaged {too ? (heldBack === 1 ? 'goes too.' : 'go too.') : heldBack === 1 ? 'is left out.' : 'are left out.'}</strong>{/if}
-              {#if too}{heldBack === 1 ? 'It arrives as damaged as it is, and the library’s health report names it.' : 'They arrive as damaged as they are, and the library’s health report names them.'}{:else}Once whole files are in {heldBack === 1 ? 'its' : 'their'} place, the next check takes the mark off.{/if}
-            </p>
-            <button type="button" class="cq-checkrow" role="checkbox" aria-checked={too ? 'true' : 'false'} onclick={() => (too = !too)}><span class="cq-check {too ? 'is-on' : ''}"><span class="cq-check__box"></span></span><span>{act} {one ? 'it all the same' : heldBack === 1 ? 'the marked one too' : 'the marked ones too'}</span></button>
-          {/if}
-          {#if tracksHeld}<p><strong>{tracksHeld === 1 ? 'One track marked as damaged stays' : `${n(tracksHeld)} tracks marked as damaged stay`}</strong> where {tracksHeld === 1 ? 'it is' : 'they are'}; the rest of {tracksHeld === 1 ? 'its' : 'their'} albums go.</p>{/if}
-          {#if hurt}<p>{hurt === 1 ? 'One album that goes has' : `${n(hurt)} albums that go have`} damage that doesn’t mark {hurt === 1 ? 'it' : 'them'}.</p>{/if}
+          {#if tracksHeld}<p><strong>{tracksHeld === 1 ? 'One damaged track is set aside' : `${n(tracksHeld)} damaged tracks are set aside`}</strong> and {tracksHeld === 1 ? 'stays where it is' : 'stay where they are'}; the rest of {tracksHeld === 1 ? 'its release' : 'each release'} goes.</p>{/if}
+          {#if hurt}<p>{all === 1 ? 'It is damaged, and goes as it is, as you chose.' : `${hurt === 1 ? 'One album is' : `${n(hurt)} albums are`} damaged, and ${hurt === 1 ? 'goes' : 'go'} as ${hurt === 1 ? 'it is' : 'they are'}, as you chose.`}</p>{/if}
         </div>
       {/if}
       {#if rows.length}<div class="ms-list">

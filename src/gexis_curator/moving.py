@@ -20,7 +20,7 @@ from aiohttp import web
 from .answers import worked_out
 from .apply import written_all
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
-from .damage import DamageService
+from .damage import COPY, RELEASE, WAITS, DamageService
 from .editing import taken_up
 from .jobs import SCHEDULER_KEY, Jobs
 from .library import SERVICE_KEY, Libraries, LibraryService, chosen_destination, queue_check
@@ -52,8 +52,9 @@ class Held:
     stuck: int
     # What went with the albums copied or moved, by kind (decision 0104).
     carried: dict[str, float]
-    # Identified, and marked as damaged (decision 0125).
-    marked: list[str]
+    # Damaged: set aside, and waiting for the user's choice (decision 0127).
+    aside: int
+    waits: int
 
 
 @dataclass
@@ -84,9 +85,8 @@ class MovingService:
         briefs = {b["folder"]: b for b in self.matches.proposals.briefs(source)}
         reasons = self.jobs.stayed(source)
         beside = self.matches.keeps(source) | self.libraries.hinted(source, "stay")
-        # Marked as damaged, an album stays until whole files take its place (decision 0125).
-        hurt = self.damage.marks(source).whole
-        marked: list[str] = []
+        hurt = {f: a.how for f, a in self.damage.albums(source).items()}
+        aside = waits = 0
         ready: list[str] = []
         stayed: dict[str, str] = {}
         behind: list[dict[str, Any]] = []
@@ -99,15 +99,16 @@ class MovingService:
                 behind += self._behind(source, found, elsewhere, summaries)
             elif found is not None and found["state"] in _BUSY:
                 working += 1
+            elif (how := hurt.get(folder)) in (RELEASE, WAITS):
+                if folder not in beside:
+                    aside += how == RELEASE
+                    waits += how == WAITS
             elif place(found, named) != "library":
                 if folder not in beside:
                     identify += 1
                     not_written = is_stuck(found)
                     stuck += not_written
                     sure += found is not None and found["state"] in USABLE and not not_written
-            elif folder in hurt:
-                if folder not in beside:
-                    marked.append(folder)
             elif folder in reasons:
                 if folder not in beside:
                     stayed[folder] = reasons[folder][0]
@@ -115,7 +116,9 @@ class MovingService:
                 ready.append(folder)
         stuck += len(stayed)
         carried = self.jobs.carried_from(source)
-        return Held(ready, stayed, working, identify, copied, behind, sure, stuck, carried, marked)
+        return Held(
+            ready, stayed, working, identify, copied, behind, sure, stuck, carried, aside, waits
+        )
 
     def _behind(
         self,
@@ -133,7 +136,7 @@ class MovingService:
         if not names:
             return []
         album = self.libraries.album(source, folder) or {}
-        there = {f["name"]: bool(f.get("error")) for f in album.get("files") or []}
+        there = {f["name"]: _why(f) for f in album.get("files") or []}
         return [
             _left(folder, name, there[name], found)
             for name in names
@@ -163,8 +166,8 @@ class MovingService:
         extra: list[str] = []
         if found is not None and (gone or found["detail"].get("tags_only")):
             extra = (found["brief"].get("extra") or []) if found["brief"].get("release") else []
-        return [_left(folder, name, True, found) for name in unread] + [
-            _left(folder, name, False, found)
+        return [_left(folder, name, "unread", found) for name in unread] + [
+            _left(folder, name, "extra", found)
             for name in extra
             if name not in unread and _within(folder, name) not in elsewhere
         ]
@@ -207,11 +210,19 @@ def _pulled(briefs: Iterable[Mapping[str, Any]]) -> set[str]:
     return {p for b in briefs for p in paths_of({"files": b["brief"].get("pulls") or []})}
 
 
-def _left(folder: str, name: str, unread: bool, found: Mapping[str, Any] | None) -> dict[str, Any]:
-    """A music file that stays, and why: it can't be read, or fits no track of a release."""
+def _why(f: Mapping[str, Any]) -> str:
+    """Why a file didn't go with its album."""
+    if f.get("error"):
+        return "unread"
+    return "aside" if (f.get("wrong") or {}).get("grade") else "extra"
+
+
+def _left(folder: str, name: str, why: str, found: Mapping[str, Any] | None) -> dict[str, Any]:
+    """A music file that stays, and why: it can't be read ("unread"), is damaged and was set
+    aside ("aside"), or fits no track of a release ("extra")."""
     used = (found["brief"].get("chosen") or {}) if found is not None else {}
-    title = None if unread else used.get("title")
-    return {"folder": folder, "file": name, "why": "unread" if unread else "extra", "of": title}
+    title = used.get("title") if why == "extra" else None
+    return {"folder": folder, "file": name, "why": why, "of": title}
 
 
 MOVING_KEY = web.AppKey("moving", MovingService)
@@ -306,7 +317,8 @@ async def show_sources(request: web.Request) -> web.Response:
                     "identify": held.identify,
                     "sure": held.sure,
                     "stuck": held.stuck,
-                    "marked": len(held.marked),
+                    "aside": held.aside,
+                    "waits": held.waits,
                     "back": service.can_go_back(library, source),
                 }
             )
@@ -329,7 +341,7 @@ async def show_move(request: web.Request) -> web.Response:
 
     def plan() -> dict[str, Any]:
         held = service.held(source)
-        going = set(held.ready) | set(held.stayed) | set(held.marked)
+        going = set(held.ready) | set(held.stayed)
         discs = service.libraries.discs(source["id"])
         album_of = {p: album for album, pieces in discs.items() for p in pieces}
         sizes: dict[str, int] = {}
@@ -371,14 +383,19 @@ async def show_move(request: web.Request) -> web.Response:
             "to": source["copy_to"],
             "ready": held.ready,
             "stayed": [{"folder": f, "reason": why} for f, why in held.stayed.items()],
-            # Marked as damaged, which stay unless asked for; and how many go with damage that
-            # doesn't mark them, or without the files that are marked (decision 0125).
-            "marked": held.marked,
-            "hurt": sorted((going - set(held.marked)) & service.damage.albums(source["id"]).keys()),
+            # The damaged albums that go as they are, and how many files of others are set
+            # aside (decision 0127).
+            "hurt": sorted(
+                f
+                for f, a in service.damage.albums(source["id"]).items()
+                if f in going and a.how == COPY
+            ),
             "without": {
-                f: len(names)
-                for f, names in service.damage.marks(source["id"]).files.items()
+                f: n
+                for f, a in service.damage.albums(source["id"]).items()
                 if f in going
+                # Those that can't be read are among the files left behind.
+                and (n := sum(1 for x in a.files if x["name"] in a.names and not x["unread"]))
             },
             "waiting": waiting,
             "behind": behind,
@@ -426,19 +443,15 @@ async def move_albums(request: web.Request) -> web.Response:
     the library's profile gives them, then written. Without folders, every one that is ready."""
     service, source = _source(request)
     body = await read_json(
-        request,
-        {"folders": list, "beside": bool, "marked": bool},
-        optional=("folders", "beside", "marked"),
+        request, {"folders": list, "beside": bool}, optional=("folders", "beside")
     )
     if source is None:
         return refuse("not found", NO_LIBRARY, 404)
     held = await asyncio.to_thread(service.held, source)
-    # Those marked as damaged only where the user says so (decision 0125).
-    hurt = held.marked if body.get("marked") else []
-    can = [*held.ready, *held.stayed, *hurt]
+    can = [*held.ready, *held.stayed]
     asked = body.get("folders")
     if asked is None:
-        folders = [*held.ready, *hurt]
+        folders = held.ready
     elif not all(isinstance(f, str) for f in asked):
         return refuse("folders", UNEXPECTED, 422)
     else:
@@ -468,7 +481,6 @@ async def move_albums(request: web.Request) -> web.Response:
         "place": source["mode"],
         # Beside the same release, where that is there already (decision 0108).
         **({"beside": True} if body.get("beside") else {}),
-        **({"marked": True} if body.get("marked") else {}),
     }
     job = service.jobs.add(f"{source['id']}:you", "edit", folders, params)
     if SCHEDULER_KEY in request.app:

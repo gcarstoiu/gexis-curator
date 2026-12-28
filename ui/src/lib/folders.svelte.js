@@ -12,7 +12,7 @@ import { match, loadProposals } from './matching.svelte.js';
  *   acoustid: { files: number, agree: number }, country?: string | null, tracks?: number, media?: string | null,
  *   missing_tracks?: number }} Shown
  * @typedef {{ folder: string, title: string, titled: boolean, artist: string, year: number | null, files: number, formats: string[],
- *   damage?: { files: number, worst: number, marked: 'all' | 'tracks' | 'none' } | null,
+ *   damage?: { files: number, worst: number, how: 'waits' | 'copy' | 'tracks' | 'release' | null, aside: number } | null,
  *   unread: string[], broken?: string[], proposal: number | null, state: string, place: 'identify' | 'library', hand: boolean, named: boolean,
  *   release: Shown | null, candidates: boolean, to: string[], mapped: number,
  *   extra: string[], error: string | null, undo: boolean, pieces: string[], piece_files: number[], apart: string | null,
@@ -92,15 +92,21 @@ export function stateOf(r) {
  * How many folders each of Identify's chips counts; todo: those to identify, which Home and
  * the menu count (decision 0083); all: with those ready to go into the library and those that
  * couldn't, everything that asks something of the user (decision 0105). One being looked up,
- * written or copied asks nothing. @param {FolderRow[]} rows
+ * written or copied asks nothing. A damaged one is in none of them while it is set aside or
+ * waits for a choice (decision 0127); decide: those that wait. held: which are, where the page
+ * knows better than the rows. @param {FolderRow[]} rows @param {(row: FolderRow) => boolean} [held]
  */
-export function identifyCounts(rows) {
+export function identifyCounts(rows, held = (r) => r.damage?.how === 'waits' || r.damage?.how === 'release') {
   /** @type {Record<string, number>} */
-  const out = { todo: 0, all: 0, done: 0, unread: 0 };
+  const out = { todo: 0, all: 0, done: 0, unread: 0, decide: 0 };
   for (const r of rows) {
     const chip = CHIP_OF[stateOf(r)];
-    out[chip] = (out[chip] ?? 0) + 1;
     out.unread += r.unread.length + (r.broken?.length ?? 0);
+    if (!['done', 'kept', 'way'].includes(chip) && held(r)) {
+      out.decide += r.damage?.how === 'waits' ? 1 : 0;
+      continue;
+    }
+    out[chip] = (out[chip] ?? 0) + 1;
     if (['done', 'kept', 'way'].includes(chip)) continue;
     out.all += 1;
     if (chip !== 'ready' && !(chip === 'stuck' && r.place === 'library')) out.todo += 1;

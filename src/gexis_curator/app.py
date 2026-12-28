@@ -390,7 +390,7 @@ def create_app(
     undo = UndoStore(conn, config.config_dir / "undo-images")
     # Covers uploaded from a browser, kept until the undo records are cleared (Phase 12).
     app[UPLOADS_KEY] = config.config_dir / "uploads"
-    # What is damaged of the music, and marked (decision 0125).
+    # What is damaged of the music, and what happens to it (decision 0127).
     app[damage.DAMAGE_KEY] = damage.DamageService(libraries, app[MATCH_KEY], settings)
     app[MATCH_KEY].damaged = app[damage.DAMAGE_KEY].albums
     app[APPLY_KEY] = ApplyService(

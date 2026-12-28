@@ -1,32 +1,47 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- The damaged music of a folder (decision 0125; HC-found.dc.html on the canvas): how many
-     files are damaged and how likely that is heard; from how likely on they mark their album,
-     which then isn't copied into the library; and each album with its damaged files, how much
-     of each is lost, and where. An album is marked whole, as it is replaced as one; of single
-     tracks in one folder, those tracks are. Either way can be changed here. -->
+<!-- The damaged music of a folder (decisions 0125 and 0127; DC-damaged.dc.html on the canvas):
+     what happens to each level of damage, and to one album or one track where the user says
+     otherwise: it goes into the library all the same, or it is set aside, which leaves it where
+     it is. Each album shows its tracks, those that go and those that stay. -->
 <script>
   import { api, isOk } from '../../lib/api.js';
   import { failed, sentence } from '../../lib/toast.svelte.js';
-  import { damage, loadDamage, GRADES, mark, markFrom, broken } from '../../lib/damage.svelte.js';
+  import { damage, loadDamage, GRADES, chooseLevel, chooseFor, outcome, broken } from '../../lib/damage.svelte.js';
   import QuarantineSheet from '../shared/QuarantineSheet.svelte';
 
   /** @typedef {import('../../lib/damage.svelte.js').DamagedAlbum} DamagedAlbum */
   /** @typedef {import('../../lib/damage.svelte.js').DamagedFile} DamagedFile */
-  /** changed: the marks did, which Identify's rows say too. @type {{ library: number, check: () => void, changed: () => Promise<any> }} */
+  /** @typedef {import('../../lib/damage.svelte.js').Choice} Choice */
+  /** changed: what goes into the library did. @type {{ library: number, check: () => void, changed: () => void }} */
   let { library, check, changed } = $props();
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
   const count = (/** @type {number} */ x, /** @type {string} */ one) => `${n(x)} ${x === 1 ? one : one + 's'}`;
   const data = $derived(damage.library === library ? damage.data : null);
   const goes = $derived(data?.goes ?? null);
-  const taken = $derived(goes === 'move' ? 'moved' : 'copied');
+  const Goes = $derived(goes === 'move' ? 'Move' : 'Copy');
+  const gone = $derived(goes === 'move' ? 'moved' : 'copied');
   const plays = $derived(data ? data.grades[1] + data.grades[2] + data.grades[3] : 0);
   const silent = $derived(data?.grades[4] ?? 0);
   const hurt = $derived(plays + silent);
 
+  // The level whose albums are shown, and what comes of them: each all of them to begin with.
   let only = $state(0);
+  let kind = $state('');
   const STEP = 100;
   let cap = $state(STEP);
-  const rows = $derived((data?.rows ?? []).filter((r) => !only || r.worst === only));
+  const ofLevel = $derived((data?.rows ?? []).filter((r) => !only || r.worst === only));
+  const kinds = $derived.by(() => {
+    /** @type {Record<string, number>} */
+    const out = { '': ofLevel.length };
+    for (const r of ofLevel) out[outcome(r)] = (out[outcome(r)] ?? 0) + 1;
+    return out;
+  });
+  const KINDS = $derived(/** @type {[string, string][]} */ ([['', 'All'], ['waits', 'To decide'], ['release', 'Release set aside'], ['tracks', 'Tracks set aside'], ['copy', `${gone === 'moved' ? 'Moved' : 'Copied'} anyway`]]));
+  const rows = $derived(ofLevel.filter((r) => !kind || outcome(r) === kind));
+  // The last of a kind was given another choice: its list isn't left empty.
+  $effect(() => {
+    if (kind && !kinds[kind]) kind = '';
+  });
 
   /** The albums opened, with their files once read. @type {Record<string, DamagedFile[] | null>} */
   let open = $state.raw({});
@@ -48,32 +63,52 @@
     busy = what;
     const result = await asked;
     if (!isOk(result.status)) failed(result, 'That wasn’t kept');
-    await Promise.all([loadDamage(), changed(), ...folders.filter((f) => f in open).map(read)]);
+    await Promise.all([loadDamage(), ...folders.filter((f) => f in open).map(read)]);
     busy = '';
+    changed();
   }
-  /** @param {DamagedAlbum} r @param {'all' | 'tracks' | 'none' | undefined} how */
-  const set = (r, how) => keep(r.folder, mark(library, [r.folder], how ? { how } : {}), [r.folder]);
-  /** @param {DamagedAlbum} r @param {DamagedFile} f */
-  const tick = (r, f) => keep(r.folder, mark(library, [r.folder], { name: f.name, on: !f.marked }), [r.folder]);
-  const FROM = /** @type {[number, string][]} */ ([
-    [1, 'damaged at all'],
-    [2, 'probably audible, or worse'],
-    [3, 'clearly audible, or worse'],
-  ]);
+  /** @param {number} level @param {Choice} how */
+  const forLevel = (level, how) => data?.levels[level] !== how && keep(`level ${level}`, chooseLevel(library, level, how), Object.keys(open));
+  /** @param {DamagedAlbum} r @param {Choice | undefined} how */
+  const forAlbum = (r, how) => keep(r.folder, chooseFor(library, r.folder, how ? { how } : {}), [r.folder]);
+  /** @param {DamagedAlbum} r @param {DamagedFile} f @param {boolean} aside */
+  const forTrack = (r, f, aside) => (f.how === 'aside') !== aside || f.how === null ? keep(r.folder, chooseFor(library, r.folder, { name: f.name, aside }), [r.folder]) : null;
+  const WAYS = $derived(/** @type {[Choice, string][]} */ ([['copy', `${Goes} anyway`], ['tracks', 'Set tracks aside'], ['release', 'Set release aside']]));
+  const count_ = $derived({
+    aside: (data?.rows ?? []).filter((r) => r.how === 'release').length,
+    tracks: (data?.rows ?? []).reduce((sum, r) => sum + r.aside.length, 0),
+    waits: (data?.rows ?? []).filter((r) => r.how === 'waits').length,
+    whole: (data?.rows ?? []).filter((r) => outcome(r) === 'copy').length,
+    part: (data?.rows ?? []).filter((r) => outcome(r) === 'tracks').length,
+  });
+  /** What the choices make of it all. */
+  const sums = $derived.by(() => {
+    const { aside, tracks, waits, whole, part } = count_;
+    const stay = [aside ? count(aside, 'release') : '', tracks ? count(tracks, 'single track') : ''].filter(Boolean).join(' and ');
+    const go = [whole ? `${n(whole)} as ${whole === 1 ? 'it is' : 'they are'}` : '', part ? `${n(part)} without the tracks set aside` : ''].filter(Boolean).join(', ');
+    return {
+      head: stay ? `${stay} ${aside + tracks === 1 ? 'is' : 'are'} set aside.` : waits ? `${count(waits, 'release')} ${waits === 1 ? 'waits' : 'wait'} for your choice.` : 'Nothing is set aside.',
+      rest: [
+        stay ? `${aside + tracks === 1 ? 'It stays' : 'They stay'} where ${aside + tracks === 1 ? 'it is' : 'they are'} and ${aside + tracks === 1 ? 'isn’t' : 'aren’t'} ${gone}.` : '',
+        stay && waits ? `${count(waits, 'release')} ${waits === 1 ? 'waits' : 'wait'} for your choice.` : '',
+        go ? `In To do again: ${go}.` : '',
+      ].filter(Boolean).join(' '),
+    };
+  });
 
-  /** What of an album is marked. @param {DamagedAlbum} r */
-  const markedSays = (r) => (r.marked === 'all' ? (r.loose ? 'Whole folder marked' : 'Whole album marked') : r.marked === 'tracks' ? `${count(r.names, 'track')} marked` : 'Not marked');
-  /** Why it is, or isn't. @param {DamagedAlbum} r */
-  const reason = (r) =>
-    r.by_hand
-      ? 'Marked as you chose.'
-      : r.loose
-        ? r.marked === 'none'
-          ? 'Single tracks of many albums, none of them damaged enough to be marked.'
-          : 'Single tracks of many albums, so only those damaged enough are marked.'
-        : r.marked === 'all'
-          ? `${r.damaged === 1 ? 'Its damaged track is' : 'One of its tracks is'} damaged enough, so the whole album is marked: an album is replaced as one.`
-          : 'None of its tracks is damaged enough to mark the album.';
+  /** What comes of an album, on its label. @param {DamagedAlbum} r */
+  const tagOf = (r) => {
+    const how = outcome(r);
+    return how === 'waits' ? 'To decide' : how === 'release' ? (r.loose ? 'Folder set aside' : 'Release set aside') : how === 'tracks' ? `${count(r.aside.length, 'track')} set aside` : `${gone === 'moved' ? 'Moved' : 'Copied'} anyway`;
+  };
+  /** Its tracks one by one, where they aren't too many. @param {DamagedAlbum} r */
+  const strip = (r) => {
+    if (r.loose || r.tracks > 60) return [];
+    const aside = new Set(r.aside);
+    return Array.from({ length: r.tracks }, (_, i) => ({ n: r.numbers?.[i] ?? i + 1, cls: r.how === 'waits' ? 'is-un' : r.how === 'release' || aside.has(i + 1) ? 'is-no' : 'is-go' }));
+  };
+  /** @param {DamagedAlbum} r */
+  const goesSay = (r) => (r.how === 'waits' ? `nothing is ${gone} yet` : r.how === 'release' ? `nothing is ${gone}` : `${n(r.tracks - r.aside.length)} of ${n(r.tracks)} ${gone}`);
   /** @param {string} name */
   const leaf = (name) => name.slice(name.lastIndexOf('/') + 1).replace(/\.\w{2,5}$/, '');
   /** A folder of single tracks has no album's name. @param {DamagedAlbum} r */
@@ -111,70 +146,89 @@
     </p>
     <button type="button" class="cq-btn {data.unplayed ? 'cq-btn--quiet' : 'cq-btn--ghost'}" onclick={check}>{data.unplayed ? 'Health check…' : 'Check again…'}</button>
   </div>
-  {#if hurt}
-    <div class="dm-grades">
+  {#if hurt && goes}
+    <div class="dm-card">
+      <p class="dm-lead"><strong>{count_.waits === data.rows.length ? 'What should happen to damaged releases?' : 'What happens to damaged releases.'}</strong> {count_.waits ? 'They aren’t in To do until you choose.' : ''} Each release goes by its worst track. What a later check finds goes by this too, until you choose otherwise for a release or a track.</p>
       {#each [1, 2, 3, 4] as g (g)}
-        <button type="button" class="dm-grade {only === g ? 'is-on' : ''}" style="--g: {GRADES[g][2]};" aria-pressed={only === g ? 'true' : 'false'} disabled={!data.grades[g]} onclick={() => ((only = only === g ? 0 : g), (cap = STEP))}><b>{n(data.grades[g])}</b><span>{GRADES[g][0]}</span><small>{GRADES[g][1]}</small></button>
-      {/each}
-    </div>
-    {#if goes}
-      <div class="dm-foot">
-        <div class="dm-from">
-          <span id="dm-from">Mark music that is</span>
-          <div class="cq-seg" role="group" aria-labelledby="dm-from">
-            {#each FROM as [id, label] (id)}<button type="button" class={data.from === id ? 'is-on' : ''} aria-pressed={data.from === id ? 'true' : 'false'} disabled={!!busy} onclick={() => data.from !== id && keep('from', markFrom(library, id), Object.keys(open))}>{label}</button>{/each}
+        <div class="dm-level">
+          <button type="button" class="dm-of {only === g ? 'is-on' : ''}" aria-pressed={only === g ? 'true' : 'false'} disabled={!data.albums[g]} onclick={() => ((only = only === g ? 0 : g), (cap = STEP))}>
+            <span class="dm-badge" style="--g: {GRADES[g][2]};"><i></i>{GRADES[g][0]}</span>
+            <small>{data.grades[g] ? count(data.grades[g], 'track') : 'No track'}.{data.albums[g] ? ` ${count(data.albums[g], 'release')} ${data.albums[g] === 1 ? 'goes' : 'go'} by this level.` : ''} {GRADES[g][1]}.</small>
+          </button>
+          <div class="cq-seg dm-seg" role="group" aria-label={GRADES[g][0]}>
+            {#each WAYS as [id, label] (id)}<button type="button" class={data.levels[g] === id ? (id === 'copy' ? 'is-on is-go' : 'is-on is-no') : ''} aria-pressed={data.levels[g] === id ? 'true' : 'false'} disabled={!!busy} onclick={() => forLevel(g, id)}>{label}</button>{/each}
           </div>
         </div>
-        <p>
-          <strong>{data.marked.albums || !data.marked.files ? count(data.marked.albums, 'album') : ''}{data.marked.albums && data.marked.files ? ' and ' : ''}{data.marked.files ? count(data.marked.files, 'single track') : ''} {data.marked.albums + data.marked.files === 1 ? 'is' : 'are'} marked.</strong>
-          Marked music stays where it is and isn’t {taken}, until you replace it or take the mark off.
-        </p>
-        <a class="cq-btn cq-btn--quiet dm-save" href="/api/libraries/{library}/damage/list" download>Save the list</a>
-      </div>
-    {:else}
-      <div class="cq-row"><a class="cq-btn cq-btn--quiet dm-save" href="/api/libraries/{library}/damage/list" download>Save the list</a></div>
-    {/if}
-    {#if only}<p class="cq-hint" style="margin: 0;">{count(rows.length, 'folder')} whose worst file is {GRADES[only][0].toLowerCase().replace('doesn’t play', 'one that doesn’t play')}. <button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;" onclick={() => (only = 0)}>Show all</button></p>{/if}
-    <div class="dm-list {goes ? '' : 'is-plain'}">
+      {/each}
+    </div>
+    <div class="dm-top">
+      <p><strong>{sums.head}</strong> {sums.rest}</p>
+      <a class="cq-btn cq-btn--quiet dm-save" href="/api/libraries/{library}/damage/list" download>Save the list</a>
+    </div>
+    <div class="dm-kinds" role="group" aria-label="Show">
+      {#each KINDS as [id, label] (id)}{#if !id || kinds[id]}<button type="button" class="dm-kind {kind === id ? 'is-on' : ''}" aria-pressed={kind === id ? 'true' : 'false'} onclick={() => ((kind = id), (cap = STEP))}>{label} <b>{n(kinds[id] ?? 0)}</b></button>{/if}{/each}
+      {#if only}<span class="dm-badge" style="--g: {GRADES[only][2]};"><i></i>{GRADES[only][0]}</span><button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;" onclick={() => (only = 0)}>Show every level</button>{/if}
+    </div>
+  {:else if hurt}
+    <div class="cq-row"><a class="cq-btn cq-btn--quiet dm-save" href="/api/libraries/{library}/damage/list" download>Save the list</a></div>
+  {/if}
+  {#if hurt}
+    <div class="dm-list">
       {#each rows.slice(0, cap) as r (r.folder)}
         {@const isOpen = r.folder in open}
         {@const files = open[r.folder]}
+        {@const how = outcome(r)}
+        {@const tracks = goes ? strip(r) : []}
         <div class="dm-row {isOpen ? 'is-open' : ''}">
           <div class="dm-main">
-            {#if goes}<button type="button" class="cq-check {r.marked === 'all' ? 'is-on' : ''} {r.marked === 'tracks' ? 'is-mixed' : ''}" role="checkbox" aria-checked={r.marked === 'all' ? 'true' : r.marked === 'tracks' ? 'mixed' : 'false'} aria-label="Mark {folderOf(r)}" disabled={busy === r.folder} onclick={() => set(r, r.marked === 'none' ? (r.loose ? 'tracks' : 'all') : 'none')}><span class="cq-check__box"></span></button>{/if}
             <button type="button" class="dm-name" aria-expanded={isOpen ? 'true' : 'false'} onclick={() => toggle(r.folder)}><strong>{folderOf(r)}</strong><span class="cq-path">{r.folder}</span></button>
-            <div class="dm-say"><span class="dm-badge" style="--g: {GRADES[r.worst][2]};"><i></i>{GRADES[r.worst][0]}{r.damaged > 1 ? ', at worst' : ''}</span><span>{n(r.damaged)} of {count(r.tracks, 'track')} damaged</span></div>
-            {#if goes}<span class="dm-mark {r.marked === 'none' ? '' : 'is-on'}">{markedSays(r)}</span>{/if}
+            <span class="dm-badge" style="--g: {GRADES[r.worst][2]};"><i></i>{n(r.damaged)} of {count(r.tracks, 'track')} damaged · {r.damaged > 1 ? 'at worst ' : ''}{GRADES[r.worst][0].toLowerCase()}</span>
+            {#if goes}<span class="dm-out"><span class="dm-mark {how === 'copy' ? 'is-go' : how === 'waits' ? '' : 'is-no'}">{tagOf(r)}</span>{#if how !== 'waits'}<small>{r.by_hand ? 'your choice' : 'by its level'}</small>{/if}</span>{/if}
+            <button type="button" class="cq-btn cq-btn--quiet" aria-label="{isOpen ? 'Close' : goes ? 'Change' : 'Show'} {folderOf(r)}" onclick={() => toggle(r.folder)}>{isOpen ? 'Close' : goes ? 'Change' : 'Show'}</button>
           </div>
+          {#if goes}
+            <div class="dm-strip">
+              {#each tracks as t, i (i)}<i class={t.cls}>{t.n}</i>{/each}
+              <span>{goesSay(r)}</span>
+            </div>
+          {/if}
           {#if isOpen}
             <div class="dm-body">
-              {#if goes}<p class="cq-hint" style="margin: 0;">{reason(r)}</p>{/if}
+              {#if goes}
+                <div class="dm-one">
+                  <strong>{r.loose ? 'The folder' : 'The release'}</strong>
+                  <div class="cq-seg dm-seg" role="group" aria-label={folderOf(r)}>
+                    {#each WAYS as [id, label] (id)}<button type="button" class={r.how === id ? (id === 'copy' ? 'is-on is-go' : 'is-on is-no') : ''} aria-pressed={r.how === id ? 'true' : 'false'} disabled={!!busy} onclick={() => r.how !== id && forAlbum(r, id)}>{r.loose && id === 'release' ? 'Set folder aside' : label}</button>{/each}
+                  </div>
+                </div>
+              {/if}
               {#if !files}
                 <p class="cq-hint" role="status" style="margin: 0;">Reading its files…</p>
               {:else}
-                <div>
-                  {#each files as f (f.name)}
-                    <div class="dm-trk {goes ? '' : 'is-plain'}">
-                      {#if goes}<button type="button" class="cq-check {f.marked ? 'is-on' : ''}" role="checkbox" aria-checked={f.marked ? 'true' : 'false'} aria-label="Mark {f.name}" disabled={busy === r.folder} onclick={() => tick(r, f)}><span class="cq-check__box"></span></button>{/if}
-                      <div class="dm-file">{leaf(f.name)}<small>{f.format}{f.length ? ` · ${Math.floor(f.length / 60)}:${String(Math.round(f.length % 60)).padStart(2, '0')}` : ''}</small></div>
-                      <div class="dm-where" style="--g: {GRADES[f.grade][2]};">
-                        {#if f.grade < 4}<div class="dm-line" role="img" aria-label="Where it is damaged">{#each spots(f) as [at, took], i (i)}<i style="left: {Math.min(99.4, at * 100)}%; width: {took * 100}%;"></i>{/each}</div>{/if}
-                        <small>{broken(f)}</small>
-                      </div>
-                      <span class="dm-badge" style="--g: {GRADES[f.grade][2]};"><i></i>{GRADES[f.grade][0]}</span>
+                {#each files as f (f.name)}
+                  <div class="dm-trk {goes ? '' : 'is-plain'}">
+                    <div class="dm-file">{leaf(f.name)}<small>{f.format}{f.length ? ` · ${Math.floor(f.length / 60)}:${String(Math.round(f.length % 60)).padStart(2, '0')}` : ''}</small></div>
+                    <div class="dm-where" style="--g: {GRADES[f.grade][2]};">
+                      <span class="dm-badge"><i></i>{GRADES[f.grade][0]}</span>
+                      {#if f.grade < 4}<div class="dm-line" role="img" aria-label="Where it is damaged">{#each spots(f) as [at, took], i (i)}<i style="left: {Math.min(99.4, at * 100)}%; width: {took * 100}%;"></i>{/each}</div>{/if}
+                      <small>{broken(f)}</small>
                     </div>
-                  {/each}
-                </div>
-                {#if r.tracks > r.damaged}<p class="cq-hint" style="margin: 0;">{r.tracks - r.damaged === 1 ? 'The other track is' : `The other ${n(r.tracks - r.damaged)} tracks are`} {data.unplayed ? 'whole, as far as they were checked' : 'whole'}.</p>{/if}
-                <div class="cq-row">
-                  {#if goes}
-                    {#if r.marked !== 'all'}<button type="button" class="cq-btn cq-btn--quiet" disabled={!!busy} onclick={() => set(r, 'all')}>Mark the whole {r.loose ? 'folder' : 'album'}</button>{/if}
-                    {#if r.marked === 'all'}<button type="button" class="cq-btn cq-btn--quiet" disabled={!!busy} onclick={() => set(r, 'tracks')}>Mark only the {r.damaged === 1 ? 'damaged track' : `${n(r.damaged)} damaged tracks`}</button>{/if}
-                    {#if r.by_hand}<button type="button" class="cq-btn cq-btn--ghost" disabled={!!busy} onclick={() => set(r, undefined)}>Leave it to the setting above</button>{/if}
-                  {:else}
-                    <button type="button" class="cq-btn cq-btn--quiet" onclick={() => quarantine(r)}>Put {files.length === 1 ? 'it' : 'them'} in quarantine…</button>
-                  {/if}
-                </div>
+                    {#if goes && f.stays}
+                      <small class="dm-stays">It can’t be opened, so it stays where it is, whatever you choose.</small>
+                    {:else if goes}
+                      <div class="cq-seg dm-seg" role="group" aria-label={leaf(f.name)}>
+                        <button type="button" class={f.how === 'copy' ? 'is-on is-go' : ''} aria-pressed={f.how === 'copy' ? 'true' : 'false'} disabled={!!busy} onclick={() => forTrack(r, f, false)}>{Goes} anyway</button>
+                        <button type="button" class={f.how === 'aside' ? 'is-on is-no' : ''} aria-pressed={f.how === 'aside' ? 'true' : 'false'} disabled={!!busy} onclick={() => forTrack(r, f, true)}>Set aside</button>
+                      </div>
+                    {/if}
+                  </div>
+                {/each}
+                {#if r.tracks > r.damaged}<p class="cq-hint" style="margin: 0;">{r.tracks - r.damaged === 1 ? 'The other track is' : `The other ${n(r.tracks - r.damaged)} tracks are`} {data.unplayed ? 'whole, as far as they were checked' : 'whole'}.{r.loose && goes ? ' These are single tracks of many albums, so a level only ever sets the damaged ones aside.' : ''}</p>{/if}
+                {#if !goes}
+                  <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={() => quarantine(r)}>Put {files.length === 1 ? 'it' : 'them'} in quarantine…</button></div>
+                {:else if r.by_hand}
+                  <div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost" disabled={!!busy} onclick={() => forAlbum(r, undefined)}>Go by its level again</button></div>
+                {/if}
               {/if}
             </div>
           {/if}
@@ -191,52 +245,65 @@
 <style>
   .dm-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); }
   .dm-top p { margin: 0; flex: 1 1 340px; color: var(--ink-body); font-size: 15px; }
-  .dm-top strong { color: var(--ink); }
-  .dm-grades { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-  .dm-grade { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; cursor: pointer; }
-  .dm-grade:disabled { cursor: default; opacity: 0.6; }
-  .dm-grade.is-on { border-color: var(--g); box-shadow: inset 0 0 0 1px var(--g); }
-  .dm-grade b { font: 700 22px var(--font-mono); color: var(--g); }
-  .dm-grade span { font-weight: 700; font-size: 15px; }
-  .dm-grade small { font-size: 13px; color: var(--ink-quiet); }
-  .dm-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid rgba(224, 167, 88, 0.45); background: rgba(224, 167, 88, 0.08); }
-  .dm-foot p { margin: 0; flex: 1 1 320px; font-size: 15px; color: var(--ink-body); }
-  .dm-foot strong { color: var(--ink); }
-  .dm-from { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; flex: 1 1 100%; font-size: 15px; }
+  .dm-top strong, .dm-lead strong { color: var(--ink); }
   .dm-save { text-decoration: none; display: inline-flex; align-items: center; color: var(--ink); }
-  .dm-list { border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--fill-card); overflow: hidden; }
-  .dm-row { border-bottom: 1px solid var(--line); }
+  .dm-card, .dm-list { border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--fill-card); overflow: hidden; }
+  .dm-lead { margin: 0; padding: 14px 16px; font-size: 15px; color: var(--ink-body); }
+  .dm-level { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--line); }
+  .dm-of { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .dm-of:disabled { cursor: default; }
+  .dm-of.is-on .dm-badge { text-decoration: underline; text-underline-offset: 4px; }
+  .dm-of small { font-size: 14px; color: var(--ink-quiet); }
+  .dm-seg { flex-wrap: nowrap; }
+  .dm-seg .is-go { background: #8fc4d8; color: #10201b; }
+  .dm-seg .is-no { background: #e0a758; color: #1d1406; }
+  .dm-kinds { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .dm-kind { min-height: 38px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line-strong); background: none; color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+  .dm-kind.is-on { background: var(--fill-press); border-color: var(--ink-quiet); }
+  .dm-kind b { font: 600 13px var(--font-mono); color: var(--ink-quiet); margin-left: 4px; }
+  .dm-row { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
   .dm-row:last-child { border-bottom: 0; }
   .dm-row.is-open { background: rgba(233, 238, 242, 0.03); }
-  .dm-main { display: grid; grid-template-columns: 44px minmax(0, 1.1fr) minmax(0, 1fr) 150px; gap: 12px; align-items: center; padding: 8px 16px 8px 8px; }
-  .is-plain .dm-main { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); padding-left: 16px; }
+  .dm-main { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) auto 92px; gap: 6px 14px; align-items: center; }
   .dm-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 4px 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
   .dm-name strong { font-size: 16px; }
   .dm-name .cq-path { font-size: 13px; color: var(--ink-quiet); }
-  .dm-say { display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--ink-body); }
   .dm-badge { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; font-size: 14px; color: var(--g); }
   .dm-badge i { width: 9px; height: 9px; border-radius: 50%; background: var(--g); flex: none; }
-  .dm-mark { justify-self: end; font-size: 14px; font-weight: 600; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--line-strong); color: var(--ink-quiet); }
-  .dm-mark.is-on { color: #e0a758; border-color: rgba(224, 167, 88, 0.5); background: rgba(224, 167, 88, 0.08); }
-  .dm-body { padding: 0 16px 16px 64px; display: flex; flex-direction: column; gap: 10px; }
-  .is-plain .dm-body { padding-left: 16px; }
-  .dm-trk { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.25fr) 150px; gap: 6px 14px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; }
-  .dm-trk.is-plain { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) 150px; }
-  .dm-trk:first-child { border-top: 0; }
+  .dm-out { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .dm-out small { font-size: 13px; color: var(--ink-quiet); }
+  .dm-mark { font-size: 14px; font-weight: 700; padding: 6px 12px; border-radius: 99px; border: 1px dashed var(--line-strong); color: var(--ink-body); white-space: nowrap; }
+  .dm-mark.is-go { border: 1px solid #8fc4d8; color: #8fc4d8; }
+  .dm-mark.is-no { border: 1px solid #e0a758; background: #e0a758; color: #1d1406; }
+  .dm-strip { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 14px; color: var(--ink-body); }
+  .dm-strip i { min-width: 26px; height: 26px; padding: 0 4px; box-sizing: border-box; border-radius: 6px; display: grid; place-items: center; font: 700 12px var(--font-mono); }
+  .dm-strip .is-go { background: #8fc4d8; color: #10201b; }
+  .dm-strip .is-no { background: #e0a758; color: #1d1406; }
+  .dm-strip .is-un { border: 1px dashed var(--ink-quiet); color: var(--ink-body); }
+  .dm-strip i + span { margin-left: 8px; }
+  .dm-body { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--r-md); background: rgba(8, 12, 16, 0.28); }
+  .dm-one { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; }
+  .dm-trk { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) 230px; gap: 6px 16px; align-items: center; padding: 10px 0 0; border-top: 1px solid var(--line); font-size: 15px; }
+  .dm-trk .dm-seg, .dm-one .dm-seg { justify-self: end; }
+  .dm-trk.is-plain { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); }
   .dm-trk small { display: block; font-size: 13px; color: var(--ink-quiet); }
+  .dm-trk .dm-stays { font-size: 14px; color: var(--ink-body); }
   .dm-file { min-width: 0; overflow-wrap: anywhere; }
-  .dm-line { position: relative; height: 16px; border-radius: 4px; background: var(--fill-raised); overflow: hidden; margin-bottom: 3px; }
+  .dm-line { position: relative; height: 16px; border-radius: 4px; background: var(--fill-raised); overflow: hidden; margin: 3px 0; }
   .dm-line i { position: absolute; top: 0; bottom: 0; min-width: 3px; background: var(--g); }
+  @media (max-width: 900px) {
+    .dm-level, .dm-one, .dm-trk, .dm-trk.is-plain { grid-template-columns: minmax(0, 1fr); }
+    .dm-seg, .dm-trk .dm-seg, .dm-one .dm-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); justify-self: stretch; }
+    .dm-seg button { padding: 4px 6px; font-size: 14px; line-height: 1.2; min-height: 48px; }
+    .dm-main { grid-template-columns: minmax(0, 1fr) auto; }
+    .dm-main > .dm-badge { grid-column: 1 / -1; grid-row: 2; }
+    .dm-out { align-items: flex-end; }
+    .dm-main > .cq-btn { grid-column: 1 / -1; }
+  }
   @media (max-width: 640px) {
-    .dm-top .cq-btn, .dm-foot .cq-btn { flex: 1 1 100%; justify-content: center; }
-    .dm-grades { grid-template-columns: 1fr 1fr; }
-    .dm-from .cq-seg { width: 100%; flex-direction: column; }
-    .dm-main { grid-template-columns: 40px minmax(0, 1fr); gap: 6px 10px; padding: 10px 12px 12px 4px; }
-    .is-plain .dm-main { grid-template-columns: minmax(0, 1fr); padding-left: 12px; }
-    .dm-list:not(.is-plain) .dm-say, .dm-mark { grid-column: 2; justify-self: start; }
-    .dm-body, .is-plain .dm-body { padding: 0 12px 14px 4px; }
-    .dm-trk { grid-template-columns: 40px minmax(0, 1fr); }
-    .dm-trk.is-plain { grid-template-columns: minmax(0, 1fr); }
-    .dm-trk:not(.is-plain) > .dm-where, .dm-trk:not(.is-plain) > .dm-badge { grid-column: 2; }
+    .dm-top .cq-btn { flex: 1 1 100%; justify-content: center; }
+    .dm-card, .dm-list { margin: 0; }
+    .dm-level, .dm-row { padding-left: 12px; padding-right: 12px; }
+    .dm-body { padding: 12px 10px; }
   }
 </style>

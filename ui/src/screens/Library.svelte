@@ -28,7 +28,7 @@
   import { sources, sourcesLost, loadMoving } from '../lib/moving.svelte.js';
   import { andList } from '../lib/players.svelte.js';
   import { match, region } from '../lib/matching.svelte.js';
-  import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, coverShown, coverMissed, status } from '../lib/albums.svelte.js';
+  import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, coverShown, coverMissed, status, hurtOf } from '../lib/albums.svelte.js';
   import { releaseFacts, LABELS, audioLine, loudnessLine, showDate } from '../lib/tags.js';
   import { shownLyrics } from '../lib/lyrics.svelte.js';
   import FilterBar from './library/FilterBar.svelte';
@@ -612,6 +612,10 @@
   {@const list = ACTIONS.filter(([id]) => couldUse(a, id, needCtx))}
   {#if list.length}<span class="lb-needs">{#each list as [id, label, lacks] (id)}<span class="lb-need" style="background: {COLOR[id]}26;" title="{label}: {lacks}">{@html icon(id)}<span class="cq-visually-hidden">{label}: {lacks}</span></span>{/each}</span>{/if}
 {/snippet}
+{#snippet markOf(/** @type {Album} */ a)}
+  {@const mark = hurtOf(a)}
+  {#if mark}<span class="lb-tag {mark.cls}" title={mark.line}>{mark.tag}</span>{/if}
+{/snippet}
 {#snippet cover(/** @type {Album} */ a, /** @type {string} */ none)}
   {@const url = coverShown(a, true)}
   <span class="lb-cover {url ? '' : 'is-none'}"
@@ -888,6 +892,7 @@
                     {@render cover(a, 'No cover')}
                     <span class="lb-t">{titled(a)}</span>
                     <span class="lb-m">{meta(a)}</span>
+                    {@render markOf(a)}
                     {#if w}<span class="lb-why">{w}</span>{/if}
                     {@render needsOf(a)}
                   </button>
@@ -909,6 +914,7 @@
                     <span class="lb-cell">
                       <span class="lb-t">{titled(a)}</span>
                       <span class="lb-mob"><span class="lb-m">{meta(a)}</span>{@render needsOf(a)}</span>
+                      {@render markOf(a)}
                       {#if w}<span class="lb-why">{w}</span>{/if}
                     </span>
                     <span class="lb-c">{a.artist || 'No artist tag'}</span>

@@ -402,6 +402,10 @@
       // Where two folders have some, each says which it is.
       items.push({ id: `stuck-${s.library}`, n: s.stuck, title: `${s.stuck === 1 ? 'album wasn’t' : 'albums weren’t'} ${s.mode === 'copy' ? 'copied' : 'moved'} into the library`, meta: `${stuck.length > 1 ? `From ${s.folder}: ` : ''}Identify says why, for each.`, dot: 'is-warn', go: () => ((identifyIn.id = s.library), (identifyIn.show = 'stuck'), go('identify')) });
     }
+    // Damaged releases that wait for a choice (decision 0127).
+    for (const s of sources().filter((x) => x.waits)) {
+      items.push({ id: `damaged-${s.library}`, n: s.waits, title: s.waits === 1 ? 'damaged release to decide about' : 'damaged releases to decide about', meta: `${s.waits === 1 ? 'It isn’t' : 'They aren’t'} ${s.mode === 'copy' ? 'copied' : 'moved'} until you choose what happens to ${s.waits === 1 ? 'it' : 'them'}.`, dot: 'is-warn', go: () => ((identifyIn.id = s.library), (identifyIn.show = 'damaged'), go('identify')) });
+    }
     const inUse = incoming ? (incoming.sure ?? 0) + (incoming.picked ?? 0) : 0;
     const inPick = incoming ? (incoming.review ?? 0) + (incoming.working ?? 0) + (incoming.failed ?? 0) : 0;
     if (library?.watch?.library && inUse + inPick) {

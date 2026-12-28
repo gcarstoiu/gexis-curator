@@ -17,7 +17,7 @@ import { heldBy } from './jobs.svelte.js';
  *   looked?: { state: string, instrumental: number } | null, analysed?: string | null, written?: string | null,
  *   waits?: string | null, asked?: string[],
  *   rename?: boolean, to?: string | null, unsure?: boolean, beside?: boolean, stays?: string | null, edition?: string, bare?: boolean, twice?: boolean,
- *   loose?: boolean, place?: 'identify' | 'library', discs?: number, strays?: number, split?: number, albumartists?: string[],
+ *   hurt?: number, of?: number, loose?: boolean, place?: 'identify' | 'library', discs?: number, strays?: number, split?: number, albumartists?: string[],
  *   words?: { instrumental: number, waiting: number, notfound: number, notlooked: number } | null,
  *   art?: string, mbartists?: string[], old?: number, old_read?: boolean, rates?: number[], depths?: number[], bands?: string[], bpms?: number[],
  *   keys?: string[], moods?: string[] }} Album
@@ -154,6 +154,16 @@ export async function sendEdit(body) {
   return { ok: false, reason: 'Working out the changes is taking long. The album’s page shows when it is written.', edited: 0, refused: [] };
 }
 
+/** An album that came into the library damaged, or without its tracks that were (decision 0127):
+ *  its mark, on its page and in the lists. @param {Album} a
+ *  @returns {{ tag: string, cls: string, line: string } | null} */
+export function hurtOf(a) {
+  const gone = (a.of ?? 0) - a.files;
+  if (gone > 0) return { tag: `${a.files} of ${a.of} tracks`, cls: 'is-aside', line: `${gone === 1 ? 'One of its tracks was' : `${gone} of its tracks were`} set aside as damaged, and stayed in the folder it came from.` };
+  if (a.hurt) return { tag: `${a.hurt} damaged ${a.hurt === 1 ? 'track' : 'tracks'}`, cls: 'is-hurt', line: `${a.hurt === 1 ? 'It plays, but is' : 'They play, but are'} damaged: players skip a moment, or the end is missing.` };
+  return null;
+}
+
 /**
  * What matching made of an album, as a tag and a line; none for an album its files say is
  * matched. @param {Album} a
@@ -175,6 +185,7 @@ export function status(a) {
   }
   if (a.state === 'skipped') return { tag: 'Skipped in Identify', cls: '', line: 'It was skipped in Identify.' };
   if (a.state === 'failed') return { tag: 'Not identified again', cls: '', line: 'A busy service couldn’t finish identifying it again. Try again later.' };
+  if (hurtOf(a)) return hurtOf(a);
   if (a.loose) return { tag: 'Loose tracks', cls: 'is-ok', line: 'Single tracks of different albums, kept together.' };
   if (a.matched) return { tag: 'Identified', cls: 'is-ok', line: 'Its files name a MusicBrainz release.' };
   // In Library without a release: edited by hand, and added by the user (decision 0079).
