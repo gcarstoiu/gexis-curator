@@ -31,6 +31,7 @@ from gexis_curator.proposals import MATCH_KEY, match_hooks
 
 MODES = pytest.mark.parametrize("mode", ["copy", "move"])
 WHOLE = [{"release": "release-Whole", "files": ["0.mp3", "1.mp3", "2.mp3"]}]
+FIVE = {"way": "albums", "album": "Album 5"}
 SONG_5 = "00000005-0000-4000-8000-000000000000"
 
 
@@ -458,18 +459,96 @@ async def test_an_emptied_collection_with_albums_in_its_folder_is_gone(
     assert "Many" not in service.libraries.hinted(away.home, "loose")
 
 
-async def test_another_song_saved_under_the_name_of_one_that_went(
+async def test_a_file_that_went_is_known_when_the_folder_is_looked_at_again(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
     away = await begun(aiohttp_client, tmp_path, "copy")
-    await went(away, singles=single("albums", 3, 4))
     of, number = away.client.app[APPLY_KEY].proposals, (await away.row())["proposal"]
+    _, answer = await away.ask("/songs", file="5.mp3", title="Song 5", artist="Artist 5")
+    await away.ask("/song", file="5.mp3", recording=answer["songs"][0]["recording"])
+    await went(away, singles=single("albums", 3, 4) | {"5.mp3": FIVE})
+    # Found by hand, that one is not recognised again; and of another one more is heard now.
     each = of.found(number) or {}
-    # What was found for 3.mp3 then is another recording than what is found now.
     each["files"]["3.mp3"]["recordings"] = ["another"]
     of.keep_found(number, each)
     await away.identified()
-    assert await left(away) == ("review", ["0.mp3", "1.mp3", "2.mp3", "3.mp3"])
+    assert await left(away) == ("review", ["0.mp3", "1.mp3", "2.mp3"])
+    assert (await away.sheet())["unknown"] == []
+
+    async def saved(song: str, genre: str) -> None:
+        path = away.old / "Many" / song
+        media = MediaFile(str(path))
+        media.genre = genre * 200
+        media.save()
+        await away.client.post(f"/api/libraries/{away.source}/scan", json={})
+        await idle(away.client)
+        await away.identified()
+
+    # Its tags changed, and it is the same song: it went.
+    await saved("4.mp3", "Folk ")
+    assert await left(away) == ("review", ["0.mp3", "1.mp3", "2.mp3"])
+    # Another song was saved under its name.
+    each = of.found(number) or {}
+    each["files"]["4.mp3"]["recordings"] = ["another"]
+    of.keep_found(number, each)
+    await saved("4.mp3", "Jazz ")
+    assert await left(away) == ("review", ["0.mp3", "1.mp3", "2.mp3", "4.mp3"])
+
+
+@MODES
+async def test_songs_taken_along_name_no_collection(
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str
+) -> None:
+    """Whatever compilation their own tags say they are from."""
+    client = await started(aiohttp_client, tmp_path, mode, "music/old")
+    media = MediaFile(str(tmp_path / "music" / "old" / "Many" / "5.mp3"))
+    media.album, media.albumartist, media.track = "Now 45", "Various Artists", 12
+    media.save()
+    away = Away(client, tmp_path)
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await away.identified()
+    await went(away, along=["5.mp3"])
+    assert (await away.sheet())["joins"] is False
+    await went(away, singles=single("together", 3), name="My songs")
+    assert held(away.new)["Many/3.mp3"][1:4] == ("My songs", "Various Artists", 1)
+
+
+async def test_in_place_songs_can_be_where_they_go(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """A folder that is one artist's loose tracks already."""
+    client = await started(aiohttp_client, tmp_path, folder="Duo/Loose tracks")
+    for n in range(3, 6):
+        (tmp_path / "music" / "Duo" / "Loose tracks" / f"{n}.mp3").unlink()
+    for n in range(3):
+        path = tmp_path / "music" / "Duo" / "Loose tracks" / f"{n}.mp3"
+        path.rename(path.with_name(f"Track {n}.mp3"))
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    at = {"folders": ["Duo/Loose tracks"]}
+    await client.post("/api/libraries/1/match", json=at)
+    await idle(client)
+
+    async def its() -> dict[str, Any]:
+        rows = (await (await client.get("/api/libraries/1/matches")).json())["rows"]
+        return next(r for r in rows if r["folder"] == "Duo/Loose tracks")
+
+    before = held(tmp_path / "music")
+    songs = {f"Track {n}.mp3": {"way": "artist", "album": "Whole"} for n in range(3)}
+    sort = f"/api/proposals/{(await its())['proposal']}/sort"
+    done = await client.post(sort, json={"albums": [], "singles": songs})
+    assert done.status == 202, await done.text()
+    await idle(client)
+    assert (await its())["place"] == "library"
+    assert {v[1] for v in held(tmp_path / "music").values()} == {"Loose tracks"}
+    plan = await client.get("/api/libraries/1/match/plan")
+    assert (await plan.json())["albums"] == 0
+    job = (await done.json())["job"]["id"]
+    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
+    await idle(client)
+    assert held(tmp_path / "music") == before
+    assert ((await its())["state"], (await its())["place"]) == ("review", "identify")
 
 
 @MODES

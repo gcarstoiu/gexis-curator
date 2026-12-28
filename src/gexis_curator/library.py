@@ -921,6 +921,16 @@ class Libraries:
             )
         ]
 
+    def as_read(self, library: int, folder: str) -> dict[str, str]:
+        """The size and the time of an album's files as last read, by their names in it: one
+        that is as it was then has the same."""
+        out = {}
+        for at in [folder, *(self.discs(library).get(folder) or [])]:
+            inner = f"{at.rsplit('/', 1)[-1]}/" if at != folder else ""
+            for f in self.rows(library, [at]):
+                out[f"{inner}{f['name']}"] = f"{f['size']} {f['mtime_ns']}"
+        return out
+
     def _kept(
         self,
         library: int,

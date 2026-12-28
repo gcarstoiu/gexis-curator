@@ -1013,6 +1013,11 @@ def _sorted(
     # What went stays noted, for what is left of the folder to be sorted out next, and for an
     # Undo of either; and where the first of it went.
     base["done"] = {**(was.get("done") or {}), **dict.fromkeys(sorted(went), job["id"])}
+    if copies:
+        # As the files were then, to know them by when the folder is looked at again.
+        now = service.libraries.as_read(library, folder)
+        stamps = {f: now[f] for f in went if f in now}
+        base["stamps"] = {**(was.get("stamps") or {}), **stamps}
     if copies and others:
         first = at if collected else others[0]["folder"]
         base["went_to"] = {**(was.get("went_to") or {}), str(job["id"]): first}
@@ -1024,7 +1029,14 @@ def _sorted(
         service.proposals.set_state(found["id"], "applied", kept)
         service.libraries.hint(library, folder, "loose", True)
     else:
-        holds = any(h["files"] for h in detail.get("here") or [])
+        left = {str(f["name"]) for h in detail.get("here") or [] for f in h["files"]}
+        # In the library's own folder, songs can go to the one they are in: they went, and stay.
+        put = {f for f, to in went.items() if not lands and to.rpartition("/")[0] == folder}
+        if put:
+            base["put"] = sorted({*(was.get("put") or []), *put})
+            of_artist = {f for p in chosen["parts"] if p["kind"] == "artist" for f in p["files"]}
+            base["put_loose"] = bool(put & of_artist) or bool(was.get("put_loose"))
+        holds = bool(left - {f.rsplit("/", 1)[-1] for f in base.get("put") or []})
         taken = len(detail["taken"]) + len(chosen.get("copies") or [])
         _what_is_left(service, found, each, base, chosen, taken, holds)
     # Where its songs lie together: the collection's folder, or the folder itself where that is
@@ -1098,6 +1110,8 @@ def _what_is_left(
     asked = [n for n in rest if n not in (chosen.get("stay") or [])]
     if (not asked and detail.get("went_to")) or (not rest and not holds):
         done_with(service, found, detail)
+        if detail.get("put_loose"):
+            service.libraries.hint(library, folder, "loose", True)
         return
     loose = _left(service, library, each, rest, detail["done"])
     if taken:
@@ -1117,7 +1131,9 @@ def _signed(
     which of them changed, or came since what was found was (each), for the next match to take."""
     files = (service.libraries.album(library, folder) or {}).get("files") or []
     names = {str(f["name"]) for f in files}
-    new = unseen_in(service.libraries, library, folder, each, detail.get("done") or {})
+    put = detail.get("put") or []
+    away = {f: job for f, job in (detail.get("done") or {}).items() if f not in put}
+    new = unseen_in(service.libraries, library, folder, each, away)
     changed = sorted({*new, *(names & {*(detail.get("changed") or [])})})
     if changed:
         return {"seen": "", "changed": changed}
@@ -1154,8 +1170,14 @@ def _left(
 
 
 def done_with(service: ApplyService, found: Mapping[str, Any], detail: Mapping[str, Any]) -> None:
-    """Nothing is left to do with a folder of loose tracks: it went, or was copied (0092)."""
+    """Nothing is left to do with a folder of loose tracks: it went, or was copied (0092); or its
+    songs are where they belong in it (put)."""
     more: dict[str, Any] = {"added": True}
+    if detail.get("put"):
+        library, folder = int(found["library"]), str(found["folder"])
+        more["seen"] = service.libraries.signature(library, folder)
+        # One artist's loose tracks; or an album, known by its files' tags.
+        more["collection"] = bool(detail.get("put_loose"))
     if detail.get("went_to"):
         more["copied"] = list(detail["went_to"].values())[-1]
     service.proposals.set_state(found["id"], "applied", {**detail, **more})
@@ -1253,9 +1275,16 @@ def _unsorted(
         service.libraries.hint(library, folder, "loose", False)
     was = applied["loose"]["was"]
     back = {
-        **{k: v for k, v in was.items() if k not in ("done", "went_to")},
+        **{
+            k: v
+            for k, v in was.items()
+            if k not in ("done", "went_to", "stamps", "put", "put_loose")
+        },
         **({"done": done} if done else {}),
         **({"went_to": went_to} if went_to else {}),
+        **({"stamps": now["stamps"]} if done and now.get("stamps") else {}),
+        **({"put": put} if (put := [f for f in now.get("put") or [] if f in done]) else {}),
+        **({"put_loose": True} if put and now.get("put_loose") else {}),
     }
     if "files" not in each:
         # Found by an earlier version: each song is looked at again first.
@@ -1273,8 +1302,9 @@ def _unsorted(
         back |= _signed(service, library, folder, each, asked)
     if found["state"] in ("applying", "working", "editing"):
         # Something else was asked for meanwhile, and comes to it: it finds these to do too.
-        mine = {k: v for k, v in now.items() if k not in ("done", "went_to")}
-        news = {k: back[k] for k in ("done", "went_to", "loose", "changed") if k in back}
+        kept = ("done", "went_to", "stamps", "put", "put_loose")
+        mine = {k: v for k, v in now.items() if k not in kept}
+        news = {k: back[k] for k in (*kept, "loose", "changed") if k in back}
         service.proposals.set_state(found["id"], found["state"], {**mine, **news})
         return
     service.proposals.move(found["id"], folder, "review", back, library=library)

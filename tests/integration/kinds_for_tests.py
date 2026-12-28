@@ -272,6 +272,17 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             "chosen": {"release": "release-Lacks", "cover": None, "changes": [first]},
         }
     # Single tracks of many albums (decision 0097), until the user says it is one album.
+    if subject == "Duo/Loose tracks":
+        its = _known(params, _sorted(params, 0, 1, 2))
+
+        def named(said: Any) -> Any:
+            if isinstance(said, dict):
+                return {named(k): named(v) for k, v in said.items()}
+            if isinstance(said, list):
+                return [named(v) for v in said]
+            return f"Track {said}" if said in ("0.mp3", "1.mp3", "2.mp3") else said
+
+        return dict(named({**seen, "state": "review", "candidates": [], **its}))
     if subject == "Discs":
         whole = _known(params, _sorted(params, *range(5), unknown=["5.mp3"]))
         return dict(_in_discs({**seen, "state": "review", "candidates": [], **whole}))

@@ -1081,16 +1081,20 @@ class MatchService:
         found = self.proposals.find(library, folder) or {}
         was = (self.proposals.found(found["id"]) if found else None) or {}
 
-        def song(of: Mapping[str, Any], name: str) -> Any:
-            return ((of.get("files") or {}).get(name) or {}).get("recordings")
+        def songs(of: Mapping[str, Any], name: str) -> set[str]:
+            return set(((of.get("files") or {}).get(name) or {}).get("recordings") or [])
 
-        # Not a file that is another song now, saved under the name of one that went.
+        now, then = self.libraries.as_read(library, folder), before.get("stamps") or {}
+
+        def the_same(name: str) -> bool:
+            """Not another song saved under the name of one that went: the file is as it was
+            then; or it was changed since, by its tags perhaps, and is known as the same."""
+            if name in then and now.get(name) == then[name]:
+                return True
+            return bool(songs(each, name) & songs(was, name))
+
         here = set(there(each))
-        done = {
-            f: job
-            for f, job in before["done"].items()
-            if f in here and song(each, f) == song(was, f)
-        }
+        done = {f: job for f, job in before["done"].items() if f in here and the_same(f)}
         if not done:
             return {}
         rest = there(each, done)
@@ -1099,8 +1103,8 @@ class MatchService:
         if not rest:
             return None
         loose = {**summary(each, self.limits(library), rest), "went": len(done), "stayed": 0}
-        went_to = {"went_to": before["went_to"]} if before.get("went_to") else {}
-        return {"done": done, "loose": loose, **went_to}
+        kept = {k: before[k] for k in ("went_to", "stamps") if before.get(k)}
+        return {"done": done, "loose": loose, **kept}
 
     def lacking(self, library: int) -> list[dict[str, Any]]:
         """The albums in Library that miss tracks of the release they are identified as, and
@@ -1687,11 +1691,12 @@ def match_hooks(service: MatchService) -> Hooks:
             # were known before. Not any other, or one no one can read would ask for ever.
             old = service.proposals.find(library, folder) or {}
             was = (service.proposals.found(old["id"]) if old else None) or {}
-            back = [*((old.get("detail") or {}).get("changed") or [])]
+            told = (old.get("detail") or {}).get("told") or []
+            back = [f for f in (old.get("detail") or {}).get("changed") or [] if f not in told]
             back += there(was) if "files" in was else []
             unseen = unseen_in(service.libraries, library, folder, each, extra.get("done") or {})
             if late := sorted({*back} & {*unseen}):
-                extra |= {"seen": "", "changed": late}
+                extra |= {"seen": "", "changed": late, "told": late}
         chosen, hand = detail.get("chosen"), _hand(service, library, folder)
         if hand:
             extra["hand"] = hand

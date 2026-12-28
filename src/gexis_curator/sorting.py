@@ -115,10 +115,12 @@ def _collection(of: _Folder) -> tuple[str, int]:
         return "", 0
     files = (of.service.libraries.album(landing["id"], at) or {}).get("files") or []
     tags = [t for f in files if (t := f.get("tags") or {}).get("album")]
-    # One made by an earlier version is known by its files alone.
-    names = Counter(str(t["album"]) for t in tags if t.get("albumartist") == VARIOUS)
-    name = ((theirs.get("chosen") or {}).get("loose") or {}).get("name")
-    name = str(name or (names.most_common(1)[0][0] if names else ""))
+    loose = (theirs.get("chosen") or {}).get("loose")
+    name = str((loose or {}).get("name") or "")
+    if loose is None:
+        # One an earlier version copied is known by its files alone.
+        names = Counter(str(t["album"]) for t in tags if t.get("albumartist") == VARIOUS)
+        name = names.most_common(1)[0][0] if names else ""
     numbers = [int(t.get("track") or 0) for t in tags if t["album"] == name]
     return (name, max(numbers)) if numbers else ("", 0)
 
