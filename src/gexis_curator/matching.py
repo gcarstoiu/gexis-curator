@@ -394,6 +394,10 @@ class _asking:
         _active["now"] = _ready["sources"]
 
 
+# What a service answers one that asks it too often.
+TOO_OFTEN = 429
+
+
 def install_hook(slots: SlotClient, user_agent: str) -> None:
     """Every request urllib3 sends from this worker waits its turn for its host, and
     names the curator; its answer is reported to the limiter."""
@@ -424,6 +428,21 @@ def install_hook(slots: SlotClient, user_agent: str) -> None:
             slots.answered(host, status, wait, time.monotonic() - sent)
 
     pool._make_request = _make_request  # type: ignore[method-assign]
+    whole = pool.urlopen
+
+    def urlopen(self: Any, method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        """Asked again where a service says it is asked too often, each time after the longer
+        wait the limiter gives it then: Discogs counts what came in the last minute, and one
+        refusal lost the whole folder (George's log of 29 December 2026)."""
+        for left in reversed(range(loose.Asked.TRIES)):
+            response = whole(self, method, url, *args, **kwargs)
+            if response.status != TOO_OFTEN or method != "GET" or not left:
+                break
+            response.drain_conn()
+            response.release_conn()
+        return response
+
+    pool.urlopen = urlopen  # type: ignore[method-assign]
 
 
 def _session() -> Any:
@@ -1055,7 +1074,8 @@ class _Folder:
             if first is False and not sources:
                 return []  # no source but MusicBrainz
             if release is not None:
-                return list(tag_album(self.source, search_ids=[release]).candidates)
+                # As text: Discogs numbers its releases, and beets joins them for its log.
+                return list(tag_album(self.source, search_ids=[str(release)]).candidates)
             return list(tag_album(self.source).candidates)
 
     def editions(self, listed: Sequence[Mapping[str, Any]]) -> list[Any]:

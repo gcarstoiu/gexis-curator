@@ -539,6 +539,17 @@
     await loadFolders();
     say(on ? `${leaf(r.folder)} stays where it is, under Kept copies` : `${leaf(r.folder)} is listed again`, { label: 'Undo', go: () => stay(r, !on) });
   }
+  // Those not written as an album of theirs is there already: one of them can be opened and
+  // looked at; all can be left where they are, for good.
+  const already = $derived(filter === 'stuck' ? shown.filter((x) => x.st === 'stuck' && x.r.stuck?.at).map((x) => x.r.folder) : []);
+  /** @param {string[]} folders @param {boolean} on */
+  async function stayAll(folders, on) {
+    const result = await api(`/api/libraries/${library?.id ?? 0}/hints`, { folder: folders[0], folders, hint: 'stay', on });
+    if (!isOk(result.status)) return failed(result, 'That wasn’t kept');
+    openFolder = null;
+    await loadFolders();
+    say(on ? `${count(folders.length, 'album')} left where they are, under Kept copies` : `${count(folders.length, 'album')} listed again`, { label: 'Undo', go: () => stayAll(folders, !on) });
+  }
   // Those left without a sure release, to be looked for again together (0102).
   const afresh = $derived(LEFT[filter] ? shown.filter((x) => ['pick', 'none', 'failed'].includes(x.st) && !broken(x.r)).map((x) => x.r.folder) : []);
   /** Have these go: with a folder music comes from, its sheet says first what each gets (0105).
@@ -869,7 +880,8 @@
       note = 'One of Library’s actions is writing it now. Identify it once that is done.';
       acts.push({ label: 'Open Library', cls: 'cq-btn--quiet', go: () => go('library') });
     } else if (x.st === 'stays') {
-      note = `${whyNot(r)}. You left this one where it is, and it isn’t to do.`;
+      note = `${whyNot(r)}. This one stays where it is, and isn’t to do.`;
+      if (r.stuck?.at) acts.push({ label: 'See the one in Library', cls: 'cq-btn--quiet', go: () => ((albums.open = r.stuck?.at ?? null), go('library')) }, { label: `${!source ? 'Write' : copies_ ? 'Copy' : 'Move'} it beside that one`, cls: 'cq-btn--quiet', go: () => tryAgain([r]) });
       acts.push({ label: 'List it again', cls: 'cq-btn--quiet', go: () => stay(r, false) });
     } else if (x.st === 'kept') {
       note = 'Library has this release too, and you keep both: this folder stays as it is, and isn’t to do.';
@@ -1192,6 +1204,7 @@
       {:else if filter === 'stuck'}
         <div class="id-all is-stuck">
           <p><strong>{shown.length === 1 ? 'One album wasn’t' : `${shown.length.toLocaleString('en-GB')} albums weren’t`} {source ? (copies_ ? 'copied' : 'moved') : 'written'}.</strong>{shown.some((x) => x.r.stuck?.part) ? '' : ` Nothing of ${shown.length === 1 ? 'it' : 'them'} was changed.`} {shown.length === 1 ? 'It says' : 'Each says'} why.</p>
+          {#if already.length > 1}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => stayAll(already, true)}>Leave the {already.length.toLocaleString('en-GB')} that are in Library already</button>{/if}
           <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (retrying = shown)}>Try {shown.length === 1 ? 'it' : `all ${shown.length.toLocaleString('en-GB')}`} again…</button>
         </div>
       {/if}
