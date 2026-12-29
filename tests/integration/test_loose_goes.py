@@ -15,22 +15,23 @@ from loose_for_tests import (
     SILENCE,
     Away,
     ClientMaker,
+    brief,
     held,
     idle,
-    row,
     single,
     started,
+    wrote,
 )
 from mediafile import MediaFile
 
-from gexis_curator import apply, finding, sorting
+from gexis_curator import apply, sorting
 from gexis_curator.apply import APPLY_KEY
 from gexis_curator.damage import Marks
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.proposals import MATCH_KEY, match_hooks
 
 MODES = pytest.mark.parametrize("mode", ["copy", "move"])
-WHOLE = [{"release": "release-Whole", "files": ["0.mp3", "1.mp3", "2.mp3"]}]
+WHOLE = [["release-Whole", ["0.mp3", "1.mp3", "2.mp3"]]]
 FIVE = {"way": "albums", "album": "Album 5"}
 SONG_5 = "00000005-0000-4000-8000-000000000000"
 
@@ -44,17 +45,11 @@ async def begun(
     return away
 
 
-async def went(away: Away, **body: Any) -> int:
-    """A go, by its job."""
-    status, answer = await away.ask(**{"albums": [], **body})
-    assert status == 202, answer
-    return int(answer["job"]["id"])
-
-
 async def left(away: Away) -> tuple[str, list[str]]:
-    """What the row's state is, and the songs still offered."""
+    """What the folder's state is, and the songs still offered."""
     state = (await away.row())["state"]
-    offered = [s["file"] for s in (await away.sheet())["songs"]] if state == "review" else []
+    kinds = ("album", "ask", "loose", "home")
+    offered = [f for f, (kind, _) in (await away.files()).items() if kind in kinds]
     return state, offered
 
 
@@ -63,8 +58,8 @@ async def test_undoing_one_go_leaves_the_others_collection(
     aiohttp_client: ClientMaker, tmp_path: Path, mode: str
 ) -> None:
     away = await begun(aiohttp_client, tmp_path, mode)
-    first = await went(away, singles=single("albums", 3))
-    await went(away, singles=single("together", 4))
+    first = await away.went(singles=single("albums", 3))
+    await away.went(singles=single("together", 4))
     await away.undo(first)
     shelf = await away.shelf()
     assert {f: (a["place"], a["loose"]) for f, a in shelf.items()} == {"Many": ("library", True)}
@@ -89,11 +84,11 @@ async def test_an_album_of_the_library_with_the_folders_name_stays_what_it_is(
         found = service.proposals.find(away.home, "Many") or {}
         return found.get("state"), (found.get("chosen") or {}).get("release")
 
-    first = await went(away, singles=single("albums", 3))
+    first = await away.went(singles=single("albums", 3))
     await away.undo(first)
     assert its() == ("applied", "mine")
     # Nor when songs come to lie among its own.
-    second = await went(away, singles=single("together", 4))
+    second = await away.went(singles=single("together", 4))
     assert its() == ("applied", "mine")
     await away.undo(second)
     assert its() == ("applied", "mine")
@@ -109,8 +104,8 @@ async def test_disc_folders_make_one_collection(
     def ways(way: str, *songs: int) -> dict[str, Any]:
         return {DISCS[n]: {"way": way, "album": FROM[n]} for n in songs}
 
-    first = await went(away, singles=ways("together", 0, 3))
-    second = await went(away, singles=ways("together", 1, 4), along=[DISCS[5]])
+    first = await away.went(singles=ways("together", 0, 3))
+    second = await away.went(singles=ways("together", 1, 4), along=[DISCS[5]])
     there = held(away.new)
     # Numbered on through both goes.
     assert {f: v[3] for f, v in there.items()} == {
@@ -129,7 +124,7 @@ async def test_disc_folders_make_one_collection(
     await away.undo(second)
     assert (await away.shelf())["Discs"]["files"] == 2
     await away.undo(first)
-    assert (held(away.new), await away.shelf(), away.files()) == ({}, {}, away.before)
+    assert (held(away.new), await away.shelf(), away.on_disk()) == ({}, {}, away.before)
 
 
 @MODES
@@ -140,13 +135,13 @@ async def test_songs_only_taken_along_out_of_disc_folders(
     number = (await away.row())["proposal"]
     of = away.client.app[APPLY_KEY].proposals
     of.keep_found(number, sorting._forgotten(of.found(number) or {}, DISCS[4]))
-    job = await went(away, along=[DISCS[4], DISCS[5]])
+    job = await away.went(along=[DISCS[4], DISCS[5]])
     shelf = await away.shelf()
     assert {f: (a["place"], a["loose"], a["files"]) for f, a in shelf.items()} == {
         "Discs": ("library", True, 2)
     }
     await away.undo(job)
-    assert (await away.shelf(), away.files()) == ({}, away.before)
+    assert (await away.shelf(), away.on_disk()) == ({}, away.before)
 
 
 @MODES
@@ -155,27 +150,31 @@ async def test_a_song_found_damaged_meanwhile_is_still_to_do(
 ) -> None:
     away = await begun(aiohttp_client, tmp_path, mode)
     service = away.client.app[APPLY_KEY]
-    queue = apply.queue_apply
+    sort, asked = away.client.app[sorting.SORT_KEY], sorting.SortService.ask
 
-    def queued(*args: Any, **more: Any) -> int:
-        service.marks = lambda _library: Marks(files={"Many": frozenset({"3.mp3"})})
-        return queue(*args, **more)
+    def ask(self: Any, *args: Any) -> int:
+        job = asked(self, *args)
+        service.marks = sort.book.marks = lambda _library: Marks(
+            files={"Many": frozenset({"3.mp3"})}
+        )
+        return job
 
-    monkeypatch.setattr(sorting, "queue_apply", queued)
-    await went(away, singles=single("albums", 3, 4))
+    monkeypatch.setattr(sorting.SortService, "ask", ask)
+    await away.went(singles=single("albums", 3, 4))
     assert set(held(away.new)) == {"Artist 4/2004 - Album 4/07 Track 4.mp3"}
     assert await left(away) == ("review", ["0.mp3", "1.mp3", "2.mp3"])
     # The user has it go all the same: it is offered again.
-    service.marks = lambda _library: Marks()
+    service.marks = sort.book.marks = lambda _library: Marks()
+    sort.book.refresh((await away.row())["proposal"])
     assert await left(away) == ("review", ["0.mp3", "1.mp3", "2.mp3", "3.mp3"])
 
 
 async def test_an_undo_and_the_next_go_at_once(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
     away = await begun(aiohttp_client, tmp_path, "copy")
-    first = await went(away, singles=single("albums", 3))
+    first = await away.went(singles=single("albums", 3))
     undo = await away.client.post(f"/api/jobs/{first}/undo", json={})
     assert undo.status == 202
-    await went(away, singles=single("artist", 4))
+    await away.went(singles=single("artist", 4))
     assert set(held(away.new)) == {"Artist 4/Loose tracks/Track 4.mp3"}
     assert await left(away) == ("review", ["0.mp3", "1.mp3", "2.mp3", "3.mp3"])
 
@@ -184,15 +183,15 @@ async def test_a_song_put_back_after_the_folder_was_looked_at_again(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
     away = await begun(aiohttp_client, tmp_path, "move")
-    first = await went(away, singles=single("albums", 3))
+    first = await away.went(singles=single("albums", 3))
     await away.identified()
     # As it is found without the one that went.
     of, number = away.client.app[APPLY_KEY].proposals, (await away.row())["proposal"]
     each = sorting._forgotten(of.found(number) or {}, "3.mp3")
     of.keep_found(number, {**each, "unknown": ["5.mp3"]})
-    await went(away, singles=single("albums", 4))
+    await away.went(singles=single("albums", 4))
     await away.undo(first)
-    assert "Many/3.mp3" in away.files()
+    assert "Many/3.mp3" in away.on_disk()
     # The row says that a file came, and the next match takes the folder.
     assert (await away.row())["changed"] == 1
     plan = await away.client.get(f"/api/libraries/{away.source}/match/plan")
@@ -201,7 +200,7 @@ async def test_a_song_put_back_after_the_folder_was_looked_at_again(
 
 @pytest.mark.parametrize("mode", ["inplace", "copy", "move"])
 async def test_a_go_asked_for_by_an_earlier_version(
-    aiohttp_client: ClientMaker, tmp_path: Path, mode: str, monkeypatch: pytest.MonkeyPatch
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str
 ) -> None:
     """It waited as the curator was updated: what was found for the folder is as it was then."""
     if mode == "inplace":
@@ -214,22 +213,26 @@ async def test_a_go_asked_for_by_an_earlier_version(
         away = await begun(aiohttp_client, tmp_path, mode)
     music = tmp_path / "music"
     before = {p.relative_to(music).as_posix(): p.read_bytes() for p in music.rglob("*.mp3")}
-    of = away.client.app[APPLY_KEY].proposals
-    queue = apply.queue_apply
-
-    def queued(service: Any, library: Any, chosen: Any, **more: Any) -> int:
-        job = queue(service, library, chosen, **more)
-        changes = chosen[0]["chosen"]["changes"]
-        of.keep_found(chosen[0]["id"], {"groups": [], "changes": changes, "unknown": ["5.mp3"]})
-        return job
-
-    monkeypatch.setattr(sorting, "queue_apply", queued)
-    job = await went(away, singles=single("albums", 3, 4), albums=WHOLE)
-    found = await away.row()
+    service = away.client.app[APPLY_KEY]
+    of, number = service.proposals, (await away.row())["proposal"]
+    sort = away.client.app[sorting.SORT_KEY]
+    library, found, each = service.libraries.found(away.source), of.get(number), of.found(number)
+    assert library is not None and found is not None and each is not None
+    spec = {"albums": WHOLE, "along": [], "homes": []}
+    spec["singles"] = {f"{n}.mp3": ["albums", FROM[n]] for n in (3, 4)}
+    chosen = sort._arranged(library, found, each, spec)
+    of.choose(number, chosen)
+    of.keep_found(number, {"groups": [], "changes": chosen["changes"], "unknown": ["5.mp3"]})
+    fresh = of.get(number)
+    assert fresh is not None
+    job = apply.queue_apply(service, library, [fresh], quick=True)
+    away.client.app[SCHEDULER_KEY].poke()
+    await idle(away.client)
+    row = await away.row()
     if mode == "copy":
-        assert (found["state"], bool(found["copied"])) == ("applied", True)
+        assert (row["state"], bool(row["copied"])) == ("applied", True)
     else:
-        assert (found["state"], found["loose"]) == ("review", {"again": True})
+        assert (row["state"], row["loose"]) == ("review", {"again": True})
     await away.undo(job)
     now = {p.relative_to(music).as_posix(): p.read_bytes() for p in music.rglob("*.mp3")}
     assert now == before
@@ -240,7 +243,7 @@ async def test_a_folder_copied_whole_isn_t_offered_again(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
     away = await begun(aiohttp_client, tmp_path, "copy")
-    await went(away, albums=WHOLE, singles=single("albums", 3, 4), along=["5.mp3"])
+    await away.went(albums=WHOLE, singles=single("albums", 3, 4), along=["5.mp3"])
     assert (await away.row())["copied"]
     await away.identified()
     found = await away.row()
@@ -251,11 +254,13 @@ async def test_what_the_user_leaves_is_no_reason_to_ask_again(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
     away = await begun(aiohttp_client, tmp_path, "copy")
-    await went(away, albums=WHOLE, singles=single("albums", 3), along=["5.mp3"], stay=["4.mp3"])
-    assert (await away.row())["copied"]
-    # Identified again, that one is there to be sorted out.
-    await away.identified()
+    await away.went(albums=WHOLE, singles=single("albums", 3), along=["5.mp3"])
     assert await left(away) == ("review", ["4.mp3"])
+    assert (await away.ask("/say", files=["4.mp3"], **{"as": "left"}))[0] == 200
+    assert (await away.row())["copied"]
+    # Nor once the folder is identified again.
+    await away.identified()
+    assert (await away.row())["copied"]
 
 
 async def test_another_file_of_a_song_that_went_stays(
@@ -264,17 +269,26 @@ async def test_another_file_of_a_song_that_went_stays(
     away = await begun(aiohttp_client, tmp_path, "copy")
     of, number = away.client.app[APPLY_KEY].proposals, (await away.row())["proposal"]
     each = of.found(number) or {}
-    each["files"]["4.mp3"] = {**each["files"]["3.mp3"]}
+    each["files"]["4.mp3"] = {**each["files"]["3.mp3"], "recordings": ["other", "recording-3"]}
     each["albums"]["Album 3"]["releases"]["release-Album 3"]["files"].append("4.mp3")
     each["changes"]["release-Album 3"].append(
         {**each["changes"]["release-Album 3"][0], "file": "4.mp3"}
     )
     of.keep_found(number, each)
-    assert [s["song"] for s in (await away.sheet())["songs"]] == [0, 1, 2, 3, 3]
-    await went(away, singles=single("albums", 3))
-    said = await away.sheet()
-    assert ([s["file"] for s in said["songs"]], said["same"]) == (["0.mp3", "1.mp3", "2.mp3"], 1)
-    await went(away, albums=WHOLE, along=["5.mp3"])
+    away.client.app[APPLY_KEY].book.refresh(number)
+    # Two files of one song: one of them goes, and the other is no song of its own.
+    assert brief(await away.row()) == {
+        "rows": [("Whole", "album", 3, 4)],
+        "ready": 1,
+        "look": 1,
+        "twice": 1,
+    }
+    await away.went(singles=single("albums", 3))
+    assert (await left(away), (await away.files())["4.mp3"][0]) == (
+        ("review", ["0.mp3", "1.mp3", "2.mp3"]),
+        "already",
+    )
+    await away.went(albums=WHOLE, along=["5.mp3"])
     assert (await away.row())["copied"]
 
 
@@ -283,60 +297,22 @@ async def test_a_collection_keeps_the_name_it_got_first(
     aiohttp_client: ClientMaker, tmp_path: Path, mode: str
 ) -> None:
     away = await begun(aiohttp_client, tmp_path, mode)
-    await went(away, singles=single("together", 3), name="First name")
-    said = await away.sheet()
-    assert (said["name"], said["joins"]) == ("First name", True)
-    await went(away, singles=single("together", 4), name="Second name")
-    assert {v[1] for v in held(away.new).values()} == {"First name"}
-
-
-async def test_the_rest_is_left_after_another_go_was_undone(
-    aiohttp_client: ClientMaker, tmp_path: Path
-) -> None:
-    away = await begun(aiohttp_client, tmp_path, "copy")
-    first = await went(away, singles=single("albums", 3))
-    second = await went(away, singles=single("artist", 4))
-    await away.undo(second)
-    assert (await away.ask("/rest"))[0] == 200
-    # It says where the go that stands went.
-    assert (await away.row())["copied"] == "Artist 3/2003 - Album 3"
-    # With none standing there is nothing to end.
-    await away.undo(first)
-    assert (await away.ask("/rest"))[0] == 409
-
-
-async def test_kept_together_in_place_the_editions_come_first(
-    aiohttp_client: ClientMaker, tmp_path: Path
-) -> None:
-    """The folder is one collection from then on: an album that waited would be a part of it."""
-    client = await started(aiohttp_client, tmp_path)
-    (tmp_path / "editions").touch()
-    await client.post("/api/libraries/1/match", json={})
-    await idle(client)
-    before = held(tmp_path / "music")
-    sort = f"/api/proposals/{(await row(client))['proposal']}/sort"
-    refused = await client.post(sort, json={})
-    assert (refused.status, (await refused.json())["error"]) == (409, "edition")
-    whole = [{"release": "release-Whole", "files": ["0.mp3", "1.mp3", "2.mp3"]}]
-    body = {"albums": whole, "singles": single("together", 3), "stay": ["4.mp3"]}
-    done = await client.post(sort, json=body)
-    assert done.status == 202
-    await idle(client)
-    # What stays lies in the collection's folder, and it is in Library with it.
-    listed = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
-    assert {a["folder"]: (a["place"], a["loose"], a["files"]) for a in listed} == {
-        "Many": ("library", True, 3),
-        "Duo/2001 - Whole": ("library", False, 3),
-    }
-    job = (await done.json())["job"]["id"]
-    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
-    await idle(client)
-    assert held(tmp_path / "music") == before
-    # Nothing kept together: the others can go while the album waits.
-    assert (await client.post(sort, json={"way": "albums"})).status == 202
-    await idle(client)
-    found = await row(client)
-    assert (found["state"], found["loose"]["went"]) == ("review", 2)
+    await away.went(singles=single("together", 3))
+    of = away.client.app[APPLY_KEY].proposals
+    # As an earlier version let the user name it.
+    theirs = of.find(away.home, "Many")
+    assert theirs is not None and theirs["chosen"]
+    path = away.new / "Many" / "3.mp3"
+    media = MediaFile(str(path))
+    media.album = "First name"
+    media.save()
+    named = {**theirs["chosen"], "loose": {**theirs["chosen"]["loose"], "name": "First name"}}
+    of.keep(away.home, "Many", "applied", [], named, theirs["detail"], None)
+    await away.client.post(f"/api/libraries/{away.home}/scan", json={})
+    await idle(away.client)
+    assert (await away.open("loose"))["name"] == "First name"
+    await away.went(singles=single("together", 4))
+    assert {(v[1], v[3]) for v in held(away.new).values()} == {("First name", 1), ("First name", 2)}
 
 
 async def test_two_songs_named_at_once_are_both_kept(
@@ -344,7 +320,9 @@ async def test_two_songs_named_at_once_are_both_kept(
 ) -> None:
     away = await begun(aiohttp_client, tmp_path, "copy")
     of, number = away.client.app[APPLY_KEY].proposals, (await away.row())["proposal"]
+    book = away.client.app[APPLY_KEY].book
     of.keep_found(number, sorting._forgotten(of.found(number) or {}, "4.mp3"))
+    book.refresh(number)
     gate = asyncio.Event()
 
     async def look_up(_request: Any, _library: Any, _folder: Any, _kind: str, more: Any) -> Any:
@@ -358,60 +336,32 @@ async def test_two_songs_named_at_once_are_both_kept(
     slow = asyncio.create_task(away.client.post(at, json={"file": "4.mp3", "recording": SONG_5}))
     await asyncio.sleep(0.1)
     quick = await away.client.post(at, json={"file": "5.mp3", "recording": SONG_5})
-    assert (await quick.json())["unknown"] == ["4.mp3"]
+    assert (await quick.json())["loose"]["loose"]["look"] == 1
     gate.set()
-    assert (await (await slow).json())["unknown"] == []
+    assert (await (await slow).json())["loose"]["loose"]["look"] == 0
     # What came of a look-up isn't kept once the folder is something else.
     gate.clear()
     slow = asyncio.create_task(away.client.post(at, json={"file": "4.mp3", "recording": SONG_5}))
     await asyncio.sleep(0.1)
-    await went(away, singles=single("albums", 3))
+    of.keep_found(number, sorting._forgotten(of.found(number) or {}, "4.mp3"))
     gate.set()
     assert (await slow).status == 409
-    assert await left(away) == ("review", ["0.mp3", "1.mp3", "2.mp3", "4.mp3", "5.mp3"])
 
 
-async def test_editions_that_came_are_kept_for_the_next_try(
-    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    away = await begun(aiohttp_client, tmp_path, "copy")
-    of, number = away.client.app[APPLY_KEY].proposals, (await away.row())["proposal"]
-    of.keep_found(number, {**(of.found(number) or {}), "changes": {}})
-    monkeypatch.setattr(sorting, "AT_ONCE", 1)
-    asked: list[list[str]] = []
-    look_up = finding.look_up
-
-    async def some(request: Any, library: Any, folder: Any, kind: str, more: Any) -> Any:
-        asked.append(list(more["wanted"]))
-        if len(asked) == 3:
-            (tmp_path / "music" / "busy").touch()
-        return await look_up(request, library, folder, kind, more)
-
-    monkeypatch.setattr(sorting, "look_up", some)
-    body: dict[str, Any] = {"albums": WHOLE, "singles": single("albums", 3, 4)}
-    assert (await away.ask(**body))[0] == 502
-    (tmp_path / "music" / "busy").unlink()
-    asked.clear()
-    assert (await away.ask(**body))[0] == 202
-    assert asked == [["release-Album 4"]]
-    assert away.client.app[SCHEDULER_KEY] is not None
-    assert (await away.row())["loose"] == LEFT
-
-
-async def test_a_song_on_two_albums_goes_to_both(
+async def test_a_song_goes_once_whatever_album_it_is_from(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
-    """Two files of one song, each of another album: when the first album went, the second
-    still needs its own."""
+    """Two files of one song, each taken to be from another album, as from a compilation: the
+    library has it once the first went."""
     away = await begun(aiohttp_client, tmp_path, "copy")
     of, number = away.client.app[APPLY_KEY].proposals, (await away.row())["proposal"]
     each = of.found(number) or {}
-    # 4.mp3 is the song 3.mp3 is, on an album of its own.
     each["files"]["4.mp3"]["recordings"] = each["files"]["3.mp3"]["recordings"]
     of.keep_found(number, each)
-    await went(away, singles=single("albums", 3))
-    said = await away.sheet()
-    assert (said["same"], "4.mp3" in {s["file"] for s in said["songs"]}) == (0, True)
+    away.client.app[APPLY_KEY].book.refresh(number)
+    assert (await away.files())["4.mp3"][0] == "twice"
+    await away.went(singles=single("albums", 3))
+    assert await left(away) == ("review", ["0.mp3", "1.mp3", "2.mp3"])
 
 
 async def test_a_song_named_by_hand_that_is_on_an_earlier_edition_too(
@@ -439,9 +389,9 @@ async def test_a_song_named_by_hand_that_is_on_an_earlier_edition_too(
     monkeypatch.setattr(sorting, "look_up", look_up)
     status, said = await away.ask("/song", file="5.mp3", recording=SONG_5)
     assert status == 200, said
-    mine = next(s for s in said["songs"] if s["file"] == "5.mp3")
-    assert mine["to"]["albums"] == "Artist 5/2005 - Album 5/07 Track 5.mp3"
-    assert (await away.sheet())["unknown"] == []
+    # The four songs of it: a second file on the same track would be the same song.
+    [pile] = said["loose"]["piles"]
+    assert (pile["key"], pile["has"]) == ("Whole", 4)
 
 
 @MODES
@@ -454,7 +404,7 @@ async def test_an_emptied_collection_with_albums_in_its_folder_is_gone(
     await away.client.post(f"/api/libraries/{away.home}/scan", json={})
     await idle(away.client)
     service = away.client.app[APPLY_KEY]
-    await away.undo(await went(away, singles=single("together", 3, 4)))
+    await away.undo(await away.went(singles=single("together", 3, 4)))
     assert service.proposals.find(away.home, "Many") is None
     assert "Many" not in service.libraries.hinted(away.home, "loose")
 
@@ -466,14 +416,14 @@ async def test_a_file_that_went_is_known_when_the_folder_is_looked_at_again(
     of, number = away.client.app[APPLY_KEY].proposals, (await away.row())["proposal"]
     _, answer = await away.ask("/songs", file="5.mp3", title="Song 5", artist="Artist 5")
     await away.ask("/song", file="5.mp3", recording=answer["songs"][0]["recording"])
-    await went(away, singles=single("albums", 3, 4) | {"5.mp3": FIVE})
+    await away.went(singles=single("albums", 3, 4) | {"5.mp3": FIVE})
     # Found by hand, that one is not recognised again; and of another one more is heard now.
     each = of.found(number) or {}
     each["files"]["3.mp3"]["recordings"] = ["another"]
     of.keep_found(number, each)
     await away.identified()
     assert await left(away) == ("review", ["0.mp3", "1.mp3", "2.mp3"])
-    assert (await away.sheet())["unknown"] == []
+    assert "look" not in brief(await away.row())
 
     async def saved(song: str, genre: str) -> None:
         path = away.old / "Many" / song
@@ -491,8 +441,10 @@ async def test_a_file_that_went_is_known_when_the_folder_is_looked_at_again(
     each = of.found(number) or {}
     each["files"]["4.mp3"]["recordings"] = ["another"]
     of.keep_found(number, each)
+    assert (await away.files())["4.mp3"][0] == "went"
     await saved("4.mp3", "Jazz ")
-    assert await left(away) == ("review", ["0.mp3", "1.mp3", "2.mp3", "4.mp3"])
+    # It isn't the one that went; the library has it all the same, as this stand-in hears it.
+    assert (await away.files())["4.mp3"][0] == "already"
 
 
 @MODES
@@ -508,10 +460,10 @@ async def test_songs_taken_along_name_no_collection(
     await client.post("/api/libraries/1/scan", json={})
     await idle(client)
     await away.identified()
-    await went(away, along=["5.mp3"])
-    assert (await away.sheet())["joins"] is False
-    await went(away, singles=single("together", 3), name="My songs")
-    assert held(away.new)["Many/3.mp3"][1:4] == ("My songs", "Various Artists", 1)
+    await away.went(along=["5.mp3"])
+    assert (await away.open("loose"))["name"] == "Many"
+    await away.went(singles=single("together", 3))
+    assert held(away.new)["Many/3.mp3"][1:4] == ("Many", "Various Artists", 1)
 
 
 async def test_in_place_songs_can_be_where_they_go(
@@ -536,15 +488,12 @@ async def test_in_place_songs_can_be_where_they_go(
 
     before = held(tmp_path / "music")
     songs = {f"Track {n}.mp3": {"way": "artist", "album": "Whole"} for n in range(3)}
-    sort = f"/api/proposals/{(await its())['proposal']}/sort"
-    done = await client.post(sort, json={"albums": [], "singles": songs})
-    assert done.status == 202, await done.text()
-    await idle(client)
+    job, came = await wrote(client, (await its())["proposal"], singles=songs)
+    assert came["state"] == "applied"
     assert (await its())["place"] == "library"
     assert {v[1] for v in held(tmp_path / "music").values()} == {"Loose tracks"}
     plan = await client.get("/api/libraries/1/match/plan")
     assert (await plan.json())["albums"] == 0
-    job = (await done.json())["job"]["id"]
     assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
     await idle(client)
     assert held(tmp_path / "music") == before
@@ -556,7 +505,7 @@ async def test_an_undo_that_has_to_leave_a_file(
     aiohttp_client: ClientMaker, tmp_path: Path, mode: str
 ) -> None:
     away = await begun(aiohttp_client, tmp_path, mode)
-    job = await went(away, singles=single("albums", 3, 4))
+    job = await away.went(singles=single("albums", 3, 4))
     if mode == "copy":
         # Changed by another program since: it stays where it went, and isn't offered again.
         path = away.new / "Artist 3" / "2003 - Album 3" / "07 Track 3.mp3"
@@ -575,11 +524,11 @@ async def test_every_song_put_back_is_noticed(aiohttp_client: ClientMaker, tmp_p
     """Two goes, the folder looked at in between, both undone before the next match."""
     away = await begun(aiohttp_client, tmp_path, "move")
     of, number = away.client.app[APPLY_KEY].proposals, (await away.row())["proposal"]
-    first = await went(away, singles=single("albums", 3))
+    first = await away.went(singles=single("albums", 3))
     await away.identified()
     each = sorting._forgotten(of.found(number) or {}, "3.mp3")
     of.keep_found(number, {**each, "unknown": ["5.mp3"]})
-    second = await went(away, singles=single("albums", 4))
+    second = await away.went(singles=single("albums", 4))
     await away.undo(first)
     await away.undo(second)
     assert (await away.row())["changed"] == 1
@@ -589,20 +538,24 @@ async def test_every_song_put_back_is_noticed(aiohttp_client: ClientMaker, tmp_p
 
 async def test_the_last_song_left_is_deleted(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
     away = await begun(aiohttp_client, tmp_path, "copy")
-    await went(away, albums=WHOLE, singles=single("albums", 3, 4))
+    await away.went(albums=WHOLE, singles=single("albums", 3, 4))
     of, number = away.client.app[APPLY_KEY].proposals, (await away.row())["proposal"]
-    assert (await away.row())["loose"]["files"] == 1
+    assert brief(await away.row()) == LEFT
     (away.old / "Many" / "5.mp3").unlink()
     each = sorting._forgotten(of.found(number) or {}, "5.mp3")
-    service = away.client.app[MATCH_KEY]
-    assert service.gone(away.source, "Many", {**each, "unknown": []}) is None
+    hooks = match_hooks(away.client.app[MATCH_KEY])
+    found = {"state": "review", "candidates": [], "loose": {"found": True}}
+    found |= {"sorted": {**each, "unknown": []}, "heard": {}, "scores": {}}
+    assert hooks.record is not None
+    hooks.record({"id": 99, "params": {"library": away.source}}, "Many", "done", found)
+    assert (await away.row())["copied"]
 
 
 async def test_a_song_put_back_while_the_folder_is_looked_at(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
     away = await begun(aiohttp_client, tmp_path, "move")
-    first = await went(away, singles=single("albums", 3))
+    first = await away.went(singles=single("albums", 3))
     # What the look finds, which began before the song came back, doesn't have it.
     service = away.client.app[MATCH_KEY]
     each = sorting._forgotten(
@@ -611,7 +564,7 @@ async def test_a_song_put_back_while_the_folder_is_looked_at(
     await away.undo(first)
     hooks = match_hooks(service)
     job = {"id": 99, "params": {"library": away.source}}
-    found = {"state": "review", "candidates": [], "loose": {"known": 4, "files": 5}}
+    found = {"state": "review", "candidates": [], "loose": {"found": True}}
     found |= {"sorted": {**each, "unknown": ["5.mp3"]}, "heard": {}, "scores": {}}
     assert hooks.record is not None
     hooks.record(job, "Many", "done", found)

@@ -7,18 +7,19 @@ from typing import Any
 
 import pytest
 from loose_for_tests import (
-    FROM,
     LEFT,
     SILENCE,
     SUMMARY,
     Away,
     Client,
     ClientMaker,
+    brief,
     held,
     idle,
     row,
     single,
     started,
+    wrote,
 )
 from mediafile import MediaFile
 
@@ -36,11 +37,7 @@ async def test_no_release_is_written_over_loose_tracks(
     assert (await client.post("/api/libraries/1/match", json={})).status == 202
     await idle(client)
     found = await row(client)
-    assert (found["state"], found["place"], found["loose"]) == (
-        "review",
-        "identify",
-        SUMMARY,
-    )
+    assert (found["state"], found["place"], brief(found)) == ("review", "identify", SUMMARY)
     far = {"release": "far"}
     asked: list[tuple[dict[str, str], str]] = [(far, "use"), (far, "pick"), ({}, "use")]
     for body, how in asked:
@@ -68,14 +65,23 @@ WHOLE = {
     )
     for n in range(3)
 }
+RELEASE = [["release-Whole", ["0.mp3", "1.mp3", "2.mp3"]]]
 UNKNOWN = {"Many/5.mp3": ("Song 5", "Album 5", None, None, False, None)}
 
 
-async def sort_out(client: Client, **body: Any) -> tuple[int, dict[str, Any]]:
+async def sort_out(client: Client, way: str = "together") -> tuple[int, dict[str, Any]]:
+    """Identified, and every row written, the single songs this way."""
     await client.post("/api/libraries/1/match", json={})
     await idle(client)
     found = await row(client)
-    answer = await client.post(f"/api/proposals/{found['proposal']}/sort", json=body)
+    at = f"/api/proposals/{found['proposal']}/sort"
+    songs = await (await client.get(at, params={"row": "loose"})).json()
+    body = {
+        "rows": [{"key": p["key"]} for p in found["loose"]["piles"]],
+        "songs": [s["file"] for s in songs["songs"]],
+        "way": way,
+    }
+    answer = await client.post(at, json=body)
     out = (answer.status, dict(await answer.json()))
     await idle(client)
     return out
@@ -108,7 +114,7 @@ async def undone(client: Client, tmp_path: Path, before: dict[str, bytes], job: 
     assert now == before
     assert [p.name for p in music.iterdir()] == ["Many"]
     found = await row(client)
-    assert (found["state"], found["place"], found["loose"]) == ("review", "identify", SUMMARY)
+    assert (found["state"], found["place"], brief(found)) == ("review", "identify", SUMMARY)
     assert await albums(client) == {}
 
 
@@ -120,7 +126,7 @@ async def test_loose_tracks_kept_together_are_one_collection(
     before = {p.relative_to(music).as_posix(): p.read_bytes() for p in music.rglob("*.mp3")}
     status, answer = await sort_out(client)
     assert status == 202, answer
-    assert answer["job"]["name"] == {"act": "Sort out the loose tracks of", "what": "1 folder"}
+    assert answer["job"]["name"] == {"act": "Write tags to", "what": "1 album and 2 loose tracks"}
     # The album nearly whole is one of its own; the others stay where they are, one album.
     assert held(music) == {
         **WHOLE,
@@ -220,9 +226,7 @@ async def test_each_loose_track_goes_to_its_own_album(
     await idle(client)
     # What no one knew stays in Identify, and says so.
     found = await row(client)
-    assert (found["place"], found["loose"]) == ("identify", LEFT)
-    refused = await client.post(f"/api/proposals/{found['proposal']}/sort", json={})
-    assert (refused.status, (await refused.json())["error"]) == (409, "nothing")
+    assert (found["place"], brief(found)) == ("identify", LEFT)
     # An album of one track isn't taken for one not identified yet.
     assert await matched_again(client) == 0
     await undone(client, tmp_path, before, answer["job"]["id"])
@@ -235,21 +239,19 @@ async def test_loose_tracks_by_artist_with_the_library_deciding(
     music = tmp_path / "music"
     before = {p.relative_to(music).as_posix(): p.read_bytes() for p in music.rglob("*.mp3")}
     library = (await (await client.get("/api/libraries")).json())["libraries"][0]
-    assert (library["loose"], library["loose_ask"]) == ("together", True)
-    body = {"way": "artist", "ask": False}
-    kept = await (await client.post("/api/libraries/1/loose", json=body)).json()
-    assert (kept["library"]["loose"], kept["library"]["loose_ask"]) == ("artist", False)
+    assert library["loose"] == "albums"
+    kept = await (await client.post("/api/libraries/1/loose", json={"way": "artist"})).json()
+    assert kept["library"]["loose"] == "artist"
     assert (await client.post("/api/libraries/1/loose", json={"way": "x"})).status == 422
-    # The library decides: another way isn't taken, and none needs to be named.
-    status, answer = await sort_out(client, way="together")
-    assert (status, answer["error"]) == (409, "way")
-    # The album is left among the single tracks.
-    ways = {f"{n}.mp3": {"way": "artist", "album": of} for n, of in enumerate(FROM)}
-    other = {**ways, "3.mp3": {"way": "together", "album": "Album 3"}}
-    status, answer = await sort_out(client, albums=[], singles=other)
-    assert (status, answer["error"]) == (409, "way")
-    status, answer = await sort_out(client, albums=[], singles=ways)
-    assert status == 202, answer
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    # The album is none, the user says: its songs go with the others, the library's way.
+    sort = f"/api/proposals/{(await row(client))['proposal']}/sort"
+    assert (await client.post(f"{sort}/say", json={"album": "Whole"})).status == 200
+    answered = await client.post(sort, json={"songs": [f"{n}.mp3" for n in range(5)]})
+    answer = await answered.json()
+    assert answered.status == 202, answer
+    await idle(client)
     duo = {
         f"Duo/Loose tracks/Track {n}.mp3": (f"Track {n}", "Loose tracks", "Duo", None, False, None)
         for n in range(3)
@@ -280,10 +282,11 @@ async def test_loose_tracks_by_artist_with_the_library_deciding(
         "Artist 4/Loose tracks": True,
         "Duo/Loose tracks": True,
     }
+    await client.post(f"{sort}/say", json={"album": "Whole", "loose": False})
     await undone(client, tmp_path, before, answer["job"]["id"])
 
 
-async def test_the_sheet_says_where_each_track_goes(
+async def test_a_song_whose_name_is_taken_stays(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
     client = await started(aiohttp_client, tmp_path)
@@ -293,57 +296,22 @@ async def test_the_sheet_says_where_each_track_goes(
     await client.post("/api/libraries/1/match", json={"folders": ["Many"]})
     await idle(client)
     found = await row(client)
-    said = await (await client.get(f"/api/proposals/{found['proposal']}/sort")).json()
-    assert (said["name"], said["way"], said["ask"], said["unknown"], said["lands"]) == (
-        "Many",
-        "together",
-        True,
-        ["5.mp3"],
-        None,
-    )
-    assert said["limits"] == {"files": 3, "share": 0.5, "sure": 80}
-    third = next(song for song in said["songs"] if song["file"] == "3.mp3")
-    assert third == {
-        "file": "3.mp3",
-        "title": "Track 3",
-        "artist": "Artist 3",
-        "year": 2003,
-        "how": "sound",
-        "score": 97,
-        "unsure": False,
-        "of": "Album 3",
-        "own": None,
-        "to": {
-            "albums": "Artist 3/2003 - Album 3/07 Track 3.mp3",
-            "artist": "Artist 3/Loose tracks/Track 3.mp3",
-        },
-        "song": 3,
-    }
-    [edition] = said["albums"]["Whole"]["editions"]
-    assert (edition["release"], edition["tracks"], edition["files"]) == (
-        "release-Whole",
-        4,
-        ["0.mp3", "1.mp3", "2.mp3"],
-    )
-    # A name taken where a track would go: that one stays as it is, and the rest are written.
-    body = {"way": "artist"}
-    answer = await client.post(f"/api/proposals/{found['proposal']}/sort", json=body)
+    at = f"/api/proposals/{found['proposal']}/sort"
+    # A name taken where a track would go: that one stays as it is, and the other is written.
+    answer = await client.post(at, json={"songs": ["3.mp3", "4.mp3"], "way": "artist"})
     assert answer.status == 202
     await idle(client)
     music = held(tmp_path / "music")
     assert music["Many/3.mp3"][:2] == ("Song 3", "Album 3")
     assert music["Artist 4/Loose tracks/Track 4.mp3"][:2] == ("Track 4", "Loose tracks")
-    # The row says which stayed for its name; it can be sorted out another way next.
-    left = {"albums": 1, "known": 1, "files": 2, "whole": 0, "unsure": 0, "went": 4, "stayed": 0}
-    assert (await row(client))["loose"] == {**left, "taken": 1}
-    said = await (await client.get(f"/api/proposals/{found['proposal']}/sort")).json()
-    assert [song["file"] for song in said["songs"]] == ["3.mp3"]
-    answer = await client.post(f"/api/proposals/{found['proposal']}/sort", json={"way": "albums"})
+    # The row says that one stayed for its name; it can go another way next.
+    assert brief(await row(client)) == {**SUMMARY, "ready": 1, "went": 1, "taken": 1}
+    answer = await client.post(at, json={"songs": ["3.mp3"], "way": "albums"})
     assert answer.status == 202
     await idle(client)
     music = held(tmp_path / "music")
     assert music["Artist 3/2003 - Album 3/07 Track 3.mp3"][0] == "Track 3"
-    assert (await row(client))["loose"] == LEFT
+    assert brief(await row(client)) == {"rows": SUMMARY["rows"], "look": 1, "went": 2}
 
 
 @pytest.mark.parametrize("mode", ["move", "copy"])
@@ -366,9 +334,8 @@ async def test_loose_tracks_go_into_the_library_their_folder_is_kept_for(
     await client.post(f"/api/libraries/{source}/match", json={})
     await idle(client)
     found = (await there(source))["Many"]
-    said = await (await client.get(f"/api/proposals/{found['proposal']}/sort")).json()
-    assert said["lands"] == mode
-    answer = await client.post(f"/api/proposals/{found['proposal']}/sort", json={"way": way})
+    body = {"rows": [{"key": "Whole"}], "songs": ["3.mp3", "4.mp3"], "way": way}
+    answer = await client.post(f"/api/proposals/{found['proposal']}/sort", json=body)
     assert answer.status == 202
     job = (await answer.json())["job"]["id"]
     await idle(client)
@@ -397,7 +364,7 @@ async def test_loose_tracks_go_into_the_library_their_folder_is_kept_for(
     assert shown == {f: ("library", way != "albums" and "Whole" not in f) for f in folders}
     row = (await there(source))["Many"]
     # The one no one knew is still to be sorted out, where it was.
-    assert (row["state"], row["place"], row["loose"], row["copied"]) == (
+    assert (row["state"], row["place"], brief(row), row["copied"]) == (
         "review",
         "identify",
         LEFT,
@@ -408,7 +375,7 @@ async def test_loose_tracks_go_into_the_library_their_folder_is_kept_for(
     assert {p.name: p.read_bytes() for p in (old / "Many").iterdir()} == before
     assert held(new) == {}
     row = (await there(source))["Many"]
-    assert (row["state"], row["place"], row["loose"]) == ("review", "identify", SUMMARY)
+    assert (row["state"], row["place"], brief(row)) == ("review", "identify", SUMMARY)
     assert await there(home) == {}
 
 
@@ -433,10 +400,17 @@ async def test_a_track_an_album_in_library_misses_goes_to_it(
     before = {p.relative_to(music).as_posix(): p.read_bytes() for p in music.rglob("*.mp3")}
     found = await row(client)
     sort = f"/api/proposals/{found['proposal']}/sort"
-    [home] = (await (await client.get(sort)).json())["homes"]
-    assert (home["folder"], home["title"], home["artist"]) == ("Lacks", "Lacks", "Pair")
-    assert home["tracks"] == [{"file": "3.mp3", "track": 2, "disc": 1}]
-    answer = await client.post(sort, json={})
+    piles = found["loose"]["piles"]
+    assert [(p["key"], p["kind"], p["title"], p["artist"]) for p in piles] == [
+        ("Whole", "album", "Whole", "Duo"),
+        ("home:Lacks", "home", "Lacks", "Pair"),
+    ]
+    home = await (await client.get(sort, params={"row": "home:Lacks"})).json()
+    assert [(t["file"], t["track"], t["title"]) for t in home["tracks"]] == [
+        ("3.mp3", 2, "Track 3")
+    ]
+    rows = [{"key": p["key"]} for p in piles]
+    answer = await client.post(sort, json={"rows": rows, "songs": ["4.mp3"], "way": "together"})
     assert answer.status == 202
     await idle(client)
     # It takes the album's tags as the album has them, the label written by hand among them.
@@ -474,50 +448,37 @@ async def test_a_track_an_album_in_library_misses_goes_to_it(
     assert now == before
     assert (await albums(client))["Lacks"]["files"] == 1
     assert await matched_again(client) == 0
-    # Left out, it goes with the single tracks.
-    answer = await client.post(sort, json={"homes": []})
-    assert answer.status == 202
-    await idle(client)
-    assert held(music)["Many/3.mp3"][:3] == ("Track 3", "Many", "Various Artists")
 
 
 @pytest.mark.parametrize("mode", ["copy", "move"])
-async def test_an_album_waits_until_its_edition_is_chosen(
+async def test_what_goes_later_joins_what_went(
     aiohttp_client: ClientMaker, tmp_path: Path, mode: str
 ) -> None:
     client = await started(aiohttp_client, tmp_path, mode, "music/old")
     (tmp_path / "music" / "editions").touch()
     away = Away(client, tmp_path)
     await away.identified()
-    said = await away.sheet()
-    editions = said["albums"]["Whole"]["editions"]
-    assert [(e["release"], e["tracks"], e["says"]) for e in editions] == [
-        ("release-Whole", 4, ""),
-        ("release-Longer", 6, "longer"),
-    ]
-    # The two single songs go first, kept together; the album's three wait.
-    status, first = await away.ask()
-    assert status == 202, first
+    # The two single songs go first, kept together.
+    first = await away.went(singles=single("together", 3, 4))
     assert set(held(away.new)) == {"Many/3.mp3", "Many/4.mp3"}
     row = await away.row()
-    left = {"albums": 1, "known": 3, "files": 4, "whole": 1, "unsure": 0, "went": 2, "stayed": 0}
-    assert (row["state"], row["copied"], row["loose"]) == ("review", None, left)
-    said = await away.sheet()
-    assert ([s["file"] for s in said["songs"]], said["went"]) == ([f"{n}.mp3" for n in range(3)], 2)
-    # Its tags weren't asked for yet: while MusicBrainz can't be asked, nothing is written.
-    longer = [{"release": "release-Longer", "files": ["0.mp3", "1.mp3"]}]
+    left = {"rows": SUMMARY["rows"], "look": 1, "went": 2}
+    assert (row["state"], row["copied"], brief(row)) == ("review", None, left)
+    # The tags of its other edition weren't asked for yet: while MusicBrainz can't be asked,
+    # nothing is written.
     choice: dict[str, Any] = {
-        "albums": longer,
+        "albums": [["release-Longer", ["0.mp3", "1.mp3"]]],
         "singles": single("together", 2),
         "along": ["5.mp3"],
     }
     (tmp_path / "music" / "busy").touch()
-    status, answer = await away.ask(**choice)
-    assert (status, answer["error"]) == (502, "failed")
-    assert len(held(away.new)) == 2
+    await wrote(client, row["proposal"], **choice)
+    assert ((await away.row())["error"], len(held(away.new))) == (
+        "MusicBrainz answered HTTP 503",
+        2,
+    )
     (tmp_path / "music" / "busy").unlink()
-    status, second = await away.ask(**choice)
-    assert status == 202, second
+    second = await away.went(**choice)
     there = held(away.new)
     assert there["Duo/2001 - Whole/01 Track 0.mp3"][5] == "release-Longer"
     # The collection has all of its songs, numbered on, and each says where it is from.
@@ -544,16 +505,16 @@ async def test_an_album_waits_until_its_edition_is_chosen(
         row = await away.row()
         assert (row["state"], row["copied"], row["goes"]) == ("applied", "Many", None)
     # The second go is undone alone; then the first.
-    await away.undo(second["job"]["id"])
+    await away.undo(second)
     assert set(held(away.new)) == {"Many/3.mp3", "Many/4.mp3"}
     assert (await away.shelf())["Many"]["files"] == 2
     row = await away.row()
-    assert (row["state"], row["copied"], row["loose"]) == ("review", None, left)
-    await away.undo(first["job"]["id"])
+    assert (row["state"], row["copied"], brief(row)) == ("review", None, left)
+    await away.undo(first)
     assert held(away.new) == {}
-    assert away.files() == away.before
+    assert away.on_disk() == away.before
     row = await away.row()
-    assert (row["state"], row["loose"]) == ("review", SUMMARY)
+    assert (row["state"], brief(row)) == ("review", SUMMARY)
     assert await away.shelf() == {}
 
 
@@ -563,62 +524,51 @@ async def test_undoing_the_first_go_leaves_the_second_where_it_went(
     client = await started(aiohttp_client, tmp_path, "copy", "music/old")
     away = Away(client, tmp_path)
     await away.identified()
-    status, first = await away.ask(albums=[], singles=single("albums", 3))
-    assert status == 202, first
-    status, second = await away.ask(albums=[], singles=single("artist", 4))
-    assert status == 202, second
-    await away.undo(first["job"]["id"])
+    first = await away.went(singles=single("albums", 3))
+    second = await away.went(singles=single("artist", 4))
+    await away.undo(first)
     assert set(held(away.new)) == {"Artist 4/Loose tracks/Track 4.mp3"}
-    left = {"albums": 2, "known": 4, "files": 5, "whole": 1, "unsure": 0, "went": 1, "stayed": 0}
-    assert (await away.row())["loose"] == left
+    left = {**SUMMARY, "ready": 1, "went": 1}
+    assert brief(await away.row()) == left
     # Looked at again, the one that went isn't offered once more.
     await away.identified()
-    assert (await away.row())["loose"] == left
-    assert "4.mp3" not in {s["file"] for s in (await away.sheet())["songs"]}
-    # What is left can stay where it is for good.
-    status, answer = await away.ask("/rest")
-    assert (status, answer) == (200, {"left": 5})
-    row = await away.row()
-    assert (row["state"], row["copied"]) == ("applied", "Artist 4/Loose tracks")
-    await away.undo(second["job"]["id"])
+    assert brief(await away.row()) == left
+    assert (await away.files())["4.mp3"][0] == "went"
+    await away.undo(second)
     assert held(away.new) == {}
-    assert (await away.row())["loose"] == SUMMARY
+    assert brief(await away.row()) == SUMMARY
 
 
-async def test_an_unsure_song_waits_for_a_tick(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
+async def test_an_unsure_song_waits_for_a_yes(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
     client = await started(aiohttp_client, tmp_path)
     (tmp_path / "unsure").touch()
     await client.post("/api/libraries/1/match", json={})
     await idle(client)
-    found = await row(client)
-    assert found["loose"] == {**SUMMARY, "unsure": 1}
-    sort = f"/api/proposals/{found['proposal']}/sort"
-
-    async def unsure() -> list[str]:
-        said = await (await client.get(sort)).json()
-        return [s["file"] for s in said["songs"] if s["unsure"]]
-
-    assert await unsure() == ["4.mp3"]
+    asks = {**SUMMARY, "ready": 1, "look": 2}
+    assert brief(await row(client)) == asks
+    sort = f"/api/proposals/{(await row(client))['proposal']}/sort"
+    said = await (await client.get(sort, params={"row": "loose"})).json()
+    assert [(s["file"], s["title"], s["score"]) for s in said["look"]] == [
+        ("4.mp3", "Track 4", 61),
+        ("5.mp3", None, None),
+    ]
     # The profile says from what score on a song is sure, with nothing looked up again.
     profile = (await (await client.get("/api/profiles")).json())["profiles"][0]
     assert profile["loose"] == {"files": 3, "share": 0.5, "sure": 80}
     limits = f"/api/profiles/{profile['id']}/loose"
     kept = await (await client.post(limits, json={"sure": 60})).json()
     assert kept["profile"]["loose"] == {"files": 3, "share": 0.5, "sure": 60}
-    assert await unsure() == []
+    assert brief(await row(client)) == SUMMARY
     for bad in ({"sure": 81}, {"files": 1}, {"share": 0.4}, {"files": True}):
         assert (await client.post(limits, json=bad)).status == 422
     assert (await client.post("/api/profiles/99/loose", json={"sure": 80})).status == 404
     assert (await client.post(limits, json={"sure": 80})).status == 200
-    # Without a tick it stays, with its tags as they are.
-    assert (await client.post(sort, json={"way": "albums"})).status == 202
-    await idle(client)
-    assert held(tmp_path / "music")["Many/4.mp3"][:2] == ("Song 4", "Album 4")
-    left = {"albums": 1, "known": 1, "files": 2, "whole": 0, "unsure": 1, "went": 4, "stayed": 0}
-    assert (await row(client))["loose"] == left
-    # Ticked, it goes.
-    ticked = {"albums": [], "singles": single("albums", 4)}
-    assert (await client.post(sort, json=ticked)).status == 202
+    assert brief(await row(client)) == asks
+    # It isn't written until the user says it is right.
+    assert (await client.post(sort, json={"songs": ["4.mp3"]})).status == 409
+    yes = {"files": ["4.mp3"], "as": "right"}
+    assert (await client.post(f"{sort}/say", json=yes)).status == 200
+    assert (await client.post(sort, json={"songs": ["4.mp3"]})).status == 202
     await idle(client)
     assert "Artist 4/2004 - Album 4/07 Track 4.mp3" in held(tmp_path / "music")
 
@@ -634,22 +584,22 @@ async def test_a_song_no_one_recognised_is_found_by_hand(
     _, answer = await away.ask("/songs", file="5.mp3", title="Song 5", artist="Artist 5")
     [song] = answer["songs"]
     assert (song["title"], song["album"], song["year"]) == ("Track 5", "Album 5", 2005)
-    # Only one no one recognised is named by hand.
+    # One that was recognised isn't named by hand.
     refused = await away.ask("/song", file="3.mp3", recording=song["recording"])
     assert (refused[0], refused[1]["error"]) == (409, "file")
     status, said = await away.ask("/song", file="5.mp3", recording=song["recording"])
-    assert (status, said["unknown"]) == (200, [])
-    mine = next(s for s in said["songs"] if s["file"] == "5.mp3")
-    assert (mine["how"], mine["unsure"], mine["of"]) == ("found", False, "Album 5")
-    assert (await away.row())["loose"] == {**SUMMARY, "albums": 4, "known": 6}
+    assert (status, said["loose"]["loose"]["look"]) == (200, 0)
+    mine = next(s for s in (await away.open("loose"))["songs"] if s["file"] == "5.mp3")
+    assert (mine["title"], mine["album"], mine["found"]) == ("Track 5", "Album 5", True)
+    assert brief(await away.row()) == {"rows": SUMMARY["rows"], "ready": 3}
     # Taken back; one on no album can't be filed.
     status, said = await away.ask("/song", file="5.mp3", recording=None)
-    assert (status, said["unknown"]) == (200, ["5.mp3"])
+    assert (status, brief(await away.row())) == (200, SUMMARY)
     nowhere = "00000009-0000-4000-8000-000000000000"
     refused = await away.ask("/song", file="5.mp3", recording=nowhere)
     assert (refused[0], refused[1]["error"]) == (409, "nothing")
     await away.ask("/song", file="5.mp3", recording=song["recording"])
-    status, answer = await away.ask(way="albums")
+    status, answer = await away.ask(rows=[{"key": "Whole"}], songs=["3.mp3", "4.mp3", "5.mp3"])
     assert status == 202, answer
     assert held(away.new)["Artist 5/2005 - Album 5/07 Track 5.mp3"][0] == "Track 5"
     assert (await away.row())["copied"]
@@ -661,43 +611,14 @@ async def test_songs_are_taken_along_as_they_are(
     client = await started(aiohttp_client, tmp_path, "copy", "music/old")
     away = Away(client, tmp_path)
     await away.identified()
-    whole = [{"release": "release-Whole", "files": ["0.mp3", "1.mp3", "2.mp3"]}]
-    status, answer = await away.ask(albums=whole, singles=single("artist", 3, 4), along=["5.mp3"])
-    assert status == 202, answer
+    job = await away.went(albums=RELEASE, singles=single("artist", 3, 4), along=["5.mp3"])
     assert (away.new / "Many" / "5.mp3").read_bytes() == away.before["Many/5.mp3"]
     # It lies in Library with its tags as they are, and isn't to be identified there again.
     shelf = await away.shelf()
     assert (shelf["Many"]["place"], shelf["Many"]["loose"]) == ("library", True)
     assert (await away.row())["copied"]
-    await away.undo(answer["job"]["id"])
+    await away.undo(job)
     assert (held(away.new), await away.shelf()) == ({}, {})
-
-
-async def test_what_the_screen_sends_is_checked(
-    aiohttp_client: ClientMaker, tmp_path: Path
-) -> None:
-    client = await started(aiohttp_client, tmp_path)
-    whole = {"release": "release-Whole", "files": ["0.mp3"]}
-    wrong: list[tuple[dict[str, Any], int]] = [
-        # A release that isn't one of its albums', a file not on it, and none.
-        ({"albums": [{"release": "release-x", "files": ["0.mp3"]}]}, 409),
-        ({"albums": [{**whole, "files": ["3.mp3"]}]}, 409),
-        ({"albums": [{**whole, "files": []}]}, 409),
-        # A song under an album it isn't from, one that isn't there, one that goes twice.
-        ({"albums": [], "singles": {"3.mp3": {"way": "albums", "album": "Whole"}}}, 409),
-        ({"albums": [], "singles": {"9.mp3": {"way": "albums", "album": "Whole"}}}, 409),
-        ({"albums": [whole], "singles": single("albums", 0)}, 422),
-        ({"albums": [], "singles": {"3.mp3": {"way": "x", "album": "Album 3"}}}, 422),
-        # A song that was recognised isn't taken along; in its own folder, none is.
-        ({"albums": [], "along": ["3.mp3"]}, 409),
-        ({"albums": [], "along": ["5.mp3"]}, 422),
-        ({"albums": []}, 409),
-        ({"albums": [whole], "name": "x" * 201}, 422),
-    ]
-    for body, expected in wrong:
-        status, answer = await sort_out(client, **body)
-        assert status == expected, (body, answer)
-    assert len(held(tmp_path / "music" / "Many")) == 6
 
 
 async def test_damaged_songs_that_are_set_aside_stay(
@@ -706,18 +627,16 @@ async def test_damaged_songs_that_are_set_aside_stay(
     client = await started(aiohttp_client, tmp_path, "copy", "music/old")
     away = Away(client, tmp_path)
     await away.identified()
-    service = client.app[APPLY_KEY]
-    service.marks = lambda _library: Marks(frozenset({"Many"}))
-    refused = await away.ask()
+    service, book = client.app[APPLY_KEY], client.app[APPLY_KEY].book
+    service.marks = book.marks = lambda _library: Marks(frozenset({"Many"}))
+    refused = await away.ask(rows=[{"key": "Whole"}])
     assert (refused[0], refused[1]["error"]) == (409, "damaged")
-    service.marks = lambda _library: Marks(files={"Many": frozenset({"3.mp3"})})
-    said = await away.sheet()
-    assert ("3.mp3" in {s["file"] for s in said["songs"]}, said["aside"]) == (False, 1)
-    status, answer = await away.ask(albums=[], singles=single("albums", 3))
-    assert (status, answer["error"]) == (409, "choice")
-    whole = [{"release": "release-Whole", "files": ["0.mp3", "1.mp3", "2.mp3"]}]
-    status, answer = await away.ask(albums=whole, singles=single("albums", 4), along=["5.mp3"])
-    assert status == 202, answer
+    service.marks = book.marks = lambda _library: Marks(files={"Many": frozenset({"3.mp3"})})
+    book.refresh((await away.row())["proposal"])
+    assert brief(await away.row()) == {**SUMMARY, "ready": 1, "aside": 1}
+    assert (await away.files())["3.mp3"][0] == "aside"
+    assert (await away.ask(songs=["3.mp3"]))[0] == 409
+    await away.went(albums=RELEASE, singles=single("albums", 4), along=["5.mp3"])
     assert len(held(away.new)) == 5
     # Nothing else is left: the folder is done with, as an album whose damaged tracks stay is.
     assert (await away.row())["copied"]
@@ -739,13 +658,13 @@ async def test_what_an_earlier_version_found_is_looked_at_again(
     for statement in SCHEMA[38]:
         of.conn.execute(statement)
     assert (await row(client))["loose"] == {"again": True}
-    refused = await client.post(f"/api/proposals/{number}/sort", json={})
+    refused = await client.post(f"/api/proposals/{number}/sort", json={"rows": [{"key": "Whole"}]})
     assert (refused.status, (await refused.json())["error"]) == (409, "sorted")
     assert await matched_again(client) == 1
-    assert (await row(client))["loose"] == SUMMARY
+    assert brief(await row(client)) == SUMMARY
     # One the user said is one album isn't loose tracks any more.
     hint = {"folder": "Many", "hint": "whole", "on": True}
     assert (await client.post("/api/libraries/1/hints", json=hint)).status == 200
     for statement in SCHEMA[38]:
         of.conn.execute(statement)
-    assert of.get(number)["detail"]["loose"] == SUMMARY  # type: ignore[index]
+    assert "piles" in of.get(number)["detail"]["loose"]  # type: ignore[index]

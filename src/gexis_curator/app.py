@@ -40,6 +40,7 @@ from . import (
     library_profiles,
     limits,
     logs,
+    loose_rows,
     lyrics,
     mirror,
     moving,
@@ -403,6 +404,19 @@ def create_app(
         marks=app[damage.DAMAGE_KEY].marks,
         limits=app[MATCH_KEY].limits,
     )
+    # The rows of folders of loose tracks, and the jobs that write them (decision 0129).
+    book = loose_rows.LooseBook(
+        app[MATCH_KEY].proposals,
+        libraries,
+        app[JOBS_KEY],
+        app[MATCH_KEY].limits,
+        app[MATCH_KEY].lacking,
+        app[MATCH_KEY].places,
+        app[damage.DAMAGE_KEY].marks,
+    )
+    app[MATCH_KEY].book = app[APPLY_KEY].book = book
+    app[sorting.SORT_KEY] = sorting.SortService(app[APPLY_KEY], app[MATCH_KEY], book)
+    hooks["song-tags"] = app[sorting.SORT_KEY].hooks()
     app[NOTIFY_KEY] = Notifications(
         app[PLUGINS_KEY],
         libraries,

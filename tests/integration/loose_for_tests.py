@@ -3,7 +3,7 @@
 
 import asyncio
 import shutil
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -16,23 +16,20 @@ from gexis_curator import jobs
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.jobs import SCHEDULER_KEY
+from gexis_curator.sorting import SORT_KEY
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
 SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence" / "silence.mp3"
-SUMMARY = {"albums": 3, "known": 5, "files": 6, "whole": 1, "unsure": 0}
+# What Identify's rows of the folder say (brief): an album of its own, two single songs, and one
+# no one knows.
+SUMMARY = {"rows": [("Whole", "album", 3, 4)], "ready": 2, "look": 1}
 # The album each song but the last is from, as the stand-in names them.
 FROM = ("Whole", "Whole", "Whole", "Album 3", "Album 4")
 # What the row says once all but the one no one knew went.
-LEFT = {
-    "albums": 0,
-    "known": 0,
-    "files": 1,
-    "whole": 0,
-    "unsure": 0,
-    "went": 5,
-    "stayed": 0,
-}
+LEFT = {"rows": [], "look": 1, "went": 5}
+WHOLE = [["release-Whole", ["0.mp3", "1.mp3", "2.mp3"]]]
 PASSWORD = "a fairly long test passphrase"
 
 
@@ -81,6 +78,36 @@ async def idle(client: Client) -> None:
     raise TimeoutError
 
 
+def brief(row: Mapping[str, Any]) -> dict[str, Any]:
+    """What a folder's rows say, without what is nought."""
+    said = row["loose"]
+    if "piles" not in said:
+        return dict(said)
+    counted = ("went", "already", "twice", "left", "aside", "on", "taken")
+    return {
+        "rows": [(p["key"], p["kind"], p["has"], p["of"]) for p in said["piles"]],
+        **{k: n for k in ("ready", "look") if (n := (said["loose"] or {}).get(k))},
+        **{k: said[k] for k in counted if said.get(k)},
+    }
+
+
+async def wrote(client: Client, number: int, **what: Any) -> tuple[int, dict[str, Any]]:
+    """Some of a folder's songs written as told, whatever its rows are: albums, each a release
+    with its files; singles, each with its way; and those taken along."""
+    service = client.app[SORT_KEY]
+    found = service.matches.proposals.get(number)
+    assert found is not None
+    library = service.apply.libraries.found(found["library"])
+    of = service.book.folder(found)
+    assert library is not None and of is not None
+    singles = {f: [s["way"], s["album"]] for f, s in (what.get("singles") or {}).items()}
+    spec = {"along": [], "homes": [], "twice": [], "albums": [], **what, "singles": singles}
+    job = service.ask(library, {str(found["folder"]): (of, spec)})
+    client.app[SCHEDULER_KEY].poke()
+    await idle(client)
+    return job, service.apply.jobs.result(job, str(found["folder"])) or {}
+
+
 async def row(client: Client) -> dict[str, Any]:
     rows = (await (await client.get("/api/libraries/1/matches")).json())["rows"]
     return next(r for r in rows if r["folder"] == "Many")
@@ -110,9 +137,9 @@ class Away:
         self.client, self.folder = client, folder
         self.old, self.new = tmp_path / "music" / "old", tmp_path / "music" / "new"
         self.home = self.source = 0
-        self.before = self.files()
+        self.before = self.on_disk()
 
-    def files(self) -> dict[str, bytes]:
+    def on_disk(self) -> dict[str, bytes]:
         """Every file of the folder music comes from."""
         some = (p for p in self.old.rglob("*") if p.is_file())
         return {p.relative_to(self.old).as_posix(): p.read_bytes() for p in some}
@@ -130,10 +157,23 @@ class Away:
         listed = await self.client.get(f"/api/libraries/{self.source}/matches")
         return next(r for r in (await listed.json())["rows"] if r["folder"] == self.folder)
 
-    async def sheet(self) -> dict[str, Any]:
-        answer = await self.client.get(f"/api/proposals/{(await self.row())['proposal']}/sort")
+    async def open(self, which: str, release: str = "") -> dict[str, Any]:
+        """What a row holds."""
+        at = f"/api/proposals/{(await self.row())['proposal']}/sort"
+        asked = {"row": which, **({"release": release} if release else {})}
+        answer = await self.client.get(at, params=asked)
         assert answer.status == 200, await answer.text()
         return dict(await answer.json())
+
+    async def files(self) -> dict[str, tuple[str, str]]:
+        """What each file of the folder was taken for."""
+        return {f["file"]: (f["kind"], f["title"]) for f in (await self.open("files"))["files"]}
+
+    async def went(self, **what: Any) -> int:
+        """Some of it written as told; its job."""
+        job, came = await wrote(self.client, (await self.row())["proposal"], **what)
+        assert came.get("state") == "applied", came
+        return job
 
     async def ask(self, what: str = "", **body: Any) -> tuple[int, dict[str, Any]]:
         at = f"/api/proposals/{(await self.row())['proposal']}/sort{what}"

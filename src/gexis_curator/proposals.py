@@ -33,7 +33,7 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
 
@@ -52,7 +52,7 @@ from .body import (
     why_held,
 )
 from .checks import LOSSLESS, describe
-from .choosing import same_as, summary, there
+from .choosing import there
 from .db import whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
@@ -60,9 +60,13 @@ from .library import Libraries, disc_groups
 from .loose import Limits
 from .matching import FIELDS, LEFT_ALONE, NAMING, path_for
 from .outside import USER_AGENT
+from .piles import rows_of
 from .plugins import PluginService
 from .settings import Settings, asked
 from .sources import used
+
+if TYPE_CHECKING:
+    from .loose_rows import LooseBook
 
 log = logging.getLogger(__name__)
 
@@ -626,6 +630,55 @@ class Proposals:
                 )
         self._told(self._of(proposal))
 
+    def loose(self, library: int) -> list[tuple[int, str, dict[str, Any], dict[str, Any]]]:
+        """The folders of loose tracks still in Identify: each one's number, when it changed
+        last, what its rows say, and the jobs asked to write some of it (loose_rows.py)."""
+        return [
+            (int(number), str(updated), json.loads(loose), json.loads(asked) if asked else {})
+            for number, updated, loose, asked in self.conn.execute(
+                "SELECT id, updated, json_extract(detail, '$.loose'),"
+                " json_extract(detail, '$.asked') FROM proposals WHERE library_id = ?"
+                " AND state IN ('review', 'applying') AND json_extract(detail, '$.loose')"
+                " IS NOT NULL ORDER BY folder",
+                (library,),
+            ).fetchall()
+        ]
+
+    def loose_folders(self, library: int) -> list[tuple[str, dict[str, Any]]]:
+        """What the rows of each folder of loose tracks say, by the folder."""
+        return [
+            (str(folder), json.loads(loose))
+            for folder, loose in self.conn.execute(
+                "SELECT folder, json_extract(detail, '$.loose') FROM proposals WHERE"
+                " library_id = ? AND state IN ('review', 'applying')"
+                " AND json_extract(detail, '$.loose')"
+                " IS NOT NULL AND NOT EXISTS (SELECT 1 FROM folder_hints h WHERE"
+                " h.library_id = proposals.library_id AND h.folder = proposals.folder"
+                " AND h.hint = 'whole')",
+                (library,),
+            ).fetchall()
+        ]
+
+    def keep_rows(
+        self, found: Mapping[str, Any], loose: Mapping[str, Any], asked: Mapping[str, Any]
+    ) -> bool:
+        """What the rows of a folder of loose tracks say, worked out from it as it was (found);
+        not where something came to it meanwhile."""
+        with whole(self.conn):
+            row = self.conn.execute(
+                "SELECT detail FROM proposals WHERE id = ?", (found["id"],)
+            ).fetchone()
+            now = json.loads(row[0]) if row and row[0] else {}
+            was = json.loads(json.dumps(found["detail"]))
+            if any(now.get(k) != was.get(k) for k in ("done", "asked", "says", "loose")):
+                return False
+            self.conn.execute(
+                "UPDATE proposals SET detail = ?, updated = ? WHERE id = ?",
+                (json.dumps({**now, "loose": loose, "asked": asked or None}), _now(), found["id"]),
+            )
+        self._told(self._of(found["id"]))
+        return True
+
     def shaping(self, library: int) -> list[int]:
         """The albums whose changes follow the names and forms their library now gives: those
         not written yet, and those a job was asked to write or edit that waits until they do.
@@ -860,6 +913,8 @@ class MatchService:
     keeps: Callable[[int], set[str]] = lambda _library: set()
     # The albums with damaged files, and what happens to them (damage.py, decision 0127).
     damaged: Callable[[int], Mapping[str, Any]] = lambda _library: {}
+    # What is kept of folders of loose tracks (loose_rows.py); set the same way.
+    book: LooseBook | None = None
     # How many albums each library's Identify holds, with the mark it was worked out at.
     _identify: dict[int, tuple[str, int]] = dataclass_field(default_factory=dict)
     # What each match about to end found in other albums' folders (as_it_ends, gather).
@@ -1068,12 +1123,9 @@ class MatchService:
         same = settled(each, found["chosen"] or {}, limits, folder, template, forms, v23)
         return found if same else None
 
-    def gone(
-        self, library: int, folder: str, each: Mapping[str, Any] | None
-    ) -> dict[str, Any] | None:
+    def gone(self, library: int, folder: str, each: Mapping[str, Any] | None) -> dict[str, Any]:
         """Loose tracks looked at again of which some were copied into the library before
-        (decision 0128): those aren't to be copied once more, though their files are here. None
-        where that is all there is."""
+        (decision 0128): those aren't to be copied once more, though their files are here."""
         before = self.proposals.known(library, folder)
         home = self.libraries.found(library) or {}
         if not each or not before.get("done") or home.get("mode") != "copy":
@@ -1097,14 +1149,7 @@ class MatchService:
         done = {f: job for f, job in before["done"].items() if f in here and the_same(f)}
         if not done:
             return {}
-        rest = there(each, done)
-        same = same_as(each, rest, done)
-        rest = [n for n in rest if n not in same]
-        if not rest:
-            return None
-        loose = {**summary(each, self.limits(library), rest), "went": len(done), "stayed": 0}
-        kept = {k: before[k] for k in ("went_to", "stamps") if before.get(k)}
-        return {"done": done, "loose": loose, **kept}
+        return {"done": done, **{k: before[k] for k in ("went_to", "stamps") if before.get(k)}}
 
     def lacking(self, library: int) -> list[dict[str, Any]]:
         """The albums in Library that miss tracks of the release they are identified as, and
@@ -1427,8 +1472,11 @@ class MatchService:
             beside = self.keeps(library)
             places = self.places(library).items()
             busy = {f for f, s in self.proposals.states(library).items() if s in _UNDER_WAY}
-            there = [f for f, p in places if p == "identify" and f not in busy]
-            kept = (key, sum(1 for f in there if f not in beside))
+            # Each album of a folder of loose tracks is one, and so are its single songs (0129),
+            # also while a job writes others of them.
+            rows = {f: rows_of(loose) for f, loose in self.proposals.loose_folders(library)}
+            there = [f for f, p in places if p == "identify" and (f not in busy or f in rows)]
+            kept = (key, sum(rows.get(f, 1) for f in there if f not in beside))
             self._identify[library] = kept
         return kept[1]
 
@@ -1677,16 +1725,11 @@ def match_hooks(service: MatchService) -> Hooks:
                 library, folder, "applied", [], same["chosen"], kept, job["id"], first
             )
             return {"state": "up to date"}
-        went = service.gone(library, folder, each) if detail.get("loose") else {}
-        if went is None and (all_went := service.proposals.find(library, folder)) is not None:
-            # Every song of it is in the library already: there is nothing more to do with it.
-            to = list((all_went["detail"].get("went_to") or {"": folder}).values())[-1]
-            kept = {**_went_well(all_went["detail"]), "seen": extra["seen"]}
-            kept |= {"added": True, "copied": to}
-            service.proposals.keep(library, folder, "applied", [], None, kept, job["id"], each)
-            return {"state": "up to date"}
-        extra |= went or {}
         if each and detail.get("loose"):
+            extra |= service.gone(library, folder, each)
+            # What the user said of it holds: that an album is none, or which songs are right.
+            if says := service.proposals.known(library, folder).get("says"):
+                extra["says"] = says
             # Songs an Undo put back into the folder while it was being looked at: files that
             # were known before. Not any other, or one no one can read would ask for ever.
             old = service.proposals.find(library, folder) or {}
@@ -1718,6 +1761,17 @@ def match_hooks(service: MatchService) -> Hooks:
         service.proposals.keep(
             library, folder, state, candidates, chosen, extra, job["id"], detail.get("sorted")
         )
+        if each and detail.get("loose") and service.book is not None:
+            now = service.proposals.find(library, folder)
+            assert now is not None
+            loose = service.book.refresh(now["id"])
+            if extra.get("went_to") and not service.book.to_do({"loose": loose}):
+                # Every song of it is in the library already: nothing more is to do with it.
+                now = service.proposals.get(now["id"]) or now
+                kept = {**now["detail"], "added": True}
+                kept["copied"] = list(extra["went_to"].values())[-1]
+                service.proposals.set_state(now["id"], "applied", kept)
+                return {"state": "up to date"}
         return {"state": state}
 
     def failed(job: dict[str, Any], folder: str, why: str) -> None:
@@ -2417,6 +2471,8 @@ def _in_doubt(found: Mapping[str, Any] | None) -> bool:
 
 def _matched(service: MatchService, library: int, goes: str | None = None) -> dict[str, Any]:
     """goes: how an album goes into the library its folder is kept for (decision 0092)."""
+    if service.book is not None and (here := service.libraries.found(library)) is not None:
+        service.book.keep_up(here)
     names = service.libraries.named(library)
     briefs = {p["folder"]: p for p in service.proposals.briefs(library)}
     discs = service.libraries.discs(library)

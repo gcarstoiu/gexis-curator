@@ -473,7 +473,7 @@ class Libraries:
         " CASE WHEN p.id IS NULL THEN l.template ELSE p.template END,"
         " CASE WHEN p.id IS NULL THEN l.id3 ELSE p.id3 END,"
         " CASE WHEN p.id IS NULL THEN l.favour ELSE p.favour END,"
-        " l.watched_for, l.every, l.source_for, l.loose, l.loose_ask, l.empty, p.id, p.name"
+        " l.watched_for, l.every, l.source_for, l.loose, l.empty, p.id, p.name"
         " FROM libraries l LEFT JOIN library_profiles p ON p.id = l.profile_id"
     )
 
@@ -560,7 +560,6 @@ class Libraries:
                     "every",
                     "source_for",
                     "loose",
-                    "loose_ask",
                     "empty",
                     "profile_id",
                     "profile_name",
@@ -570,9 +569,8 @@ class Libraries:
             )
         )
         library["players"] = json.loads(library["players"])
-        # What becomes of a folder of loose tracks, and whether to ask for each (0097).
-        library["loose"] = library["loose"] or "together"
-        library["loose_ask"] = library["loose_ask"] != 0
+        # What becomes of a folder's single tracks unless the user says otherwise (0097, 0129).
+        library["loose"] = library["loose"] or "albums"
         # Its last check found nothing where it had albums: they are kept, and nothing goes
         # into it, until one finds its music again or the user says that it is empty.
         library["empty"] = bool(library["empty"])
@@ -621,11 +619,9 @@ class Libraries:
         """The naming template; None for the default."""
         self._write(library, {"template": template})
 
-    def set_loose(self, library: int, way: str, ask: bool) -> None:
-        """What becomes of its folders of loose tracks (decision 0097)."""
-        self.conn.execute(
-            "UPDATE libraries SET loose = ?, loose_ask = ? WHERE id = ?", (way, int(ask), library)
-        )
+    def set_loose(self, library: int, way: str) -> None:
+        """What becomes of its single tracks (decision 0097)."""
+        self.conn.execute("UPDATE libraries SET loose = ? WHERE id = ?", (way, library))
         self.changed(library)
 
     def set_mode(self, library: int, mode: str, copy_to: Path | None) -> None:
