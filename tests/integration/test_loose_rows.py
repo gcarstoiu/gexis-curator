@@ -10,8 +10,9 @@ import pytest
 from loose_for_tests import SUMMARY, Away, ClientMaker, brief, held, idle, started
 from mediafile import MediaFile
 
+from gexis_curator.app import JOBS_KEY
 from gexis_curator.apply import APPLY_KEY
-from gexis_curator.proposals import MATCH_KEY
+from gexis_curator.proposals import MATCH_KEY, match_hooks
 
 
 async def begun(aiohttp_client: ClientMaker, tmp_path: Path, mode: str = "copy") -> Away:
@@ -299,3 +300,43 @@ async def test_rows_an_earlier_version_kept_none_of_are_worked_out(
     assert brief(await away.row()) == SUMMARY
     # The tracks of an album's row are asked for as it is opened.
     assert len((await away.open("Whole"))["tracks"]) == 4
+
+
+async def test_a_row_whose_job_is_cancelled_is_listed_again(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away = await begun(aiohttp_client, tmp_path)
+    at = f"/api/proposals/{(await away.row())['proposal']}/sort"
+    jobs = away.client.app[JOBS_KEY]
+    # Behind another job of the queue, which is paused.
+    first = await away.client.post(at, json={"songs": ["3.mp3"]})
+    held_up = (await first.json())["job"]["id"]
+    second = await away.client.post(at, json={"rows": [{"key": "Whole"}]})
+    waits = (await second.json())["job"]["id"]
+    assert jobs.queue_of(held_up) == jobs.queue_of(waits)
+    await away.client.post(f"/api/jobs/{waits}/cancel", json={})
+    await idle(away.client)
+    assert brief(await away.row()) == {**SUMMARY, "ready": 1, "went": 1}
+    assert len(held(away.new)) == 1
+
+
+async def test_a_folder_identified_again_while_a_row_is_on_its_way(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away = await begun(aiohttp_client, tmp_path)
+    number = (await away.row())["proposal"]
+    service = away.client.app[MATCH_KEY]
+    found, each = service.proposals.get(number), service.proposals.found(number)
+    assert found is not None
+    # Asked for, and its job hasn't begun, as the folder's look ends.
+    job = service.jobs.add(f"{away.source}:held", "apply", ["Many"], {"library": away.source})
+    asked = {**found["detail"], "asked": {str(job): ["0.mp3", "1.mp3", "2.mp3"]}}
+    service.proposals.set_state(number, "review", asked)
+    hooks = match_hooks(service)
+    assert hooks.record is not None
+    seen: dict[str, Any] = {"state": "review", "candidates": [], "loose": {"found": True}}
+    seen["sorted"] = each
+    hooks.record({"id": 99, "params": {"library": away.source}}, "Many", "done", seen)
+    assert brief(await away.row()) == {"rows": [], "ready": 2, "look": 1, "on": 3}
+    service.jobs.set_state(job, "cancelled")
+    assert brief(await away.row()) == SUMMARY

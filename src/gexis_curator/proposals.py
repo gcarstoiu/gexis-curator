@@ -1692,9 +1692,10 @@ def match_hooks(service: MatchService) -> Hooks:
             return {"state": "up to date"}
         if each and detail.get("loose"):
             extra |= service.gone(library, folder, each)
-            # What the user said of it holds: that an album is none, or which songs are right.
-            if says := service.proposals.known(library, folder).get("says"):
-                extra["says"] = says
+            # What the user said of it holds, that an album is none, or which songs are right;
+            # and what a job is still to write of it is on its way.
+            known = service.proposals.known(library, folder)
+            extra |= {k: known[k] for k in ("says", "asked") if known.get(k)}
             # Songs an Undo put back into the folder while it was being looked at: files that
             # were known before. Not any other, or one no one can read would ask for ever.
             old = service.proposals.find(library, folder) or {}
