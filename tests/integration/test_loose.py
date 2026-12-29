@@ -440,7 +440,7 @@ async def test_a_track_an_album_in_library_misses_goes_to_it(
     assert (shown["Lacks"]["files"], shown["Lacks"]["loose"]) == (2, False)
     assert await matched_again(client) == 0
     # Whole now, it is offered nothing more.
-    assert "Lacks" not in {a["folder"] for a in client.app[MATCH_KEY].lacking(1)}
+    assert "home:Lacks" not in {p["key"] for p in (await row(client))["loose"]["piles"]}
     job = (await answer.json())["job"]["id"]
     assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
     await idle(client)

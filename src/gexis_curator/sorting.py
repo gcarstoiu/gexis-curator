@@ -112,7 +112,9 @@ class SortService:
         return out
 
     def ask(self, library: Mapping[str, Any], specs: Mapping[str, tuple[Folder, Any]]) -> int:
-        """A job that writes them, by their folders; each is on its way from here."""
+        """A job that writes them, by their folders; each is on its way from here. Not a folder
+        something came to since it was read, which has these on their way already or is no more
+        to be sorted out; 0 where that is all of them."""
         going = {
             folder: [
                 *(f for _, fs in spec["albums"] for f in fs),
@@ -123,8 +125,7 @@ class SortService:
             ]
             for folder, (_, spec) in specs.items()
         }
-        params = {
-            "sort": {folder: spec for folder, (_, spec) in specs.items()},
+        params: dict[str, Any] = {
             "rows": sum(len(s["albums"]) + len(s["homes"]) for _, s in specs.values()),
             "songs": sum(len(s["singles"]) + len(s["along"]) for _, s in specs.values()),
             **({"moves": True} if library["mode"] == "move" and library["copy_to"] else {}),
@@ -132,16 +133,30 @@ class SortService:
         }
         store = self.matches.proposals
         with whole(store.conn):
-            many = sum(len(files) for files in going.values()) > QUICK
+            now = {folder: store.get(of.found["id"]) for folder, (of, _) in specs.items()}
+            specs = {f: s for f, s in specs.items() if self._still(now[f], going[f])}
+            if not specs:
+                return 0
+            params["sort"] = {folder: spec for folder, (_, spec) in specs.items()}
+            many = sum(len(going[folder]) for folder in specs) > QUICK
             job = start(self.apply.jobs, int(library["id"]), "sort", list(specs), params, not many)
-            for folder, (of, _) in specs.items():
-                now = store.get(of.found["id"]) or of.found
-                asked = {**self.book.asked(now["detail"]), str(job): sorted(going[folder])}
-                detail = {**now["detail"], "asked": asked, "apply_error": None}
-                store.set_state(now["id"], now["state"], detail)
+            for folder in specs:
+                found = now[folder]
+                assert found is not None
+                asked = {**self.book.asked(found["detail"]), str(job): sorted(going[folder])}
+                detail = {**found["detail"], "asked": asked, "apply_error": None}
+                store.set_state(found["id"], found["state"], detail)
         for of, _ in specs.values():
             self.book.refresh(of.found["id"])
         return job
+
+    def _still(self, found: Mapping[str, Any] | None, files: Collection[str]) -> bool:
+        """Whether these files of a folder can be asked for as it is now."""
+        if found is None or found["state"] not in ("review", "applying"):
+            return False
+        detail = found["detail"]
+        on = {f for some in self.book.asked(detail).values() for f in some}
+        return not {*(detail.get("done") or {}), *on}.intersection(files)
 
     # The job, folder by folder -------------------------------------------------------------
 
@@ -325,7 +340,7 @@ def _found(
         done and found["detail"].get("copied")
     ):
         return refuse("state", "that folder is in Library already. Reload the page.", 409)
-    of = service.book.folder(found)
+    of = service.book.folder(found, fresh=True)
     if of is None:
         return refuse("sorted", NOT_SORTED, 409)
     if found["folder"] in service.apply.marks(library["id"]).whole:
@@ -472,6 +487,8 @@ async def show(request: web.Request) -> web.Response:
 
 
 def _started(request: web.Request, job: int) -> web.Response:
+    if not job:
+        return refuse("choice", OTHER, 409)
     service = request.app[SORT_KEY]
     service.apply.poke(request)
     shown = service.apply.jobs.get(job) or {}
@@ -522,7 +539,7 @@ async def write_all(request: web.Request) -> web.Response:
             found = service.matches.proposals.get(number)
             if found is None or found["folder"] in held or not service.matches.is_loose(found):
                 continue
-            if (of := service.book.folder(found)) is None:
+            if (of := service.book.folder(found, fresh=True)) is None:
                 continue
             rows = [{"key": r.key} for r in of.piles.rows if r.kind in SURE]
             songs = [] if body["what"] == "albums" else [*of.piles.ready, *of.piles.asis]
@@ -547,11 +564,15 @@ async def say(request: web.Request) -> web.Response:
         {"album": str, "loose": bool, "files": list, "as": object, "together": bool},
         optional=("album", "loose", "files", "as", "together"),
     )
-    said = _found(request, done=True)
+    said = await asyncio.to_thread(_found, request, True)
     if isinstance(said, web.Response):
         return said
     library, of = said
-    service, found = request.app[SORT_KEY], of.found
+    service = request.app[SORT_KEY]
+    # As it is by now: a job may have written some of it meanwhile.
+    found = service.matches.proposals.get(of.found["id"])
+    if found is None or found["state"] != of.found["state"]:
+        return refuse("state", OTHER, 409)
     says = {k: v for k, v in (found["detail"].get("says") or {}).items() if v}
     if "together" in body:
         says["together"] = body["together"]
@@ -591,7 +612,7 @@ async def find_song(request: web.Request) -> web.Response:
     title, artist = body["title"].strip(), body["artist"].strip()
     if not wider.words(title):
         return refuse("empty", "type the song’s title.", 422)
-    said = _found(request)
+    said = await asyncio.to_thread(_found, request)
     if isinstance(said, web.Response):
         return said
     library, of = said
@@ -608,7 +629,7 @@ async def name_song(request: web.Request) -> web.Response:
     """Which song a file is, as the user says; null takes that back. Kept with what was found
     for the folder: nothing is written."""
     body = await read_json(request, {"file": str, "recording": object})
-    said = _found(request)
+    said = await asyncio.to_thread(_found, request)
     if isinstance(said, web.Response):
         return said
     library, of = said

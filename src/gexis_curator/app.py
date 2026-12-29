@@ -410,7 +410,6 @@ def create_app(
         libraries,
         app[JOBS_KEY],
         app[MATCH_KEY].limits,
-        app[MATCH_KEY].lacking,
         app[MATCH_KEY].places,
         app[damage.DAMAGE_KEY].marks,
     )
