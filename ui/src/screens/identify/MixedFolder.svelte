@@ -281,6 +281,7 @@
               {:else}
                 <button type="button" class="cq-btn cq-btn--primary" disabled={pressed.includes(p.key)} onclick={() => take(p, a.release)}>{p.kind === 'home' ? `${act} into ${a.title}` : `${act} as ${a.title}`}</button>
                 {#if !ask && p.kind !== 'home'}<button type="button" class="cq-btn cq-btn--quiet" disabled={busy} onclick={() => breakUp(p.key, a.title, a.songs.length)}>They are loose tracks</button>{/if}
+                <button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={() => press(() => tell(pid, { row: p.key, as: 'left' }, `${called(p)}: ${count(p.files, 'file')} left out`))}>Leave out</button>
               {/if}
             </div>
           {/if}
@@ -327,7 +328,7 @@
                 {/each}
               </div>
               {#if singles.songs.length > cap}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (cap += STEP)}>Show {Math.min(STEP, singles.songs.length - cap)} more of {singles.songs.length.toLocaleString('en-GB')}</button>{/if}
-              <div class="mx-acts"><button type="button" class="cq-btn cq-btn--primary" disabled={busy || !going.length} onclick={() => takeSongs(going, way)}>{going.length ? `${act} ${count(going.length, 'track')}` : act}</button></div>
+              <div class="mx-acts"><button type="button" class="cq-btn cq-btn--primary" disabled={busy || !going.length} onclick={() => takeSongs(going, way)}>{going.length ? `${act} ${count(going.length, 'track')}` : act}</button><button type="button" class="cq-btn cq-btn--ghost" disabled={busy || !going.length} onclick={() => sayOf(going, 'left', `${count(going.length, 'track')} left out`)}>Leave {going.length === 1 ? 'it' : 'them'} out</button></div>
             {/if}
             {#if singles.look.length}
               {@const all = singles.look.map((s) => s.file)}

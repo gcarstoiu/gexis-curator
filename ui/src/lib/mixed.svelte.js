@@ -71,7 +71,7 @@ export async function listLeft(proposal, name) {
   if (await tell(proposal, { files, as: null })) say(`${name} is to do again`);
 }
 
-/** What the user says of a folder; undone by its opposite.
+/** What the user says of a folder; undone by its opposite (back), or for a row by its files.
  *  @param {number} proposal @param {Record<string, any>} said @param {string} [what] @param {Record<string, any>} [back] */
 export async function tell(proposal, said, what = '', back) {
   const result = await api(`/api/proposals/${proposal}/sort/say`, said);
@@ -80,6 +80,7 @@ export async function tell(proposal, said, what = '', back) {
     return false;
   }
   await again();
+  if (said.row) back = { files: result.data.files, as: null };
   if (what) say(what, back ? { label: 'Undo', go: () => void tell(proposal, back, 'Undone') } : null);
   return true;
 }

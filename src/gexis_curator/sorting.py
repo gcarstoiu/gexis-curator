@@ -572,11 +572,12 @@ async def write_all(request: web.Request) -> web.Response:
 async def say(request: web.Request) -> web.Response:
     """What the user says of a folder: that an album is none, and its songs are loose tracks
     (album, loose); of files, that an unsure one is right, goes as it is, or is left where it is
-    (files, as); or that the folder stays together (together). Nothing is written."""
+    (files, as), or of all files of an album's row (row); or that the folder stays together
+    (together). Nothing is written."""
     body = await read_json(
         request,
-        {"album": str, "loose": bool, "files": list, "as": object, "together": bool},
-        optional=("album", "loose", "files", "as", "together"),
+        {"album": str, "loose": bool, "files": list, "row": str, "as": object, "together": bool},
+        optional=("album", "loose", "files", "row", "as", "together"),
     )
     said = await asyncio.to_thread(_found, request, True)
     if isinstance(said, web.Response):
@@ -595,7 +596,12 @@ async def say(request: web.Request) -> web.Response:
             return refuse("album", OTHER, 409)
         others = [k for k in says.get("loose") or [] if k != key]
         says["loose"] = [*others, key] if body.get("loose", True) else others
-    if (files := body.get("files")) is not None:
+    files = body.get("files")
+    if (key := body.get("row")) is not None:
+        if (pile := of.piles.row(key)) is None:
+            return refuse("row", OTHER, 409)
+        files = pile.names
+    if files is not None:
         how = body.get("as")
         if how not in (*SAID, None) or (how == "asis" and not library["copy_to"]):
             return refuse("as", UNEXPECTED, 422)
@@ -612,7 +618,8 @@ async def say(request: web.Request) -> web.Response:
         detail = {k: v for k, v in detail.items() if k not in ("copied", "added")}
     store = service.matches.proposals
     store.set_state(found["id"], state, detail)
-    return web.json_response({"loose": service.book.refresh(found["id"])})
+    # The files too, by which it is taken back.
+    return web.json_response({"loose": service.book.refresh(found["id"]), "files": files})
 
 
 async def find_song(request: web.Request) -> web.Response:

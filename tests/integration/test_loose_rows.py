@@ -351,3 +351,21 @@ async def test_a_folder_identified_again_while_a_row_is_on_its_way(
     assert brief(await away.row()) == {"rows": [], "ready": 2, "look": 1, "on": 3}
     service.jobs.set_state(job, "cancelled")
     assert brief(await away.row()) == SUMMARY
+
+
+async def test_a_row_left_out_is_to_do_no_longer(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away = await begun(aiohttp_client, tmp_path)
+    assert (await away.ask("/say", row="none", **{"as": "left"}))[0] == 409
+    status, answer = await away.ask("/say", row="Whole", **{"as": "left"})
+    assert (status, answer["files"]) == (200, ["0.mp3", "1.mp3", "2.mp3"])
+    assert brief(await away.row()) == {"rows": [], "ready": 2, "look": 1, "left": 3}
+    # So can songs that were recognised; with nothing copied, the folder is done with.
+    await away.ask("/say", files=["3.mp3", "4.mp3", "5.mp3"], **{"as": "left"})
+    assert (brief(await away.row()), await to_do(away)) == ({"rows": [], "left": 6}, 0)
+    await away.ask("/say", files=answer["files"], **{"as": None})
+    assert (brief(await away.row()), await to_do(away)) == (
+        {"rows": SUMMARY["rows"], "left": 3},
+        1,
+    )
