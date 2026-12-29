@@ -2600,7 +2600,9 @@ async def folder_hint(request: web.Request) -> web.Response:
     matched each on its own (apart), or joined again. What was found for them before is
     forgotten, and the albums they make now are matched by the next match."""
     service = request.app[MATCH_KEY]
-    body = await read_json(request, {"folder": str, "hint": str, "on": bool})
+    body = await read_json(
+        request, {"folder": str, "folders": list, "hint": str, "on": bool}, optional=("folders",)
+    )
     library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
@@ -2615,11 +2617,14 @@ async def folder_hint(request: web.Request) -> web.Response:
     if hint == "stay":
         # An album that couldn't go into the library left where it is, and no longer listed
         # among those that couldn't, such as another copy of one there (decision 0105).
-        if folder not in service.albums(library["id"]):
+        # Several at once, such as all of which a copy is there.
+        folders = body.get("folders") or [folder]
+        if not {str(f) for f in folders} <= set(service.albums(library["id"])):
             return refuse("folder", UNEXPECTED, 422)
-        service.libraries.hint(library["id"], folder, hint, on)
+        for each in folders:
+            service.libraries.hint(library["id"], str(each), hint, on)
         service.proposals.told(library["id"])
-        return web.json_response({"folders": [folder]})
+        return web.json_response({"folders": folders})
     joined = disc_groups(service.libraries.folders(library["id"]), ())
     if hint != "apart" or folder not in joined:
         return refuse("folder", UNEXPECTED, 422)

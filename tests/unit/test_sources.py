@@ -54,6 +54,7 @@ def asked(
             self.candidates = candidates
 
     def tag_album(_source: Any, search_ids: Any = None) -> Proposal:
+        ", ".join(search_ids or [])  # as beets does, for its log
         names = [s.data_source for s in matching._active["now"]]
         calls.append(names)
         return Proposal([m for name in names for m in answers[name]])
@@ -141,6 +142,24 @@ def test_a_release_id_is_always_text(tmp_path: Path) -> None:
     found = album_match(tmp_path, "Discogs", "123", 0.1)
     found.info.album_id = 123  # as beets' Discogs source keeps it
     assert matching.describe(found, {})["release"] == "123"
+
+
+def test_a_folder_of_a_discogs_release_and_another_album_is_split(
+    tmp_path: Path, asked: tuple[list[list[str]], dict[str, list[Any]]]
+) -> None:
+    """Its number was given to beets, which wants text: such a folder failed each time it was
+    identified, with "expected str instance, int found" (George's log of 29 December 2026)."""
+    from beets.library import Item
+
+    calls, answers = asked
+    first = album_match(tmp_path, "Discogs", "123", 0.0)
+    first.info.album_id = 123
+    first.extra_items = [Item(path=str(tmp_path / f"{n}.flac").encode()) for n in "ab"]
+    answers["Discogs"] = [first]
+    answers["MusicBrainz"] = [album_match(tmp_path, "MusicBrainz", "mb-1", 0.01)]
+    found = matching._two_albums(first, {}, PARAMS, "Album", 0.04)
+    assert calls == [["MusicBrainz"], ["MusicBrainz", "Discogs"]]
+    assert found is not None and found["state"] == "sure"
 
 
 def test_a_pick_asks_every_source(

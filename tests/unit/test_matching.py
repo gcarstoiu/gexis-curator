@@ -73,12 +73,14 @@ def hooked() -> Iterator[Slots]:
     import urllib3.connectionpool
 
     pool = urllib3.connectionpool.HTTPConnectionPool
-    original = pool._make_request
+    pool._curator_hooked = False  # type: ignore[attr-defined]
+    original, whole = pool._make_request, pool.urlopen
     slots = Slots()
     shim: Any = type("S", (), {"slot": slots.slot, "answered": slots.answered_})()
     matching.install_hook(shim, USER_AGENT)
     yield slots
     pool._make_request = original  # type: ignore[method-assign]
+    pool.urlopen = whole  # type: ignore[method-assign]
 
 
 def test_every_request_waits_its_turn_and_names_the_curator(
@@ -95,6 +97,24 @@ def test_every_request_waits_its_turn_and_names_the_curator(
     assert seen[0]["headers"]["User-Agent"] == USER_AGENT
     assert hooked.asked == ["127.0.0.1"]
     assert hooked.answered == [("127.0.0.1", 503, 7.0)]
+
+
+def test_a_service_asked_too_often_is_asked_again(
+    hooked: Slots, server: tuple[str, list[dict[str, Any]], dict[str, Any]]
+) -> None:
+    """Discogs refused five folders of 57, and each was lost (George's log of 29 December)."""
+    import requests
+
+    url, seen, reply = server
+    reply["before"] = [429, 429]
+    assert requests.get(url + "/x", timeout=5).status_code == 200
+    assert len(seen) == 3 and [status for _, status, _ in hooked.answered] == [429, 429, 200]
+    # Not for ever, and what was sent there isn't sent twice.
+    reply["status"] = 429
+    assert requests.get(url + "/x", timeout=5).status_code == 429
+    assert len(seen) == 7
+    assert requests.post(url + "/x", data={"a": 1}, timeout=5).status_code == 429
+    assert len(seen) == 8
 
 
 def test_identify_sends_keys_in_headers_and_keeps_the_best_result(

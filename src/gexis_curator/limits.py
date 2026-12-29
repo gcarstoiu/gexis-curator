@@ -56,6 +56,9 @@ INTERVALS: Mapping[str, float] = {
     # (its docs, 17 December 2026; decision 0049).
     "lrclib.net": 0.7,
     "api.pwnedpasswords.com": 1.0,
+    # Discogs' plugin asks for its 60 a minute; asked once a second it still refused some
+    # (George's log of 29 December 2026), so a little less.
+    "api.discogs.com": 1.1,
 }
 # Any other host, including each archive.org image host.
 DEFAULT_INTERVAL = 1.0
@@ -87,6 +90,7 @@ NAMES: Mapping[str, str] = {
     "essentia.upf.edu": "Essentia's models",
     "lrclib.net": "LRCLIB",
     "api.pwnedpasswords.com": "Have I Been Pwned",
+    "api.discogs.com": "Discogs",
 }
 
 

@@ -18,7 +18,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import choosing, standing, trail, undoing
+from . import choosing, standing, trail, twice, undoing
 from .along import artists_folder
 from .answers import worked_out
 from .body import (
@@ -702,6 +702,9 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             action = job["params"].get("find")
             # Whether some of it stayed as it was written half way: Undo is offered for that.
             part = {"part": True} if isinstance(detail, dict) and detail.get("part") else {}
+            if code == "there" and at and not part and _has_it(service, library, folder, at):
+                # Nothing is left to do about it: it no longer stands among those not copied.
+                service.libraries.hint(library, folder, "stay", True)
             if found and was == "edited" and ((found["chosen"] or {}).get("place") or action):
                 # It stays where it was, as it was: nothing waits to be written (0092, 0107).
                 back = {k: v for k, v in found["detail"].items() if k not in ("was", "at")}
@@ -1609,6 +1612,24 @@ def undo_hooks(service: ApplyService) -> Hooks:
             return _put_back(service, job, folder, detail)
 
     return Hooks(prepare=prepare, record=record, known=known)
+
+
+def _has_it(service: ApplyService, library: int, folder: str, at: str) -> bool:
+    """Whether the library has an album that couldn't go into it already, in the folder that was
+    in its way (at): the same release, whole and no worse."""
+    source = service.libraries.found(library) or {}
+    home = int((service.libraries.landing(source) or {}).get("id", library)) if source else library
+    there = (service.libraries.album(home, at) or {}).get("files") or []
+    mine = (service.libraries.album(library, folder) or {}).get("files") or []
+    found = service.proposals.find(library, folder) or {}
+
+    def named(files: Sequence[Mapping[str, Any]]) -> set[str]:
+        return {str((f.get("tags") or {}).get("mb_albumid") or "") for f in files}
+
+    release = (found.get("chosen") or {}).get("release")
+    wanted = {str(release)} if release else named(mine)
+    same = len(wanted) == 1 and "" not in wanted and named(there) == wanted
+    return home != library and same and twice.stands_in(there, mine)
 
 
 def _put_back(

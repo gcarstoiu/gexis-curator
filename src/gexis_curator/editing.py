@@ -253,7 +253,11 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         wanted = params.get("wanted") or ()
         beside_it = _beside(root, subject, template, wanted) if placed else None
         parts = params.get("parts") or []
-        why, split = naming.place(files, template, parts, beside_it, asked)
+        # Going into the library by the releases its files name: a folder of several albums
+        # goes as several, and each of them into one folder. It had no way out of Identify.
+        goes = bool(params.get("place"))
+        parts = parts or (naming.by_release(files) if goes else [])
+        why, split = naming.place(files, template, parts, beside_it, asked, together=goes)
         if why:
             return {"state": "refused", "reason": why, "code": "names"}
     else:
@@ -613,6 +617,10 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
         split = detail.get("split") if params.get("rename") and outcome == "done" else None
         kept = _for_rename(service, found, before)["parts"] if split else []
         of = {file: part["release"] for part in kept for file in part["files"]}
+        if split and not of:
+            # Told apart by the releases their files name, on the way into the library.
+            its = (service.libraries.album(library, folder) or {}).get("files") or []
+            of = {f["name"]: (f.get("tags") or {}).get("mb_albumid") for f in its}
         parts = [
             {"release": of.get(files[0]), "files": files, "cover": None}
             for files in split or []

@@ -182,17 +182,48 @@ def folder_of(files: Sequence[File], template: str) -> str:
     return path_for(template, files[0].made, "").rpartition("/")[0] if files else ""
 
 
+def by_release(files: Sequence[File]) -> list[list[str]]:
+    """The albums a folder's files are of, by the releases they name, the largest first; none
+    where that is one. Two editions of one album are one, and a file or so of another is no
+    album of its own (matching.SECOND_ALBUM): it goes with the largest."""
+    group = {
+        str(f.tags["mb_albumid"]): str(f.tags["mb_releasegroupid"])
+        for f in files
+        if none(f.tags.get("mb_albumid")) and none(f.tags.get("mb_releasegroupid"))
+    }
+    each: dict[str, list[str]] = {}
+    for f in files:
+        release = str(f.tags.get("mb_albumid") or "")
+        each.setdefault(group.get(release) or release, []).append(f.name)
+    first, *others = sorted(each.values(), key=len, reverse=True) or [[]]
+    albums = [first, *(a for a in others if len(a) >= SECOND_ALBUM)]
+    first += [name for a in others if len(a) < SECOND_ALBUM for name in a]
+    return albums if len(albums) > 1 else []
+
+
+def _together(files: Sequence[File]) -> None:
+    """One album in one folder: the one the names of most of its files ask for."""
+    tops = Counter(f.to.rpartition("/")[0] for f in files)
+    if len(tops) > 1:
+        [(top, _)] = tops.most_common(1)
+        for f in files:
+            name = f.to.rpartition("/")[2]
+            f.to = f"{top}/{name}" if top else name
+
+
 def place(
     files: Sequence[File],
     template: str,
     parts: Sequence[Sequence[str]] = (),
     beside_it: Beside | None = None,
     strict: bool = True,
+    together: bool = False,
 ) -> tuple[str, Sequence[Sequence[str]]]:
     """Each file's place by the library's names (File.to); why the album stays as it is, if it
     does; and the files of each album, or copy, that gets a folder of its own. parts: those of
     each album in a folder of several, as Use left them. strict: as Rename was asked for; else
-    names are made as well as can be."""
+    names are made as well as can be. together: an album whose tags ask for several folders, as
+    where its tracks name other years, gets the one most of them ask for."""
     make(files)
     parts = _copies(files, parts)
     if strict and (why := _lacking(files, template)):
@@ -203,6 +234,8 @@ def place(
     for part in parts or [[f.name for f in files]]:
         names = set(part)
         mine = [f for f in files if f.name in names]
+        if together:
+            _together(mine)
         _apart(mine)
         tops = {f.to.rpartition("/")[0] for f in mine}
         if strict and len(tops) > 1:

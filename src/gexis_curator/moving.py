@@ -55,6 +55,9 @@ class Held:
     # Damaged: set aside, and waiting for the user's choice (decision 0127).
     aside: int
     waits: int
+    # Those that stayed and are to do no longer, such as a copy of what is there: they go only
+    # when asked for by name.
+    left: list[str]
 
 
 @dataclass
@@ -89,6 +92,7 @@ class MovingService:
         aside = waits = 0
         ready: list[str] = []
         stayed: dict[str, str] = {}
+        left: list[str] = []
         behind: list[dict[str, Any]] = []
         elsewhere, summaries = _pulled(briefs.values()), self.libraries.named(source)
         working = identify = copied = sure = stuck = 0
@@ -109,15 +113,27 @@ class MovingService:
                     not_written = is_stuck(found)
                     stuck += not_written
                     sure += found is not None and found["state"] in USABLE and not not_written
+            elif folder in reasons and folder in beside:
+                left.append(folder)
             elif folder in reasons:
-                if folder not in beside:
-                    stayed[folder] = reasons[folder][0]
+                stayed[folder] = reasons[folder][0]
             else:
                 ready.append(folder)
         stuck += len(stayed)
         carried = self.jobs.carried_from(source)
         return Held(
-            ready, stayed, working, identify, copied, behind, sure, stuck, carried, aside, waits
+            ready,
+            stayed,
+            working,
+            identify,
+            copied,
+            behind,
+            sure,
+            stuck,
+            carried,
+            aside,
+            waits,
+            left,
         )
 
     def _behind(
@@ -448,7 +464,7 @@ async def move_albums(request: web.Request) -> web.Response:
     if source is None:
         return refuse("not found", NO_LIBRARY, 404)
     held = await asyncio.to_thread(service.held, source)
-    can = [*held.ready, *held.stayed]
+    can = [*held.ready, *held.stayed, *held.left]
     asked = body.get("folders")
     if asked is None:
         folders = held.ready
