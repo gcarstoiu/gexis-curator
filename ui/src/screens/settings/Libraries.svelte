@@ -31,12 +31,6 @@
     if (!players.loaded) loadPlayers();
   });
 
-  /** Whether Sort out offers the other ways for a folder. @param {import('../../lib/library.svelte.js').Library} library @param {boolean} on */
-  async function ask(library, on) {
-    const result = await setLoose(library.id, { ask: on });
-    if (!isOk(result.status)) failed(result, 'The choice wasn’t saved');
-    else say(on ? 'You can choose for each folder of loose tracks' : `Loose tracks: always ${wayName(library.loose).toLocaleLowerCase()}`);
-  }
   /** What the library's profile does, in a line. @param {import('../../lib/library.svelte.js').Library} library */
   const profileNote = (library) => `Written for ${andList(library.player_names)}. Another profile works its waiting albums out again, with no new look-ups.`;
   /** What is still in the folder a library's music comes from. @param {import('../../lib/moving.svelte.js').Source} s */
@@ -100,8 +94,7 @@
         />
         {@render flow(library, source)}
       {/each}
-      <SettingRow type="choice" label="Loose tracks" value={wayName(library.loose)} note="What becomes of a folder that holds single tracks of many albums." marks="N" onTap={() => (sheet = { kind: 'loose', id: library.id })} />
-      <SettingRow type="toggle" label="Ask for each folder of loose tracks" value={library.loose_ask} note="On, Sort out in Identify lets you choose another way for a folder. Off, every folder follows the choice above." marks="N" onChange={(on) => ask(library, on)} />
+      <SettingRow type="choice" label="Loose tracks" value={wayName(library.loose)} note="Where single tracks go that make up no album. In Identify another way can be chosen for some of them." marks="N" onTap={() => (sheet = { kind: 'loose', id: library.id })} />
       <SettingRow
         type="choice"
         label="Watched folder"

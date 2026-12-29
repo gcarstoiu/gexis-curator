@@ -21,7 +21,7 @@ import { match, loadProposals } from './matching.svelte.js';
  *   parts: { release: Shown, to: string[], mapped: number }[], whole: boolean,
  *   changed?: number, changed_all?: boolean, pick_failed?: string | null, look_failed?: string | null, odd?: string[],
  *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean, keeps?: boolean, stays?: boolean,
- *   goes?: 'move' | 'copy' | null, copied?: string | null, stuck?: { why: string, code: string, at: string, part?: boolean, there?: { files: number, formats: string[] } } | null, loose?: { again?: boolean, albums?: number | null, known?: number, files?: number, whole?: number, unsure?: number, went?: number, stayed?: number, taken?: number } | null }} FolderRow
+ *   goes?: 'move' | 'copy' | null, copied?: string | null, stuck?: { why: string, code: string, at: string, part?: boolean, there?: { files: number, formats: string[] } } | null, loose?: import('./mixed.svelte.js').Loose | null }} FolderRow
  */
 
 // The rows as they came, replaced whole and never changed one by one: following each field of
@@ -62,6 +62,10 @@ export const CHIP_OF = {
 
 /** What a row of Identify shows, from its proposal's state. @param {FolderRow} r */
 export function stateOf(r) {
+  // A folder of loose tracks (0129): its rows, also while a job writes others of them; on its
+  // way with nothing else to do; or left as it is, as all of it is in Library or was left.
+  if (r.place === 'identify' && r.loose?.piles && ['review', 'applying'].includes(r.state))
+    return r.loose.piles.length || r.loose.loose ? 'loose' : r.loose.on ? 'going' : 'stays';
   if (r.place === 'library' && !r.goes) return 'done';
   if (r.place === 'library' && (r.state === 'applying' || r.state === 'editing')) return 'going';
   // Left where it is, as the user chose for one that couldn't go (0105).
@@ -104,6 +108,17 @@ export function identifyCounts(rows, held = (r) => r.damage?.how === 'waits' || 
     out.unread += r.unread.length + (r.broken?.length ?? 0);
     if (!['done', 'kept', 'way'].includes(chip) && held(r)) {
       out.decide += r.damage?.how === 'waits' ? 1 : 0;
+      continue;
+    }
+    if (chip === 'loose' && r.loose?.piles) {
+      // Each of its rows is one like any other album's; its single songs are counted as tracks.
+      const asks = r.loose.piles.filter((p) => p.kind === 'ask').length;
+      const sure = r.loose.piles.length - asks;
+      const n = r.loose.piles.length + (r.loose.loose ? 1 : 0);
+      if (asks) out.pick = (out.pick ?? 0) + asks;
+      if (sure) out.sure = (out.sure ?? 0) + sure;
+      out.all += n;
+      out.todo += n;
       continue;
     }
     out[chip] = (out[chip] ?? 0) + 1;

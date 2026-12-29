@@ -190,7 +190,14 @@ def piled(
         out.twice.update({n: goes for n in theirs if n != goes})
         if goes in theirs:
             out.ready[goes] = at.get(goes) or str(files[goes]["of"])
-    out.rows.sort(key=lambda r: (r.kind == ASK, -len(r.files), r.key))
+
+    def order(pile: Pile) -> tuple[Any, ...]:
+        """What is sure first; then as a shelf has it: by artist, year and title."""
+        its = _title(found, pile)
+        called = (str(its.get("artist") or "").casefold(), its.get("year") or 9999)
+        return (pile.kind == ASK, *called, str(its.get("title") or ""), pile.key)
+
+    out.rows.sort(key=order)
     return out
 
 
@@ -206,21 +213,24 @@ def _title(found: Mapping[str, Any], pile: Pile) -> dict[str, Any]:
     return {**{k: album[k] for k in ("title", "artist", "year")}, "type": kind}
 
 
-def summed(found: Mapping[str, Any], piles: Piles) -> dict[str, Any]:
+def summed(found: Mapping[str, Any], piles: Piles, says: Says) -> dict[str, Any]:
     """What Identify's rows of a folder say, kept with its proposal: the lists are read often,
-    and what was found is much."""
+    and what was found is much. broken: the albums the user said are none, to be taken back."""
+    broken = [k for k in says.get("loose") or () if k in found["albums"]]
     rows = []
     for pile in piles.rows:
         names = pile.names
+        has = of = len(pile.files)
+        if pile.release:
+            row = found["albums"][pile.key]["releases"][pile.release]
+            has, of = on_it(pile.songs, row), row["tracks"]
         rows.append(
             {
                 "key": pile.key,
                 "kind": pile.kind,
                 **_title(found, pile),
-                "has": len(pile.files),
-                "of": found["albums"][pile.key]["releases"][pile.release]["tracks"]
-                if pile.release
-                else len(pile.files),
+                "has": has,
+                "of": of,
                 "files": len(names),
                 "twice": len(pile.twice),
                 "names": names[:NAMES],
@@ -237,6 +247,7 @@ def summed(found: Mapping[str, Any], piles: Piles) -> dict[str, Any]:
         }
         if singles
         else None,
+        "broken": [{"key": k, "title": found["albums"][k]["title"]} for k in broken],
         "twice": len(piles.twice),
         "already": len(piles.already),
         "left": len(piles.left),

@@ -168,6 +168,7 @@ class LooseBook:
         self, found: dict[str, Any], detail: Mapping[str, Any] | None = None
     ) -> dict[str, Any]:
         """What Identify's rows say of it."""
+        detail = found["detail"] if detail is None else detail
         of = self.folder(found, detail)
         if of is None:
             return {"again": True}
@@ -175,7 +176,7 @@ class LooseBook:
         library = self.libraries.found(int(found["library"]))
         assert library is not None
         return {
-            **summed(of.each, of.piles),
+            **summed(of.each, of.piles, detail.get("says") or {}),
             "went": len(of.done),
             "aside": len(of.aside),
             "on": len(of.asked),

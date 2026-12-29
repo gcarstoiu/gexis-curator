@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Which album each loose track goes with, and what each way writes (decision 0097)."""
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -11,7 +12,6 @@ from gexis_curator.choosing import (
     by_default,
     compilations,
     editions,
-    summary,
     there,
     unsure,
 )
@@ -262,16 +262,6 @@ def test_what_is_unsure_stays_and_counts_for_no_album() -> None:
         found["files"][name]["score"] = 0.6
     plan = by_default(found, Limits(), there(found), "together")
     assert (plan.albums, set(plan.singles)) == ([], {"3.mp3", "4.mp3"})
-    found["unknown"] = ["x.mp3"]
-    assert summary(found, Limits()) == {
-        "albums": 5,
-        "known": 5,
-        "files": 6,
-        "whole": 0,
-        "unsure": 3,
-    }
-    # What went before isn't counted.
-    assert summary(found, Limits(), there(found, ["0.mp3", "x.mp3"]))["files"] == 4
 
 
 def test_a_recording_on_nothing_is_not_placed() -> None:
@@ -599,8 +589,10 @@ class Match:
 
     def __init__(self, tracks: dict[str, str]) -> None:
         self.mapping: dict[int, Any] = {}
-        track = type("T", (), {"__init__": lambda t, r, n: t.__dict__.update(track_id=r, title=n)})
-        self.extra_tracks = [track(r, n) for r, n in tracks.items()]
+        self.extra_tracks = [
+            SimpleNamespace(track_id=r, title=n, artist="Duo", medium=1, medium_index=at, index=at)
+            for at, (r, n) in enumerate(tracks.items(), 1)
+        ]
 
 
 def found_by(

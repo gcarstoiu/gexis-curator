@@ -19,7 +19,7 @@ import { nameOf, startedOf } from './jobNames.js';
  *   set_by: number | null, several: Several,
  *   counts: { albums: number, files: number, bytes: number, stale?: number, wrong?: number }, profile: { id: number, name: string } | null,
  *   empty?: boolean, watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null,
- *   loose: import('./loose.svelte.js').Way, loose_ask: boolean }} Library
+ *   loose: import('./loose.svelte.js').Way }} Library
  * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null, unopened?: string[] }} Watch
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,

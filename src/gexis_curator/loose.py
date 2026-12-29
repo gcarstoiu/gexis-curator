@@ -41,7 +41,11 @@ def recognised(
             return None
     albums = _names([t.get("album") for t in tags])
     if albums.total() * 2 >= len(tags):
-        if len(albums) < SEVERAL or max(albums.values()) * 2 >= len(tags):
+        # One album with a few songs of others beside it is that album; unless there are several
+        # with songs enough for one, as where an artist's folder has one of three albums twice.
+        large = sum(1 for n in albums.values() if n >= SEVERAL)
+        one = max(albums.values()) * 2 >= len(tags) and large < SEVERAL
+        if len(albums) < SEVERAL or one:
             return None
         return {"albums": len(albums)}
     # Few of them name an album: by their artists, of whom an album has one, or is a

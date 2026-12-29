@@ -218,7 +218,7 @@ async def test_a_go_asked_for_by_an_earlier_version(
     sort = away.client.app[sorting.SORT_KEY]
     library, found, each = service.libraries.found(away.source), of.get(number), of.found(number)
     assert library is not None and found is not None and each is not None
-    spec = {"albums": WHOLE, "along": [], "homes": []}
+    spec: dict[str, Any] = {"albums": WHOLE, "along": [], "homes": []}
     spec["singles"] = {f"{n}.mp3": ["albums", FROM[n]] for n in (3, 4)}
     chosen = sort._arranged(library, found, each, spec)
     of.choose(number, chosen)

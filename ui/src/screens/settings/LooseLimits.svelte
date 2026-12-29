@@ -34,14 +34,14 @@
 <div class="cq-setrow">
   <div class="cq-setrow__text">
     <span class="cq-setrow__label">Show an album from</span>
-    <span class="cq-setrow__note">How many songs of one album Sort out needs to list it. A lower number lists more albums you have only a little of.</span>
+    <span class="cq-setrow__note">How many songs of one album a mixed folder needs for the album to get a row of its own in Identify. A lower number lists more albums you have only a little of.</span>
   </div>
   {@render step(`${limits.files} songs`, 'One song less', 'One song more', limits.files <= 2, limits.files >= 10, (by) => set({ files: limits.files + by }))}
 </div>
 <div class="cq-setrow">
   <div class="cq-setrow__text">
-    <span class="cq-setrow__label">Tick it when this much is there</span>
-    <span class="cq-setrow__note">A ticked album becomes one of its own unless you untick it. With a lower share, more albums are made that lack tracks.</span>
+    <span class="cq-setrow__label">A match from this much on</span>
+    <span class="cq-setrow__note">An album with less of it there is asked about: an album, or loose tracks. With a lower share, more albums are made that lack tracks.</span>
   </div>
   <div class="cq-seg ll-seg" role="group" aria-label="How much of an album has to be there">
     {#each SHARES as [share, label] (share)}<button type="button" class={limits.share === share ? 'is-on' : ''} aria-pressed={limits.share === share} disabled={busy} onclick={() => limits.share !== share && set({ share })}>{label}</button>{/each}
@@ -50,7 +50,7 @@
 <div class="cq-setrow">
   <div class="cq-setrow__text">
     <span class="cq-setrow__label">A song is unsure below</span>
-    <span class="cq-setrow__note">How well its sound must match, unless its tags name the same song. Unsure songs wait for your tick. A lower score asks you less often, and lets more wrong songs through.</span>
+    <span class="cq-setrow__note">How well its sound must match, unless its tags name the same song. Unsure songs wait for your yes. A lower score asks you less often, and lets more wrong songs through.</span>
   </div>
   {@render step(`${limits.sure}%`, 'Lower by 5%', 'Higher by 5%', limits.sure <= 50, limits.sure >= 100, (by) => set({ sure: limits.sure + 5 * by }))}
 </div>
