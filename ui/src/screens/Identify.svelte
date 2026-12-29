@@ -34,7 +34,7 @@
   import EmptyNotice from './shared/EmptyNotice.svelte';
   import MixedFolder from './identify/MixedFolder.svelte';
   import OtherSource from './identify/OtherSource.svelte';
-  import { rowsUnder, writeAll } from '../lib/mixed.svelte.js';
+  import { listLeft, rowsUnder, writeAll } from '../lib/mixed.svelte.js';
   import { wayName } from '../lib/loose.svelte.js';
   import { albums } from '../lib/albums.svelte.js';
   import { folders, loadFolders, undoPick, keepId, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts, grouped } from '../lib/folders.svelte.js';
@@ -895,6 +895,8 @@
     } else if (x.st === 'done') {
       note = 'Its tags are written. Names, cover and the rest are in Library.';
       acts.push({ label: 'Open in Library', cls: 'cq-btn--ghost', go: () => openInLibrary(r) });
+      const n = r.loose?.left ?? 0;
+      if (n && r.proposal != null) acts.push({ label: n === 1 ? 'List the track left out again' : `List the ${n.toLocaleString('en-GB')} tracks left out again`, cls: 'cq-btn--ghost', go: () => listLeft(/** @type {number} */ (r.proposal), x.name) });
     }
     // Looked up though its files name a release already: that one is a way back.
     if (source && r.named && r.proposal != null && ['sure', 'picked', 'pick', 'none', 'failed', 'loose'].includes(x.st)) {

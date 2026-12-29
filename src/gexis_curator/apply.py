@@ -700,7 +700,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 service.undo.marked(detail.get("results", []))
             why, code = _why(detail)
             if found and (found["chosen"] or {}).get("loose"):
-                _not_sorted(service, found, job["id"], why, code)
+                service.book.not_written(library, folder, job["id"], why)
                 return {"state": "not applied", "reason": why, "code": code}
             at = str(detail.get("at") or "") if isinstance(detail, dict) else ""
             if at and (source := service.libraries.found(library)) is not None:
@@ -733,6 +733,9 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 )
             return {"state": "not applied", "reason": why, "code": code, "at": at, **part}
         if found and (found["chosen"] or {}).get("loose"):
+            if not detail["went"] and detail["taken"]:
+                service.book.not_written(library, folder, job["id"], TAKEN)
+                return {"state": "not applied", "reason": TAKEN, "code": "there"}
             return _sorted(service, job, found, detail)
         seen = found["detail"].get("seen") if found else None
         chosen = (found or {}).get("chosen") or {}
@@ -1019,11 +1022,19 @@ def _sorted(
             _collect(service, into, at, loose, kept, job["id"])
     was = {k: v for k, v in found["detail"].items() if k not in ("was", "at", HELD_BY)}
     asked = {j: fs for j, fs in (was.get("asked") or {}).items() if j != str(job["id"])}
+    # Why another row wasn't written stays told with it (faults).
     base = {**was, "apply_error": None, "applied_by": job["id"], "from": folder}
     base["asked"] = asked or None
     # What went stays noted, for what is left of the folder to be sorted out next, and for an
     # Undo of either; and where the first of it went.
     base["done"] = {**(was.get("done") or {}), **dict.fromkeys(sorted(went), job["id"])}
+    # And which album each went to as part of: a second file of a song needn't go to the same.
+    went_as = dict.fromkeys(went, "")
+    for part in chosen["parts"]:
+        if part["kind"] in ("album", "single", "home"):
+            key = (_album_of(each, part["release"]) or {}).get("group") or ""
+            went_as.update({f: key for f in part["files"] if f in went})
+    base["went_as"] = {**(was.get("went_as") or {}), **went_as}
     if copies:
         # As the files were then, to know them by when the folder is looked at again.
         now = service.libraries.as_read(library, folder)
@@ -1079,6 +1090,12 @@ def _sorted(
     }
 
 
+# What is kept of a folder of loose tracks of the songs that went (loose_rows.py).
+_OF_GOES = ("done", "went_as", "went_to", "stamps", "put", "put_loose")
+# Why none of a row's files went.
+TAKEN = "Files of these names are where they would go already, so none was written."
+
+
 def _collect(
     service: ApplyService,
     library: int,
@@ -1116,29 +1133,19 @@ def _what_is_left(
         else:
             done_with(service, found, detail)
         return
-    loose = service.book.summed(dict(found), detail)
-    nothing = not service.book.to_do({"loose": loose}) and not loose["on"]
-    if nothing and (detail.get("went_to") or not holds):
+    if not detail.get("went_to") and not holds and not detail.get("asked"):
+        # Nothing lies in it any more, but for what belongs there (put).
         done_with(service, found, detail)
         if detail.get("put_loose"):
             service.libraries.hint(library, folder, "loose", True)
         return
+    # Of one that was copied, whether all of it is done with is the next list's to say, by what
+    # the library has then (LooseBook.keep_up).
+    loose = service.book.summed(dict(found), detail)
     if taken:
         loose["taken"] = taken
     signed = _signed(service, library, folder, each, detail)
     service.proposals.set_state(found["id"], "review", {**detail, **signed, "loose": loose})
-
-
-def _not_sorted(
-    service: ApplyService, found: dict[str, Any], job: int, why: str, code: str
-) -> None:
-    """Rows of a folder of loose tracks that couldn't be written: they are listed again, and the
-    folder says why."""
-    now = {k: v for k, v in found["detail"].items() if k not in ("was", "at", HELD_BY)}
-    asked = {j: fs for j, fs in (now.get("asked") or {}).items() if j != str(job)}
-    now |= {"asked": asked or None, "apply_error": why, "apply_code": code}
-    service.proposals.set_state(found["id"], "review", now)
-    service.book.refresh(found["id"])
 
 
 def _signed(
@@ -1263,17 +1270,15 @@ def _unsorted(
     stays = {f for f, to in went.items() if to in there_now} if isinstance(went, dict) else set()
     done = {f: job for f, job in (now.get("done") or {}).items() if job != of or f in stays}
     went_to = {job: to for job, to in (now.get("went_to") or {}).items() if job != str(of) or stays}
+    went_as = {f: key for f, key in (now.get("went_as") or {}).items() if f in done}
     if at == (library, folder) and not done:
         service.libraries.hint(library, folder, "loose", False)
     was = applied["loose"]["was"]
     back = {
-        **{
-            k: v
-            for k, v in was.items()
-            if k not in ("done", "went_to", "stamps", "put", "put_loose", "asked", "says")
-        },
+        **{k: v for k, v in was.items() if k not in (*_OF_GOES, "asked", "says", "faults")},
         # What was said of it since, and asked for, holds.
-        **{k: now[k] for k in ("asked", "says") if now.get(k)},
+        **{k: now[k] for k in ("asked", "says", "faults") if now.get(k)},
+        **({"went_as": went_as} if went_as else {}),
         **({"done": done} if done else {}),
         **({"went_to": went_to} if went_to else {}),
         **({"stamps": now["stamps"]} if done and now.get("stamps") else {}),
@@ -1291,9 +1296,8 @@ def _unsorted(
         back |= _signed(service, library, folder, each, asked)
     if found["state"] in ("applying", "working", "editing"):
         # Something else was asked for meanwhile, and comes to it: it finds these to do too.
-        kept = ("done", "went_to", "stamps", "put", "put_loose")
-        mine = {k: v for k, v in now.items() if k not in kept}
-        news = {k: back[k] for k in (*kept, "loose", "changed") if k in back}
+        mine = {k: v for k, v in now.items() if k not in _OF_GOES}
+        news = {k: back[k] for k in (*_OF_GOES, "loose", "changed") if k in back}
         service.proposals.set_state(found["id"], found["state"], {**mine, **news})
         return
     service.proposals.move(found["id"], folder, "review", back, library=library)

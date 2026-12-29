@@ -473,10 +473,8 @@ async def test_what_goes_later_joins_what_went(
     }
     (tmp_path / "music" / "busy").touch()
     await wrote(client, row["proposal"], **choice)
-    assert ((await away.row())["error"], len(held(away.new))) == (
-        "MusicBrainz answered HTTP 503",
-        2,
-    )
+    [whole] = (await away.row())["loose"]["piles"]
+    assert (whole["fault"], len(held(away.new))) == ("MusicBrainz answered HTTP 503", 2)
     (tmp_path / "music" / "busy").unlink()
     second = await away.went(**choice)
     there = held(away.new)

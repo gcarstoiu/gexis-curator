@@ -7,7 +7,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from loose_for_tests import SUMMARY, Away, ClientMaker, brief, held, idle, started
+from loose_for_tests import (
+    SUMMARY,
+    Away,
+    ClientMaker,
+    begun,
+    brief,
+    held,
+    idle,
+    started,
+    to_do,
+)
 from mediafile import MediaFile
 
 from gexis_curator.app import JOBS_KEY
@@ -15,17 +25,12 @@ from gexis_curator.apply import APPLY_KEY
 from gexis_curator.proposals import MATCH_KEY, match_hooks
 
 
-async def begun(aiohttp_client: ClientMaker, tmp_path: Path, mode: str = "copy") -> Away:
-    client = await started(aiohttp_client, tmp_path, mode, "music/old")
-    away = Away(client, tmp_path)
-    await away.identified()
-    return away
-
-
-async def to_do(away: Away) -> int:
-    """How many Identify holds, as Home and the menu say."""
-    said = await away.client.get(f"/api/libraries/{away.source}/proposals")
-    return int((await said.json())["identify"])
+def faults(row: dict[str, Any]) -> dict[str, str]:
+    """Why rows of the folder weren't written."""
+    said = {p["key"]: p["fault"] for p in row["loose"]["piles"]}
+    if row["loose"]["loose"]:
+        said["loose"] = row["loose"]["loose"]["fault"]
+    return {k: why for k, why in said.items() if why}
 
 
 async def test_each_row_goes_by_itself_until_nothing_is_left(
@@ -250,15 +255,21 @@ async def test_what_couldnt_be_written_is_listed_again(
 ) -> None:
     away = await begun(aiohttp_client, tmp_path)
     of, number = away.client.app[APPLY_KEY].proposals, (await away.row())["proposal"]
-    of.keep_found(number, {**(of.found(number) or {}), "changes": {}, "lists": {}})
+    each = of.found(number) or {}
+    known = {r: cs for r, cs in each["changes"].items() if r != "release-Whole"}
+    of.keep_found(number, {**each, "changes": known, "lists": {}})
     (tmp_path / "music" / "busy").touch()
     assert (await away.ask(rows=[{"key": "Whole"}]))[0] == 202
     found = await away.row()
-    assert (brief(found), found["error"]) == (SUMMARY, "MusicBrainz answered HTTP 503")
+    # Its row says why, and goes on saying it as another is written.
+    why = "MusicBrainz answered HTTP 503"
+    assert (brief(found), faults(found)) == (SUMMARY, {"Whole": why})
+    assert (await away.ask(songs=["3.mp3"]))[0] == 202
+    assert faults(await away.row()) == {"Whole": why}
     (tmp_path / "music" / "busy").unlink()
     assert (await away.ask(rows=[{"key": "Whole"}]))[0] == 202
     found = await away.row()
-    assert (len(held(away.new)), found["error"]) == (3, None)
+    assert (len(held(away.new)), faults(found)) == (4, {})
 
 
 async def test_what_the_screen_asks_is_checked(aiohttp_client: ClientMaker, tmp_path: Path) -> None:

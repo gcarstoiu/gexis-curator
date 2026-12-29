@@ -10,9 +10,9 @@ import { pokeJobs } from './library.svelte.js';
 
 /** @typedef {import('./loose.svelte.js').Way} Way */
 /** A row: album, enough of one is there; ask, the user is asked; home, tracks an album in Library lacks; kept, the folder kept together.
- * @typedef {{ key: string, kind: 'album' | 'ask' | 'home' | 'kept', title?: string, artist?: string, year?: number | null, type?: string | null, has: number, of: number, files: number, twice: number, names: string[] }} Pile */
+ * @typedef {{ key: string, kind: 'album' | 'ask' | 'home' | 'kept', title?: string, artist?: string, year?: number | null, type?: string | null, has: number, of: number, files: number, twice: number, names: string[], fault?: string | null }} Pile */
 /** What a folder's rows say (loose_rows.py).
- * @typedef {{ again?: boolean, piles?: Pile[], loose?: { files: number, ready: number, look: number, names: string[] } | null, broken?: { key: string, title: string }[], went?: number, already?: number, twice?: number, left?: number, aside?: number, on?: number, taken?: number }} Loose */
+ * @typedef {{ again?: boolean, piles?: Pile[], loose?: { files: number, ready: number, look: number, names: string[], fault?: string | null } | null, broken?: { key: string, title: string }[], went?: number, already?: number, twice?: number, left?: number, aside?: number, on?: number, taken?: number }} Loose */
 
 /** The rows of a folder a chip of Identify shows. @param {Loose | null | undefined} l @param {string} chip */
 export function rowsUnder(l, chip) {
@@ -40,9 +40,10 @@ async function takeBack(job, what) {
     if (!tries) say(`${what}: put back once it is written`);
     await new Promise((go) => setTimeout(go, 700));
   }
+  say(`${what}: still being written. Undo it in Jobs once it is done`);
 }
 
-/** Have some of it written. @param {string} at @param {Record<string, any>} body @param {string} what what is said of it */
+/** Have some of it written. @param {string} at @param {Record<string, any>} body @param {string} what what is said of it; of every folder, what the job took on is */
 async function write(at, body, what) {
   const result = await api(at, body);
   if (!isOk(result.status)) {
@@ -51,6 +52,9 @@ async function write(at, body, what) {
     return false;
   }
   await Promise.all([again(), pokeJobs()]);
+  // Where not every folder's could go, what does is the job's to say.
+  const left = result.data.left;
+  if (left) what = `On the way: ${result.data.job.name.what}. ${left === 1 ? 'One folder' : `${left} folders`} left out: use or take apart the albums there first`;
   say(what, { label: 'Undo', go: () => takeBack(result.data.job.id, what) });
   return true;
 }
@@ -58,6 +62,14 @@ async function write(at, body, what) {
 export const writeRows = (proposal, body, what) => write(`/api/proposals/${proposal}/sort`, body, what);
 /** Every album that is sure, or every song that was recognised, of a library's folders. @param {number} library @param {'albums' | 'songs'} which @param {string} what */
 export const writeAll = (library, which, what) => write(`/api/libraries/${library}/sort`, { what: which }, what);
+
+/** The songs of a folder that were left out, to do again. @param {number} proposal @param {string} name */
+export async function listLeft(proposal, name) {
+  const result = await api(`/api/proposals/${proposal}/sort?row=files`);
+  if (!isOk(result.status)) return failed(result, 'The folder couldn’t be read');
+  const files = result.data.files.filter((/** @type {{ kind: string }} */ f) => f.kind === 'left').map((/** @type {{ file: string }} */ f) => f.file);
+  if (await tell(proposal, { files, as: null })) say(`${name} is to do again`);
+}
 
 /** What the user says of a folder; undone by its opposite.
  *  @param {number} proposal @param {Record<string, any>} said @param {string} [what] @param {Record<string, any>} [back] */

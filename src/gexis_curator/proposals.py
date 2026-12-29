@@ -630,14 +630,25 @@ class Proposals:
                 )
         self._told(self._of(proposal))
 
-    def loose(self, library: int) -> list[tuple[int, str, dict[str, Any], dict[str, Any]]]:
-        """The folders of loose tracks still in Identify: each one's number, when it changed
-        last, what its rows say, and the jobs asked to write some of it (loose_rows.py)."""
+    def loose(self, library: int) -> list[dict[str, Any]]:
+        """The folders of loose tracks still in Identify: each one's number and folder, when it
+        changed last, what its rows say, and the jobs asked to write some of it
+        (loose_rows.py)."""
         return [
-            (int(number), str(updated), json.loads(loose), json.loads(asked) if asked else {})
-            for number, updated, loose, asked in self.conn.execute(
-                "SELECT id, updated, json_extract(detail, '$.loose'),"
-                " json_extract(detail, '$.asked') FROM proposals WHERE library_id = ?"
+            {
+                "id": int(number),
+                "folder": str(folder),
+                "updated": str(updated),
+                "loose": json.loads(loose),
+                "asked": json.loads(asked) if asked else {},
+                # Some of it was copied, and no job is on it: it can be done with.
+                "over": bool(over),
+            }
+            for number, folder, updated, loose, asked, over in self.conn.execute(
+                "SELECT id, folder, updated, json_extract(detail, '$.loose'),"
+                " json_extract(detail, '$.asked'), state = 'review'"
+                " AND json_extract(detail, '$.went_to') IS NOT NULL"
+                " FROM proposals WHERE library_id = ?"
                 " AND state IN ('review', 'applying') AND json_extract(detail, '$.loose')"
                 " IS NOT NULL ORDER BY folder",
                 (library,),
@@ -660,21 +671,28 @@ class Proposals:
         ]
 
     def keep_rows(
-        self, found: Mapping[str, Any], loose: Mapping[str, Any], asked: Mapping[str, Any]
+        self,
+        found: Mapping[str, Any],
+        loose: Mapping[str, Any],
+        asked: Mapping[str, Any],
+        over: Mapping[str, Any] | None = None,
     ) -> bool:
         """What the rows of a folder of loose tracks say, worked out from it as it was (found);
-        not where something came to it meanwhile."""
+        not where something came to it meanwhile. over: what more is kept of one that is done
+        with, as nothing of it is to do."""
         with whole(self.conn):
             row = self.conn.execute(
-                "SELECT detail FROM proposals WHERE id = ?", (found["id"],)
+                "SELECT state, detail FROM proposals WHERE id = ?", (found["id"],)
             ).fetchone()
-            now = json.loads(row[0]) if row and row[0] else {}
+            state, now = (row[0], json.loads(row[1])) if row and row[1] else ("", {})
             was = json.loads(json.dumps(found["detail"]))
-            if any(now.get(k) != was.get(k) for k in ("done", "asked", "says", "loose")):
+            same = all(now.get(k) == was.get(k) for k in ("done", "asked", "says", "loose"))
+            if state != found["state"] or not same:
                 return False
+            detail = {**now, "loose": loose, "asked": asked or None, **(over or {})}
             self.conn.execute(
-                "UPDATE proposals SET detail = ?, updated = ? WHERE id = ?",
-                (json.dumps({**now, "loose": loose, "asked": asked or None}), _now(), found["id"]),
+                "UPDATE proposals SET state = ?, detail = ?, updated = ? WHERE id = ?",
+                ("applied" if over else state, json.dumps(detail), _now(), found["id"]),
             )
         self._told(self._of(found["id"]))
         return True
@@ -1149,7 +1167,10 @@ class MatchService:
         done = {f: job for f, job in before["done"].items() if f in here and the_same(f)}
         if not done:
             return {}
-        return {"done": done, **{k: before[k] for k in ("went_to", "stamps") if before.get(k)}}
+        return {
+            "done": done,
+            **{k: before[k] for k in ("went_to", "went_as", "stamps") if before.get(k)},
+        }
 
     def reasons(self, library: dict[str, Any]) -> dict[str, str]:
         """What a match takes (Phase 8, M13), and why: albums with no proposal yet (new),
@@ -1730,14 +1751,7 @@ def match_hooks(service: MatchService) -> Hooks:
         if each and detail.get("loose") and service.book is not None:
             now = service.proposals.find(library, folder)
             assert now is not None
-            loose = service.book.refresh(now["id"])
-            if extra.get("went_to") and not service.book.to_do({"loose": loose}):
-                # Every song of it is in the library already: nothing more is to do with it.
-                now = service.proposals.get(now["id"]) or now
-                kept = {**now["detail"], "added": True}
-                kept["copied"] = list(extra["went_to"].values())[-1]
-                service.proposals.set_state(now["id"], "applied", kept)
-                return {"state": "up to date"}
+            service.book.refresh(now["id"])
         return {"state": state}
 
     def failed(job: dict[str, Any], folder: str, why: str) -> None:

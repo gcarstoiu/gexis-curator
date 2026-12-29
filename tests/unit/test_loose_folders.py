@@ -33,6 +33,8 @@ SINGLES = tags(*((f"Album {n}", f"Artist {n}", 1) for n in range(20)))
         # Two albums are two albums (decision 0077), and most of one is that one.
         (tags(("A", "x", 9), ("B", "y", 8)), best(0.6, 9), None),
         (tags(("A", "x", 9), ("B", "y", 1), ("C", "z", 1)), best(0.6, 9), None),
+        # One album is most of it, and two others are there too.
+        (tags(("A", "x", 12), ("B", "y", 4), ("C", "z", 4)), best(0.6, 12), {"albums": 3}),
         # A release that explains them: a box whose discs are named each, a compilation.
         (tags(*((f"Box, disc {n}", "x", 5) for n in range(6))), best(0.3, 28), None),
         (SINGLES, best(0.6, 18, agree=15), None),

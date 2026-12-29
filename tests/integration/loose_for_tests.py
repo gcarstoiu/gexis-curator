@@ -193,5 +193,27 @@ class Away:
         return {a["folder"]: a for a in (await listed.json())["albums"]}
 
 
+async def begun(
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str = "copy", folder: str = "Many"
+) -> Away:
+    """The folder identified, and nothing of it written yet."""
+    at = "music" if mode == "inplace" else "music/old"
+    client = await started(aiohttp_client, tmp_path, mode, at, folder)
+    away = Away(client, tmp_path, folder)
+    if mode != "inplace":
+        await away.identified()
+        return away
+    away.home, away.source, away.new = 1, 1, tmp_path / "music"
+    await client.post("/api/libraries/1/match", json={"folders": [folder]})
+    await idle(client)
+    return away
+
+
+async def to_do(away: Away) -> int:
+    """How many Identify holds, as Home and the menu say."""
+    said = await away.client.get(f"/api/libraries/{away.source}/proposals")
+    return int((await said.json())["identify"])
+
+
 def single(way: str, *songs: int) -> dict[str, dict[str, str]]:
     return {f"{n}.mp3": {"way": way, "album": FROM[n]} for n in songs}

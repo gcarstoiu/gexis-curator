@@ -119,6 +119,7 @@ export function identifyCounts(rows, held = (r) => r.damage?.how === 'waits' || 
       if (sure) out.sure = (out.sure ?? 0) + sure;
       out.all += n;
       out.todo += n;
+      if (r.loose.on) out.way = (out.way ?? 0) + 1;
       continue;
     }
     out[chip] = (out[chip] ?? 0) + 1;

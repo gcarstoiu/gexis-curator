@@ -7,7 +7,13 @@ or came back, or the library got songs it has too. Kept with its proposal, in de
   their way, and what they were worked out by (by);
 - says: what the user said of it (piles.Says);
 - asked: the jobs that are to write some of it, each with those files;
-- done: the files that went, each with its job."""
+- faults: why a row wasn't written, by its key;
+- done: the files that went, each with its job; and went_as, each with the album it went to as
+  part of, or "" where it went elsewhere.
+
+A folder some of which was copied is done with once nothing of it is to do. Only keep_up says
+so, by what the library has at that moment: by what it had when it was read last, a song just
+put back by an Undo was in it still, and was never shown again."""
 
 from __future__ import annotations
 
@@ -23,10 +29,13 @@ from .damage import Marks
 from .jobs import Jobs
 from .library import Libraries
 from .loose import Limits
+from .one_go import HELD_BY
 from .piles import Piles, Shelf, Sound, piled, rows_of, summed
 from .proposals import Proposals
 from .twice import Track
 
+# The row of a folder's single songs, among those of its albums.
+LOOSE = "loose"
 # A library that takes longer than this to read (seconds) isn't read again for so many times as
 # long, however often it changes.
 SLOW, SPARE = 0.1, 10
@@ -225,7 +234,7 @@ class LooseBook:
         library = self.libraries.found(number)
         if library is None:
             return None
-        done = dict(detail.get("done") or {})
+        done, went_as = dict(detail.get("done") or {}), detail.get("went_as") or {}
         on = {f for files in self.asked(detail).values() for f in files}
         marked = self.marks(number).of(name)
         left = there(each, done)
@@ -240,7 +249,8 @@ class LooseBook:
             home.shelf,
             sound,
             home.lacking,
-            [*done, *on],
+            # What is on its way is another file of a song all the same, whatever it goes to.
+            {**{f: went_as.get(f) for f in done}, **dict.fromkeys(on)},
         )
         return Folder(found, each, piles, sound, done, aside, on)
 
@@ -261,23 +271,31 @@ class LooseBook:
         before = detail.get("loose") or {}
         # How many stayed the last time, as a file of their name is where they would have gone.
         taken = before.get("taken") if before.get("went") == len(of.done) else None
+        rows = summed(of.each, of.piles, detail.get("says") or {})
+        faults = detail.get("faults") or {}
+        rows["piles"] = [{**p, "fault": faults.get(p["key"])} for p in rows["piles"]]
+        if rows["loose"]:
+            rows["loose"]["fault"] = faults.get(LOOSE)
         return {
-            **summed(of.each, of.piles, detail.get("says") or {}),
+            **rows,
             **({"taken": taken} if taken else {}),
             "went": len(of.done),
             "aside": len(of.aside),
             "on": len(of.asked),
-            "by": self._by(library, heard, fresh),
+            "by": self._by(library, str(found["folder"]), heard, fresh),
         }
 
-    def _by(self, library: Mapping[str, Any], heard: Collection[str], fresh: bool) -> list[Any]:
+    def _by(
+        self, library: Mapping[str, Any], folder: str, heard: Collection[str], fresh: bool
+    ) -> list[Any]:
         """What the rows were worked out by, beside the folder itself: which of its recordings
-        the library has, with their albums, and which its albums miss, as one number each; and
-        the profile's limits."""
+        the library has, with their albums, which its albums miss, and which of its files are
+        damaged and stay, as one number each; and the profile's limits."""
         home = self._there(library, fresh)
         have = sorted((r, *sorted(home.shelf[r])) for r in home.shelf.keys() & heard)
         miss = sorted(home.missing.intersection(heard))
-        marks = [zlib.crc32(repr(each).encode()) for each in (have, miss)]
+        hurt = sorted(self.marks(int(library["id"])).of(folder))
+        marks = [zlib.crc32(repr(each).encode()) for each in (have, miss, hurt)]
         return [*marks, *self.limits(int(library["id"]))]
 
     def refresh(self, number: int, fresh: bool = False) -> dict[str, Any]:
@@ -288,10 +306,34 @@ class LooseBook:
             found = self.proposals.get(number)
             if found is None or not (found["detail"] or {}).get("loose"):
                 return {}
-            loose = self.summed(found, fresh=fresh)
-            if self.proposals.keep_rows(found, loose, self.asked(found["detail"])):
+            loose, asked = self.summed(found, fresh=fresh), self.asked(found["detail"])
+            went_to = found["detail"].get("went_to")
+            nothing = "piles" in loose and not rows_of(loose) and not asked
+            over = None
+            if fresh and nothing and went_to and found["state"] == "review":
+                over = {"added": True, "copied": list(went_to.values())[-1]}
+            if self.proposals.keep_rows(found, loose, asked, over):
                 break  # else something came to it meanwhile, and it is worked out once more
         return loose
+
+    def not_written(self, library: int, folder: str, job: int, why: str) -> None:
+        """What a job was to write of a folder wasn't written: its rows are listed again, and say
+        why (faults, by the row) until they are asked for once more."""
+        found = self.proposals.find(library, folder)
+        if found is None:
+            return
+        now = {k: v for k, v in found["detail"].items() if k not in ("was", "at", HELD_BY)}
+        asked = dict(now.get("asked") or {})
+        files = set(asked.pop(str(job), ()))
+        detail = {**now, "asked": asked or None}
+        state = "review" if found["state"] == "applying" else found["state"]
+        of = self.folder(found, detail) if state == "review" else None
+        if of is not None:
+            rows = [r.key for r in of.piles.rows if files.intersection(r.names)]
+            rows += [LOOSE] if files.intersection(of.piles.singles) else []
+            detail["faults"] = {**(now.get("faults") or {}), **dict.fromkeys(rows, why)}
+        self.proposals.set_state(found["id"], state, detail)
+        self.refresh(found["id"])
 
     # All of a library's --------------------------------------------------------------------
 
@@ -305,15 +347,19 @@ class LooseBook:
 
     def stale(self, library: Mapping[str, Any]) -> list[int]:
         """The folders whose rows are to be worked out again: an earlier version kept none, the
-        library has more or fewer of their songs by now, or a job of theirs is no more."""
+        library has others of their songs by now, a damaged one is to go after all, or a job of
+        theirs is no more; and those with nothing to do, to be done with."""
         out = []
-        for number, updated, loose, asked in self.proposals.loose(int(library["id"])):
+        for one in self.proposals.loose(int(library["id"])):
+            number, loose, asked = one["id"], one["loose"], one["asked"]
             if loose.get("again"):
                 continue
-            if "piles" not in loose or (loose.get("on") and not self.asked({"asked": asked})):
+            old = "piles" not in loose or self.asked({"asked": asked}) != asked
+            if old or (one["over"] and not rows_of(loose) and not asked):
                 out.append(number)
                 continue
-            if self._by(library, self._of(number, updated), True) != loose.get("by"):
+            heard = self._of(number, one["updated"])
+            if self._by(library, one["folder"], heard, True) != loose.get("by"):
                 out.append(number)
         return out
 

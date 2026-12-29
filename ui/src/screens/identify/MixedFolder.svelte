@@ -14,7 +14,7 @@
   /** @typedef {import('../../lib/folders.svelte.js').FolderRow} FolderRow */
   /** @typedef {import('../../lib/mixed.svelte.js').Pile} Pile */
   /** @typedef {import('../../lib/mixed.svelte.js').Way} Way */
-  /** @typedef {{ file: string, title: string | null, artist: string | null, album: string | null, found?: boolean, asis?: boolean, score?: number | null, to?: { albums?: string | null, artist?: string | null } }} Song */
+  /** @typedef {{ file: string, title: string | null, artist: string | null, album: string | null, found?: boolean, asis?: boolean, stray?: boolean, score?: number | null, to?: { albums?: string | null, artist?: string | null } }} Song */
   /** @typedef {{ release: string, has: number, of: number, date: string, country: string, media: string, says: string }} Card */
   /** @typedef {{ disc: number, track: number, title: string, artist: string, file: string | null, twice: string[] }} Track */
   /** @typedef {{ key: string, kind: string, title: string, artist: string, year: number | null, release?: string, cards: Card[], tracks: Track[], songs: Song[] }} Album */
@@ -202,7 +202,7 @@
 <div class="mx" id="mixed-{pid}">
   <div class="mx-fold">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" /></svg>
-    <div><strong>{name}</strong><small>{says}</small>{#if row.error}<small class="mx-fault">Not {done}: {row.error}</small>{/if}{#if changed}<small class="mx-fault">{changed}</small>{/if}</div>
+    <div><strong>{name}</strong><small>{says}</small>{#if row.error}<small class="mx-fault">Not {done}: {row.error}</small>{/if}{#if changed}<small class="mx-fault">{changed}</small>{/if}{#if row.loose?.taken}<small>{row.loose.taken === 1 ? 'One stayed, as a file of its name is there already' : `${row.loose.taken} stayed, as files of their names are there already`}</small>{/if}</div>
     <div class="mx-acts">
       {#if changed}<button type="button" class="cq-btn cq-btn--quiet" onclick={identify}>Identify again</button>{/if}
       <button type="button" class="cq-btn cq-btn--quiet" aria-expanded={whole} onclick={() => ((whole = !whole), (files = null), whole && void readFiles())}>{whole ? 'Hide the folder' : 'Show the folder'}</button>
@@ -240,10 +240,11 @@
             ><b>{called(p)}</b>{#if p.kind === 'kept'}, one collection{:else if ask}, {p.type ? `${p.type === 'Compilation' ? 'a compilation' : p.type.toLowerCase()}, ${p.has} of ${count(p.of, 'track')}` : `${p.has} of its ${count(p.of, 'track')}`}, or loose tracks?{:else}{[p.artist, p.year].filter(Boolean).map((x) => ` · ${x}`).join('')}{/if}</span
           >
           {#if p.twice > 0}<small>{p.twice === 1 ? 'One second copy stays' : `${p.twice.toLocaleString('en-GB')} second copies stay`}</small>{/if}
+          {#if p.fault}<small class="mx-fault">Not {done}: {p.fault}</small>{/if}
         </div>
         <div class="mx-acts">
-          {#if p.kind === 'kept'}<button type="button" class="cq-btn cq-btn--quiet" disabled={busy} onclick={() => together(false)}>Undo</button>{:else}<button type="button" class="cq-btn cq-btn--quiet" aria-expanded={on} onclick={() => toggle(p.key)}>{on ? 'Close' : ask ? 'Choose' : 'Look'}</button>{/if}
-          {#if !ask && !on}<button type="button" class="cq-btn cq-btn--primary" disabled={pressed.includes(p.key)} onclick={() => take(p)}>{act}</button>{/if}
+          {#if p.kind === 'kept'}<button type="button" class="cq-btn cq-btn--quiet" disabled={busy} onclick={() => together(false)}>Undo</button>{:else}<button type="button" class="cq-btn cq-btn--quiet" aria-expanded={on} aria-label="{on ? 'Close' : ask ? 'Choose' : 'Look'}: {called(p)}" onclick={() => toggle(p.key)}>{on ? 'Close' : ask ? 'Choose' : 'Look'}</button>{/if}
+          {#if !ask && !on}<button type="button" class="cq-btn cq-btn--primary" disabled={pressed.includes(p.key)} aria-label="{act}: {called(p)}" onclick={() => take(p)}>{act}</button>{/if}
         </div>
       </div>
       {#if on}
@@ -269,8 +270,8 @@
                 {#if apart}
                   {#each a.songs as s (s.file)}<div><i></i><div>{song(s)}{#if s.album}<small>from {s.album}</small>{/if}</div><code>{s.file}</code></div>{/each}
                 {:else}
-                  {#each a.tracks as t (`${t.disc}-${t.track}`)}
-                    <div class={t.file ? '' : 'is-miss'}><i>{discs ? `${t.disc}-${t.track}` : t.track}</i><div>{t.artist && t.artist !== by ? song(t) : t.title}</div><div><code>{t.file ?? 'no file'}</code>{#each t.twice as f (f)}<small>{f} is a second copy, and stays</small>{/each}</div></div>
+                  {#each a.tracks as t (t.track ? `${t.disc}-${t.track}` : t.file)}
+                    <div class={t.file ? '' : 'is-miss'}><i>{!t.track ? '' : discs ? `${t.disc}-${t.track}` : t.track}</i><div>{!t.track ? 'Fits no track, and stays' : t.artist && t.artist !== by ? song(t) : t.title}</div><div><code>{t.file ?? 'no file'}</code>{#each t.twice as f (f)}<small>{f} is a second copy, and stays</small>{/each}</div></div>
                   {/each}
                 {/if}
               </div>
@@ -297,11 +298,11 @@
         <div>
           <span class="mx-st">Loose tracks</span>
           <span class="mx-is">{[l.ready ? `${l.ready.toLocaleString('en-GB')} recognised` : '', l.look ? `${l.look.toLocaleString('en-GB')} to look at` : ''].filter(Boolean).join(' · ')}</span>
-          {#if row.loose?.taken}<small>{row.loose.taken === 1 ? 'One stayed, as a file of its name is there already' : `${row.loose.taken} stayed, as files of their names are there already`}</small>{/if}
+          {#if l.fault}<small class="mx-fault">Not {done}: {l.fault}</small>{/if}
         </div>
         <div class="mx-acts">
-          <button type="button" class="cq-btn cq-btn--quiet" aria-expanded={on} onclick={() => toggle(LOOSE)}>{on ? 'Close' : 'Look'}</button>
-          {#if l.ready && !on}<button type="button" class="cq-btn cq-btn--primary" disabled={pressed.includes(LOOSE)} onclick={takeReady}>{act} {l.ready.toLocaleString('en-GB')}</button>{/if}
+          <button type="button" class="cq-btn cq-btn--quiet" aria-expanded={on} aria-label="{on ? 'Close' : 'Look'}: loose tracks of {name}" onclick={() => toggle(LOOSE)}>{on ? 'Close' : 'Look'}</button>
+          {#if l.ready && !on}<button type="button" class="cq-btn cq-btn--primary" disabled={pressed.includes(LOOSE)} aria-label="{act} {l.ready.toLocaleString('en-GB')}: loose tracks of {name}" onclick={takeReady}>{act} {l.ready.toLocaleString('en-GB')}</button>{/if}
         </div>
       </div>
       {#if on}
@@ -336,9 +337,9 @@
                   <div class="mx-song">
                     <span class="mx-q" aria-hidden="true">?</span>
                     <code>{s.file}</code>
-                    <div>{s.title ? `Is it ${song(s)}?` : 'Not recognised'}<small>{s.title ? `Its sound fits by ${s.score}%` : 'Neither its sound nor its name is known'}</small></div>
+                    <div>{s.stray ? song(s) : s.title ? `Is it ${song(s)}?` : 'Not recognised'}<small>{s.stray ? `It fits no track of ${s.album ?? 'its album'}` : s.title ? `Its sound fits by ${s.score}%` : 'Neither its sound nor its name is known'}</small></div>
                     <div class="mx-acts">
-                      {#if s.title}<button type="button" class="cq-btn cq-btn--quiet" disabled={busy} onclick={() => sayOf([s.file], 'right')}>Yes</button>{/if}
+                      {#if s.title && !s.stray}<button type="button" class="cq-btn cq-btn--quiet" disabled={busy} onclick={() => sayOf([s.file], 'right')}>Yes</button>{/if}
                       <button type="button" class="cq-btn cq-btn--quiet" aria-expanded={finding?.file === s.file} disabled={busy} onclick={() => look(s.file)}>Find…</button>
                       {#if goes}<button type="button" class="cq-btn cq-btn--quiet" disabled={busy} onclick={() => sayOf([s.file], 'asis')}>{act} as it is</button>{/if}
                       <button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={() => sayOf([s.file], 'left', `${s.file} is left out`)}>Leave out</button>
@@ -380,7 +381,7 @@
   .mx-fold > svg { width: 22px; height: 22px; fill: none; stroke: var(--ink-quiet); stroke-width: 1.8; stroke-linejoin: round; }
   .mx-fold strong { font-size: 17px; overflow-wrap: anywhere; }
   .mx-fold small { font: 13px/1.5 var(--font-mono); }
-  .mx-fold .mx-fault { font: 14px/1.5 var(--font-ui); color: var(--accent-warn); }
+  .mx .mx-fault { font: 14px/1.5 var(--font-ui); color: var(--accent-warn); }
   .mx-acts { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
   .mx-acts .cq-btn { min-height: 42px; padding: 0 14px; font-size: 15px; }
   .mx-whole { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 10px 16px 14px 50px; border-top: 1px solid var(--line); }

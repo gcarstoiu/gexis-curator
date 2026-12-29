@@ -16,7 +16,7 @@ from typing import Any
 
 from .arranging import homes_of, natural
 from .choosing import alike, compilations, editions, enough, on_it, unsure
-from .loose import Limits
+from .loose import Limits, release_of
 
 # The kinds of rows: an album enough of which is there; one the user is asked about, a
 # compilation or one with less of it; songs an album in Library lacks; the whole folder, kept
@@ -61,6 +61,9 @@ class Piles:
     ready: dict[str, str] = field(default_factory=dict)
     asis: list[str] = field(default_factory=list)
     look: list[str] = field(default_factory=list)
+    # Of these, the ones recognised that are on no track of their release after all: they can't
+    # go as it.
+    stray: list[str] = field(default_factory=list)
     # What stays: second files of single songs or of what went, each with the one it is; what
     # the library has already; and what the user left.
     twice: dict[str, str] = field(default_factory=dict)
@@ -94,10 +97,11 @@ def piled(
     shelf: Shelf,
     sound: Sound,
     lacking: Sequence[Mapping[str, Any]] = (),
-    done: Collection[str] = (),
+    done: Mapping[str, str | None] | None = None,
 ) -> Piles:
     """The rows of what is left of a folder (names). lacking: the albums in Library that miss
-    tracks (homes_of); done: the files that went before."""
+    tracks (homes_of); done: the files that went before or are on their way, each with the album
+    it went to as part of; "" for one that went elsewhere, and None where that isn't known."""
     files = found["files"]
     out = Piles(left=sorted(n for n in names if n in (says.get("left") or ())))
     names = [n for n in sorted(names) if n not in out.left]
@@ -113,6 +117,7 @@ def piled(
         if n in files and n not in asis and (n in right or not unsure(files[n], limits))
     ]
     out.look = [n for n in names if n not in asis and n not in known]
+    done = done or {}
     went = [n for n in sorted(done) if n in files]
     broken = set(says.get("loose") or ())
     single: list[str] = []
@@ -126,7 +131,7 @@ def piled(
         """An album's row; what of its songs is on another edition alone is single."""
         first = editions(found, key, mine)[0]
         on = set(found["albums"][key]["releases"][first]["files"])
-        before = [n for n in went if key in (files[n]["of"], files[n].get("own"))]
+        before = [n for n in went if key == (files[n]["of"] if done[n] is None else done[n])]
         pile = Pile(kind, key, [], release=first)
         for song in alike(found, key, [*before, *mine]):
             theirs = [n for n in song if n not in before]
@@ -174,12 +179,16 @@ def piled(
         else:
             here = enough(found, limits, key, editions(found, key, rest), rest)
             row(ALBUM if here else ASK, key, rest)
-    candidates = [*homes, *(n for n in single if not has(n))]
+    # One file of each song for a track that is missing, the best.
+    candidates = alike(found, "", [*homes, *(n for n in single if not has(n))])
+    best = {_best(song, sound): song for song in candidates}
     placed: set[str] = set()
-    for home in homes_of(found, candidates, lacking):
+    for home in homes_of(found, list(best), lacking):
         mine = [str(t["file"]) for t in home["tracks"]]
-        placed.update(mine)
-        out.rows.append(Pile(HOME, f"home:{home['folder']}", mine, home=home))
+        twice = {n: goes for goes in mine for n in best[goes] if n != goes}
+        placed.update(mine, twice)
+        out.rows.append(Pile(HOME, f"home:{home['folder']}", mine, twice, home=home))
+    none = found.get("none") or {}
     single = [n for n in [*homes, *single] if n not in placed]
     out.already += [n for n in single if has(n)]
     single = [n for n in single if not has(n)]
@@ -188,8 +197,14 @@ def piled(
         theirs = [n for n in song if n not in went]
         goes = next((n for n in song if n in went), None) or _best(theirs, sound)
         out.twice.update({n: goes for n in theirs if n != goes})
-        if goes in theirs:
-            out.ready[goes] = at.get(goes) or str(files[goes]["of"])
+        if goes not in theirs:
+            continue
+        key = at.get(goes) or str(files[goes]["of"])
+        if goes in (none.get(release_of(found["albums"][key], goes)) or ()):
+            out.look.append(goes)
+            out.stray.append(goes)
+        else:
+            out.ready[goes] = key
 
     def order(pile: Pile) -> tuple[Any, ...]:
         """What is sure first; then as a shelf has it: by artist, year and title."""
@@ -290,16 +305,19 @@ def on_release(pile: Pile, found: Mapping[str, Any], release: str, sound: Sound)
 
 
 def tracks(found: Mapping[str, Any], pile: Pile) -> list[dict[str, Any]] | None:
-    """Each track of a row's release with the file that is it, and the second files of that;
-    None while the release's tracks, or where these files are on it, aren't known."""
+    """Each track of a row's release with the file that is it, and the second files of that; and
+    the files that fit none of them, though the release has their recording. None while the
+    release's tracks, or where these files are on it, aren't known."""
     listed = (found.get("lists") or {}).get(pile.release)
     spots = {}
     for change in found["changes"].get(pile.release) or ():
         names = change.get("names") or {}
         spots[change["file"]] = (int(names.get("disc") or 1), int(names.get("track") or 0))
-    if not listed or any(n not in spots for n in pile.files):
+    none = set((found.get("none") or {}).get(pile.release) or ())
+    if not listed or any(n not in spots and n not in none for n in pile.files):
         return None
-    of = {spots[n]: n for n in pile.files}
+    of = {spots[n]: n for n in pile.files if n in spots}
+    stray = [n for n in pile.files if n not in of.values()]
     return [
         {
             **{k: t[k] for k in ("disc", "track", "title", "artist")},
@@ -307,4 +325,7 @@ def tracks(found: Mapping[str, Any], pile: Pile) -> list[dict[str, Any]] | None:
             "twice": sorted((n for n, goes in pile.twice.items() if goes == file), key=natural),
         }
         for t in listed
+    ] + [
+        {"disc": 1, "track": None, "title": "", "artist": "", "file": n, "twice": []}
+        for n in sorted(stray, key=natural)
     ]
