@@ -37,7 +37,7 @@ from typing import Any
 import mutagen
 from mediafile import TYPES, MediaFile
 
-from . import choosing, credits, loose, mend, profiles, several, twice, wider
+from . import credits, loose, mend, profiles, several, twice, wider
 from .limits import retry_after
 from .listing import left_out
 from .slots import SlotClient
@@ -1453,7 +1453,8 @@ def _loose(
         recordings.scores,
         limits.files,
     )
-    return {"loose": choosing.summary(found, limits), "sorted": found}
+    # What its rows say is worked out as it is kept, with what the library has (loose_rows.py).
+    return {"loose": {"found": True}, "sorted": found}
 
 
 # A folder's files a release leaves over make a second album only when there are this many:

@@ -145,17 +145,20 @@ def known_as(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
 
 
 def tags(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
-    """What the releases chosen (wanted: the files of each) change in their files."""
+    """What the releases chosen (wanted: the files of each) change in their files, and the tracks
+    of each."""
     _ready(params, slots)
+    read = {
+        release: loose.changed(
+            _files(params, subject, names),
+            params["songs"],
+            release,
+            matching._release_with,
+            lambda match: matching._proposal(match, {}, params, subject),
+        )
+        for release, names in params["wanted"].items()
+    }
     return {
-        "changes": {
-            release: loose.changed(
-                _files(params, subject, names),
-                params["songs"],
-                release,
-                matching._release_with,
-                lambda match: matching._proposal(match, {}, params, subject),
-            )
-            for release, names in params["wanted"].items()
-        }
+        "changes": {release: each["changes"] for release, each in read.items()},
+        "lists": {release: each["tracks"] for release, each in read.items()},
     }

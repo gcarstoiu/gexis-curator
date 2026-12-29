@@ -41,7 +41,11 @@ def recognised(
             return None
     albums = _names([t.get("album") for t in tags])
     if albums.total() * 2 >= len(tags):
-        if len(albums) < SEVERAL or max(albums.values()) * 2 >= len(tags):
+        # One album with a few songs of others beside it is that album; unless there are several
+        # with songs enough for one, as where an artist's folder has one of three albums twice.
+        large = sum(1 for n in albums.values() if n >= SEVERAL)
+        one = max(albums.values()) * 2 >= len(tags) and large < SEVERAL
+        if len(albums) < SEVERAL or one:
             return None
         return {"albums": len(albums)}
     # Few of them name an album: by their artists, of whom an album has one, or is a
@@ -391,8 +395,9 @@ def sorted_out(
     least: int = Limits().files,
     known: Collection[str] = (),
 ) -> dict[str, Any]:
-    """Each file of the folder recognised on its own, the albums they are from, and what those
-    albums' tags change in them. lookup: a release as beets reads it, with some files; propose:
+    """Each file of the folder recognised on its own, the albums they are from, what those
+    albums' tags change in them, and the tracks of the releases looked up (lists).
+    lookup: a release as beets reads it, with some files; propose:
     its changes (matching.py); before: the release each track of a collection was from when it
     was sorted out; scores: how well AcoustID knew each file's sound."""
     by_name = {name_of(item): item for item in items}
@@ -417,13 +422,14 @@ def sorted_out(
             if recording not in held:
                 held[recording] = ask.albums(recording)
     placed, albums = assigned(files, held, least, known)
-    out: dict[str, Any] = {"files": {}, "albums": albums, "changes": {}}
+    out: dict[str, Any] = {"files": {}, "albums": albums, "changes": {}, "lists": {}}
     first: dict[str, list[str]] = {}
     for name, at in placed.items():
         first.setdefault(release_of(albums[at["of"]], name), []).append(name)
     for release, names in first.items():
-        changes = changed({n: by_name[n] for n in names}, files, release, lookup, propose)
-        out["changes"][release] = changes
+        read = changed({n: by_name[n] for n in names}, files, release, lookup, propose)
+        changes = out["changes"][release] = read["changes"]
+        out["lists"][release] = read["tracks"]
         for change in changes:
             name = change["file"]
             out["files"][name] = {
@@ -443,20 +449,36 @@ def changed(
     release: str,
     lookup: Callable[[Sequence[Any], str], Any],
     propose: Callable[[Any], dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """What a release's tags change in some of the folder's files; not of those that fit no
-    track of it. Each with its own album-level tags as they are now, and its recordings."""
+) -> dict[str, list[dict[str, Any]]]:
+    """What a release's tags change in some of the folder's files (changes), but for those that
+    fit no track of it: each with its own album-level tags as they are now, and its recordings.
+    And every track of the release (tracks), as the rows of Identify list them."""
     match = lookup(list(items.values()), release)
-    fits = _paired(match, list(items), items, files) if match is not None else {}
+    if match is None:
+        return {"changes": [], "tracks": []}
+    tracks = sorted(
+        (
+            {
+                "disc": int(t.medium or 1),
+                "track": int((t.index if t.medium_index is None else t.medium_index) or 0),
+                "title": t.title or "",
+                "artist": t.artist or "",
+            }
+            for t in (*match.mapping.values(), *match.extra_tracks)
+        ),
+        key=lambda t: (t["disc"], t["track"]),
+    )
+    fits = _paired(match, list(items), items, files)
     if not fits:
-        return []
+        return {"changes": [], "tracks": tracks}
     match.mapping = {items[n]: track for n, track in fits.items()}
     # Read before: working the changes out gives the files, in memory, the release's tags.
     own = {n: {f: items[n].get(f) or None for f in OWN} for n in fits}
-    return [
+    changes = [
         {**c, "own": own[c["file"]], "recordings": files[c["file"]]["recordings"]}
         for c in propose(match)["changes"]
     ]
+    return {"changes": changes, "tracks": tracks}
 
 
 def about(change: Mapping[str, Any]) -> dict[str, Any]:

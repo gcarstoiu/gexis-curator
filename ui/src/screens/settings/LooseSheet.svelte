@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- What becomes of a library's folders of loose tracks (decision 0097), as drawn on the
-     canvas page "Loose tracks" (Loose.dc.html): kept together by default. -->
+     canvas page "Loose tracks" (Loose.dc.html): each in its own album by default (0129). -->
 <script>
   import { onMount, untrack } from 'svelte';
   import { isOk } from '../../lib/api.js';
@@ -36,16 +36,16 @@
 <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="lo-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <h2 id="lo-title" class="cq-h2" style="margin: 0;">Loose tracks</h2>
-    <p class="cq-sub" style="margin: 0;">For {library.name}. A folder can hold single tracks of many albums. Those that make up enough of an album become that album, as the library’s profile says; this says what becomes of the rest, unless you choose otherwise in Sort out.</p>
+    <p class="cq-sub" style="margin: 0;">For {library.name}. A folder can hold single tracks of many albums. Those that make up enough of an album become that album, as the library’s profile says; this says where the rest goes, unless you choose another way in Identify.</p>
     <div class="cq-stack" role="radiogroup" aria-label="Loose tracks" style="gap: 10px;">
       {#each WAYS as [id, title, note] (id)}
         {@const on = id === draft}
         <button type="button" role="radio" aria-checked={on ? 'true' : 'false'} class="cq-choice {on ? 'is-on' : ''}" disabled={busy} onclick={() => (draft = id)}
-          ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 4px;"><strong>{title}</strong><span class="cq-hint">{note}{id === 'together' ? ' The default.' : ''}</span></span></button
+          ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 4px;"><strong>{title}</strong><span class="cq-hint">{note}{id === 'albums' ? ' The default.' : ''}</span></span></button
         >
       {/each}
     </div>
-    <p class="cq-hint" style="margin: 0;">Folders sorted out already stay as they are.</p>
+    <p class="cq-hint" style="margin: 0;">What was written already stays as it is.</p>
     <div class="cq-row">
       <button type="button" class="cq-btn cq-btn--primary" disabled={busy} onclick={save}>Save</button>
       <button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={close}>Cancel</button>

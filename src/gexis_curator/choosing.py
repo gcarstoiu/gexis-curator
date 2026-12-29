@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""What Sort out offers of a folder of loose tracks (decision 0128), worked out from what was
-found for each of them (loose.sorted_out) and the profile's limits: the albums among them and
-their editions, the compilations their songs could be from instead, which songs are unsure, and
-what is chosen until the user says otherwise."""
+"""What a folder of loose tracks holds (decisions 0128 and 0129), worked out from what was found
+for each of them (loose.sorted_out) and the profile's limits: the albums among them and their
+editions, the compilations their songs could be from instead, which files are one song, and which
+songs are unsure. What Identify shows of it is in piles.py."""
 
 from __future__ import annotations
 
-import os
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, NamedTuple
@@ -39,26 +38,50 @@ def unsure(song: Mapping[str, Any], limits: Limits) -> bool:
     return round(float(song["score"]) * 100) < limits.sure
 
 
-def same_as(found: Mapping[str, Any], names: Collection[str], gone: Collection[str]) -> list[str]:
-    """Of these files, those that are the same song of the same album as one that went before, in
-    the same format: they would get its name, and stay."""
+def alike(found: Mapping[str, Any], key: str, names: Sequence[str]) -> list[list[str]]:
+    """These files by the songs they are, as of one album: two on one track of a release of it are
+    one song, and so are two known by a recording they share, unless that release has them apart.
+    Files were told by the whole list of their recordings, which AcoustID needn't give alike for
+    two files of a song: an album of 18 tracks was said to have 22 (George, 29 December 2026)."""
+    releases = found["albums"][key]["releases"] if key in found["albums"] else ()
+    spots: dict[str, dict[str, tuple[int, int]]] = {}
+    mine = set(names)
+    for release in releases:
+        for change in found["changes"].get(release) or ():
+            its = change.get("names") or {}
+            if change["file"] in mine and its.get("track") is not None:
+                at = (int(its.get("disc") or 1), int(its["track"]))
+                spots.setdefault(change["file"], {})[release] = at
+    head = {n: n for n in names}
 
-    def song(n: str) -> tuple[Any, ...] | None:
-        known = found["files"].get(n)
-        if known is None:
-            return None
-        return (*known["recordings"], known["of"], os.path.splitext(n)[1].lower())
+    def of(name: str) -> str:
+        while head[name] != name:
+            name = head[name]
+        return name
 
-    went = {song(n) for n in gone} - {None}
-    return [n for n in names if song(n) in went]
+    by_spot: dict[tuple[str, tuple[int, int]], str] = {}
+    by_recording: dict[str, list[str]] = {}
+    for name in names:
+        for spot in spots.get(name, {}).items():
+            head[of(name)] = of(by_spot.setdefault(spot, name))
+        for recording in (found["files"].get(name) or {}).get("recordings") or ():
+            others = by_recording.setdefault(recording, [])
+            for other in others:
+                both = spots.get(name, {}).keys() & spots.get(other, {}).keys()
+                if not both:  # else the release has said already
+                    head[of(name)] = of(other)
+            others.append(name)
+    songs: dict[str, list[str]] = {}
+    for name in names:
+        songs.setdefault(of(name), []).append(name)
+    return list(songs.values())
 
 
-def once(found: Mapping[str, Any], names: Collection[str]) -> list[str]:
-    """These songs, one file of each: a second file of the same doesn't make an album fuller."""
-    seen: dict[tuple[str, ...], str] = {}
-    for n in names:
-        seen.setdefault(tuple(found["files"][n]["recordings"]) or (n,), n)
-    return list(seen.values())
+def on_it(songs: Sequence[Collection[str]], row: Mapping[str, Any]) -> int:
+    """How many of these songs a release has, and never more than it has tracks."""
+    files = set(row["files"])
+    many = sum(1 for song in songs if not files.isdisjoint(song))
+    return min(many, int(row["tracks"])) if row["tracks"] else many
 
 
 def members(
@@ -82,8 +105,8 @@ def editions(found: Mapping[str, Any], key: str, names: Collection[str]) -> list
     music files are made from first, a CD or a download, and the earliest. One that lacks more
     than half of what another has isn't offered."""
     rows = found["albums"][key]["releases"]
-    mine = once(found, sorted(names))
-    on = {r: len(set(mine).intersection(row["files"])) for r, row in rows.items()}
+    songs = alike(found, key, sorted(names))
+    on = {r: on_it(songs, row) for r, row in rows.items()}
     most = max(on.values(), default=0)
     tagged = Counter(found["files"][n].get("tagged") for n in names)
 
@@ -104,11 +127,10 @@ def enough(
 ) -> bool:
     """Whether an album is ticked to begin with: as many of its songs are there as the profile
     says, and as much of one of the editions offered."""
-    mine = set(once(found, sorted(names)))
+    songs = alike(found, key, sorted(names))
     rows = found["albums"][key]["releases"]
-    return len(mine) >= limits.files and any(
-        len(mine.intersection(rows[r]["files"])) >= rows[r]["tracks"] * limits.share
-        for r in offered
+    return len(songs) >= limits.files and any(
+        on_it(songs, rows[r]) >= rows[r]["tracks"] * limits.share for r in offered
     )
 
 
@@ -136,9 +158,9 @@ def compilations(
             on, key=lambda k: (not said[k], -len(on[k]), found["albums"][k]["year"] or 9999, k)
         )
         its = on.pop(key)
-        sure = once(found, sorted(f for f in its if not unsure(files[f], limits)))
+        sure = sorted(f for f in its if not unsure(files[f], limits))
         there = said[key] or enough(found, limits, key, editions(found, key, its), sure)
-        if len(sure) < limits.files or not there:
+        if len(alike(found, key, sure)) < limits.files or not there:
             continue
         others = any(files[f]["said"] and files[f]["of"] != key for f in its)
         out.append({"album": key, "files": sorted(its), "own": others and not said[key]})
@@ -151,8 +173,7 @@ def by_default(
 ) -> Choices:
     """What is chosen until the user says otherwise: the albums enough of which is there become
     albums of their own, but one of several editions waits until the user names it; the other
-    songs go this way; those unsure or not recognised stay. As sortOut.js has it in the
-    browser: the two are to agree."""
+    songs go this way; those unsure or not recognised stay."""
     files = found["files"]
     live = [n for n in names if n in files and not unsure(files[n], limits)]
     at = {n: files[n]["of"] for n in live}
@@ -189,19 +210,3 @@ def by_default(
             album(key, mine)
     out.singles.update({n: (way, at[n]) for n in live if n not in apart})
     return out
-
-
-def summary(
-    found: Mapping[str, Any], limits: Limits, names: Collection[str] | None = None
-) -> dict[str, Any]:
-    """What Identify's row says of a folder looked at song by song, or of what is left of it."""
-    names = there(found) if names is None else names
-    known = [n for n in names if n in found["files"]]
-    chosen = by_default(found, limits, names, "together")
-    return {
-        "albums": len({found["files"][n]["of"] for n in known}),
-        "known": len(known),
-        "files": len(names),
-        "whole": len(chosen.albums) + len(chosen.waits),
-        "unsure": sum(unsure(found["files"][n], limits) for n in known),
-    }

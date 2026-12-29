@@ -19,7 +19,7 @@
 
   const WHAT = /** @type {Record<string, [string, string]>} */ ({
     identify: ['identify', 'Identify · tags from MusicBrainz'],
-    sort: ['identify', 'Sort out · loose tracks'],
+    sort: ['identify', 'From a folder of several albums'],
     rename: ['rename', 'Rename · folder and file names'],
     move: ['move', 'Move · into the library'],
     copy: ['move', 'Copy · into the library'],
@@ -94,13 +94,13 @@
     if (c.copy) {
       return [
         `The copy is deleted from the library: ${files(c.copy.files)}. The original stays in ${c.copy.from}.`,
-        ...(c.files ? [`These are all the files sorted out of ${c.folder}, not only those of ${title}.`] : []),
+        ...(c.files ? [`These are all the files taken out of ${c.folder}, not only those of ${title}.`] : []),
         'What was written to the copy since then has to be undone first.',
       ];
     }
     if (c.aside) return [`${c.aside.files === 1 ? 'The copy' : 'The copies'} in quarantine ${c.aside.files === 1 ? 'is' : 'are'} deleted: ${files(c.aside.files)}. ${c.aside.files === 1 ? 'The original stays' : 'The originals stay'} in ${c.aside.from}.`];
     if (c.what === 'move') return ['The album goes back to the folder it came from, with the names it had there.', 'What was written to it since then has to be undone first.'];
-    if (c.what === 'sort') return [`All ${c.files ?? ''} files sorted out of ${c.folder} go back to it, with the tags and names they had: not only those of ${title}.`, 'What was written to any of them since then has to be undone first.'];
+    if (c.what === 'sort') return [`All ${c.files ?? ''} files taken out of ${c.folder} go back to it, with the tags and names they had: not only those of ${title}.`, 'What was written to any of them since then has to be undone first.'];
     return [`Its files get back what they had before ${whenOf(c.when).replace(/^Today /, 'today at ').replace(/^Yesterday /, 'yesterday at ')}.`, 'A file changed since then is left as it is, and a message names it.'];
   };
   async function undoChange() {

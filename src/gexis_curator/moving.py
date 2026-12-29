@@ -24,6 +24,7 @@ from .damage import COPY, RELEASE, WAITS, DamageService
 from .editing import taken_up
 from .jobs import SCHEDULER_KEY, Jobs
 from .library import SERVICE_KEY, Libraries, LibraryService, chosen_destination, queue_check
+from .piles import rows_of
 from .players import BUSY, PLAYERS_KEY
 from .proposals import USABLE, MatchService, is_stuck, paths_of, place
 
@@ -60,6 +61,14 @@ class Held:
     left: list[str]
 
 
+def rows_here(found: Mapping[str, Any]) -> int | None:
+    """How many rows Identify has to do of a folder of loose tracks; None for any other."""
+    loose = found["detail"].get("loose")
+    if not loose or found["state"] not in ("review", "applying"):
+        return None
+    return rows_of(loose)
+
+
 @dataclass
 class MovingService:
     libraries: Libraries
@@ -89,6 +98,10 @@ class MovingService:
         reasons = self.jobs.stayed(source)
         beside = self.matches.keeps(source) | self.libraries.hinted(source, "stay")
         hurt = {f: a.how for f, a in self.damage.albums(source).items()}
+        # Nor are these folders of loose tracks: one that is an album, the user says, or that is
+        # held back as damaged.
+        held = self.libraries.hinted(source, "whole")
+        held |= {f for f, how in hurt.items() if how in (RELEASE, WAITS)}
         aside = waits = 0
         ready: list[str] = []
         stayed: dict[str, str] = {}
@@ -101,6 +114,13 @@ class MovingService:
             if found is not None and found["detail"].get("copied"):
                 copied += 1
                 behind += self._behind(source, found, elsewhere, summaries)
+            elif (
+                found is not None and folder not in held and (rows := rows_here(found)) is not None
+            ):
+                # Each album of a folder of loose tracks is one, and so are its single songs
+                # (decision 0129), also while a job writes others of them.
+                identify += rows
+                working += found["state"] in _BUSY
             elif found is not None and found["state"] in _BUSY:
                 working += 1
             elif (how := hurt.get(folder)) in (RELEASE, WAITS):

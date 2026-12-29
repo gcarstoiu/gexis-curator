@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from gexis_curator import choosing, loose
+from gexis_curator import loose
 from gexis_curator.slots import SlotClient
 
 
@@ -162,11 +162,23 @@ def _change(n: int, release: str) -> dict[str, Any]:
     }
 
 
+def _tracks(n: int, release: str) -> list[dict[str, Any]]:
+    """The tracks of the release a song is on, as MusicBrainz has them."""
+    album, artist, _, _, many = _SONGS[n]
+    named = {track: f"Track {k}" for k, (of, _, _, track, _) in _SONGS.items() if of == album}
+    many = 6 if release == "release-Longer" else many
+    return [
+        {"disc": 1, "track": t, "title": named.get(t, f"Other {t}"), "artist": artist}
+        for t in range(1, many + 1)
+    ]
+
+
 def _sorted(params: Mapping[str, Any], *songs: int, unknown: Any = ()) -> dict[str, Any]:
     """These songs as loose.sorted_out gives them. The files `editions` and `unsure` beside the
     library's folder give the first album a second edition, and make 4.mp3 hardly known."""
     beside = Path(params.get("root") or "/none").parent
     out: dict[str, Any] = {"files": {}, "albums": {}, "changes": {}, "unknown": list(unknown)}
+    out["lists"] = {}
     for n in songs:
         album, artist, year, _, tracks = _SONGS[n]
         release, file = f"release-{album}", f"{n}.mp3"
@@ -189,12 +201,13 @@ def _sorted(params: Mapping[str, Any], *songs: int, unknown: Any = ()) -> dict[s
         for edition in its["releases"].values():
             edition["files"].append(file)
         out["changes"].setdefault(release, []).append(_change(n, release))
+        out["lists"][release] = _tracks(n, release)
     return out
 
 
 def _known(params: Mapping[str, Any], found: Mapping[str, Any]) -> dict[str, Any]:
-    limits = loose.Limits(*params["limits"])
-    return {"loose": choosing.summary(found, limits), "sorted": found}
+    assert loose.Limits(*params["limits"]).files
+    return {"loose": {"found": True}, "sorted": found}
 
 
 def fake_songs(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
@@ -222,7 +235,8 @@ def fake_song_tags(_subject: str, params: Mapping[str, Any], _slots: SlotClient)
         "changes": {
             release: [{**_change(int(f[-5]), release), "file": f} for f in files]
             for release, files in params["wanted"].items()
-        }
+        },
+        "lists": {r: _tracks(int(files[0][-5]), r) for r, files in params["wanted"].items()},
     }
 
 

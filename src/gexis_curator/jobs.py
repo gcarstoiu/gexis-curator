@@ -1018,6 +1018,9 @@ FINDS: Mapping[str, str] = {
     "names": "edit",
     "lyrics": "lyrics",
     "sound": "sound",
+    # Rows of a folder of loose tracks (decision 0129): what a release changes in its songs is
+    # looked up where it isn't known, and written.
+    "sort": "song-tags",
 }
 # How many albums an action writes at once (decision 0110), but for those with a pace of their
 # own: old tags are cleared where they are, so albums on different disks don't wait for one
@@ -1028,7 +1031,9 @@ LANES: Mapping[str, int] = {"clean": 3, "health": 2}
 # What goes at the lowest priority: hours of work that no one waits for.
 GENTLE = 10
 # The kinds whose units are albums of a library: two never work on one at once.
-ALBUMS = frozenset({"apply", "undo", "edit", "sound", "lyrics", "delete-copies", "album-artist"})
+ALBUMS = frozenset(
+    {"apply", "undo", "edit", "sound", "lyrics", "song-tags", "delete-copies", "album-artist"}
+)
 # The kinds that write into a library's files: one unit at a time, whatever the job.
 WRITING = frozenset({"apply", "artist-files", "album-artist"})
 
@@ -2109,6 +2114,8 @@ async def list_jobs(request: web.Request) -> web.Response:
     scheduler = request.app[SCHEDULER_KEY]
     shown = [job for job in scheduler.jobs.shown() if not scheduler.gone(job["library"])]
     for job in shown:
+        # What a job is to write of folders of loose tracks is its own, and long.
+        job["params"].pop("sort", None)
         if job["state"] not in ("queued", "running", "paused"):
             continue
         job.update(progress(scheduler.jobs, scheduler.slots.limiter, job))

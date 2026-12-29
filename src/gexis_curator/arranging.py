@@ -53,7 +53,7 @@ _NO_RELEASE: dict[str, Any] = {
 _NAMES = ("album", "albumartist", "albumartists", "track", "tracktotal", "disc", "disctotal")
 
 
-def _natural(name: str) -> list[tuple[int, int, str]]:
+def natural(name: str) -> list[tuple[int, int, str]]:
     """File names in the order people number them: 2 before 10."""
     return [
         (0, int(part), "") if part.isdecimal() else (1, 0, part)
@@ -94,7 +94,7 @@ def _together(
     """The single tracks as one collection by Various Artists. A track of it already keeps its
     number; the others are numbered on, in the order of their files' names. last: the highest
     number of those that went to it before."""
-    ordered = sorted(changes, key=lambda c: _natural(c["file"]))
+    ordered = sorted(changes, key=lambda c: natural(c["file"]))
     kept: dict[str, int] = {}
     for change in ordered:
         own = change["own"]
@@ -176,7 +176,7 @@ def homes_of(
             by_recording.setdefault(str(track["recording"]), []).append((n, track))
     taken: set[tuple[int, str]] = set()
     out: dict[int, dict[str, Any]] = {}
-    for file in sorted(names, key=_natural):
+    for file in sorted(names, key=natural):
         for recording in (found["files"].get(file) or {}).get("recordings") or []:
             # One file for a track, and one track for a file.
             spot = next(
@@ -336,7 +336,7 @@ def arranged(
         parts.append({"kind": TOGETHER, "release": None, "changes": made})
     elif along:
         parts.append({"kind": ALONG, "release": None, "changes": along, "to": folder})
-    for change in sorted(singles(ARTIST), key=lambda c: _natural(c["file"])):
+    for change in sorted(singles(ARTIST), key=lambda c: natural(c["file"])):
         made_one = _placed(_by_artist(change), folder, BY_ARTIST)
         where = _parent(made_one, folder)
         its_part = next((p for p in parts if p["kind"] == ARTIST and p["to"] == where), None)

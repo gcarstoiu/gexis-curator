@@ -15,8 +15,7 @@ export const WAYS = [
 /** @param {string} way */
 export const wayName = (way) => WAYS.find(([id]) => id === way)?.[3] ?? '';
 
-/** What becomes of a library's loose tracks, and whether to ask for each folder.
- *  @param {number} library @param {{ way?: Way, ask?: boolean }} change */
+/** What becomes of a library's loose tracks. @param {number} library @param {{ way: Way }} change */
 export async function setLoose(library, change) {
   const result = await api(`/api/libraries/${library}/loose`, change);
   if (isOk(result.status)) await loadLibraries();

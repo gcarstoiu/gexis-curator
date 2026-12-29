@@ -69,8 +69,19 @@ _ACTS = {
 }
 
 
+def _rows(params: Mapping[str, Any]) -> str:
+    """What of folders of loose tracks a job writes (decision 0129): albums, single songs."""
+    each = (int(params.get("rows") or 0), "album"), (int(params.get("songs") or 0), "loose track")
+    return _listed([_count(n, one) for n, one in each if n] or ["songs"])
+
+
 def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     albums = _count(total, "album")
+    if params.get("find") == "sort":
+        if params.get("copies") or params.get("moves"):
+            act = "Copy" if params.get("copies") else "Move"
+            return act, f"{_rows(params)} into the library"
+        return "Write tags to", _rows(params)
     if params.get("find") in _ACTS:
         return _ACTS[str(params["find"])], albums
     if params.get("cover_only"):
@@ -107,7 +118,7 @@ def _undo(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     if "move" in what or "copy" in what:
         return "Undo the move of" if "move" in what else "Remove the copies of", albums
     if what == ["sort"]:
-        return "Put back the loose tracks of", _count(total, "folder")
+        return "Put back songs of", _count(total, "folder")
     return f"Undo {written(params.get('what') or [])} in", albums
 
 

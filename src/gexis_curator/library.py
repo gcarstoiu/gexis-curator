@@ -239,11 +239,14 @@ def _natural(name: str) -> list[Any]:
     return [int(t) if t.isdecimal() else t.casefold() for t in re.split(r"(\d+)", name)]
 
 
-def disc_groups(folders: Iterable[str], apart: Iterable[str] = ()) -> dict[str, list[str]]:
+def disc_groups(
+    folders: Iterable[str], apart: Iterable[str] = (), joined: Collection[str] = ()
+) -> dict[str, list[str]]:
     """Folders that are the discs of one album (decision 0076): two or more folders with
     audio inside one that has none of its own, all named alike with a disc's number, as
     beets' importer joins them; by the album's folder, discs in order. A folder the user
-    chose to match each on its own (apart) is left as it is."""
+    chose to match each on its own (apart) is left as it is. joined: folders that are one though
+    a single disc of them is left (0129)."""
     known, left = set(folders), set(apart)
     inside: dict[str, list[str]] = {}
     for folder in known:
@@ -252,7 +255,9 @@ def disc_groups(folders: Iterable[str], apart: Iterable[str] = ()) -> dict[str, 
     out: dict[str, list[str]] = {}
     for parent, leaves in inside.items():
         # The library's own folder is no album's: its disc folders stay albums of their own.
-        if not parent or parent in known or parent in left or len(leaves) < 2:
+        if not parent or parent in known or parent in left:
+            continue
+        if len(leaves) < 2 and parent not in joined:
             continue
         leaves.sort(key=_natural)
         for marker in _DISC:
@@ -473,7 +478,7 @@ class Libraries:
         " CASE WHEN p.id IS NULL THEN l.template ELSE p.template END,"
         " CASE WHEN p.id IS NULL THEN l.id3 ELSE p.id3 END,"
         " CASE WHEN p.id IS NULL THEN l.favour ELSE p.favour END,"
-        " l.watched_for, l.every, l.source_for, l.loose, l.loose_ask, l.empty, p.id, p.name"
+        " l.watched_for, l.every, l.source_for, l.loose, l.empty, p.id, p.name"
         " FROM libraries l LEFT JOIN library_profiles p ON p.id = l.profile_id"
     )
 
@@ -560,7 +565,6 @@ class Libraries:
                     "every",
                     "source_for",
                     "loose",
-                    "loose_ask",
                     "empty",
                     "profile_id",
                     "profile_name",
@@ -570,9 +574,8 @@ class Libraries:
             )
         )
         library["players"] = json.loads(library["players"])
-        # What becomes of a folder of loose tracks, and whether to ask for each (0097).
-        library["loose"] = library["loose"] or "together"
-        library["loose_ask"] = library["loose_ask"] != 0
+        # What becomes of a folder's single tracks unless the user says otherwise (0097, 0129).
+        library["loose"] = library["loose"] or "albums"
         # Its last check found nothing where it had albums: they are kept, and nothing goes
         # into it, until one finds its music again or the user says that it is empty.
         library["empty"] = bool(library["empty"])
@@ -621,11 +624,9 @@ class Libraries:
         """The naming template; None for the default."""
         self._write(library, {"template": template})
 
-    def set_loose(self, library: int, way: str, ask: bool) -> None:
-        """What becomes of its folders of loose tracks (decision 0097)."""
-        self.conn.execute(
-            "UPDATE libraries SET loose = ?, loose_ask = ? WHERE id = ?", (way, int(ask), library)
-        )
+    def set_loose(self, library: int, way: str) -> None:
+        """What becomes of its single tracks (decision 0097)."""
+        self.conn.execute("UPDATE libraries SET loose = ? WHERE id = ?", (way, library))
         self.changed(library)
 
     def set_mode(self, library: int, mode: str, copy_to: Path | None) -> None:
@@ -1669,7 +1670,18 @@ class Libraries:
         stamp = self.shapes.get(library, 0)
         kept = self._discs.get(library)
         if kept is None or kept[0] != stamp:
-            kept = (stamp, disc_groups(self.folders(library), self.hinted(library, "apart")))
+            # A folder of loose tracks is one until nothing of it is to do: with the songs of one
+            # of its two discs gone, the other was taken for a folder no one had looked at.
+            joined = {
+                str(row[0])
+                for row in self.conn.execute(
+                    "SELECT folder FROM proposals WHERE library_id = ? AND state IN"
+                    " ('review', 'applying') AND json_extract(detail, '$.loose') IS NOT NULL",
+                    (library,),
+                ).fetchall()
+            }
+            apart = self.hinted(library, "apart")
+            kept = (stamp, disc_groups(self.folders(library), apart, joined))
             self._discs[library] = kept
         return {album: list(pieces) for album, pieces in kept[1].items()}
 
