@@ -8,7 +8,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { failed, say, sentence } from '../../lib/toast.svelte.js';
   import { route, goBack, openHere, stayHere } from '../../lib/router.svelte.js';
-  import { SONGS, choose, count, tell, toGo, writeGroups } from '../../lib/mixed.svelte.js';
+  import { SONGS, choose, count, tell, toGo, told, writeGroups } from '../../lib/mixed.svelte.js';
   import MixedAlbum from './MixedAlbum.svelte';
   import MixedSongs from './MixedSongs.svelte';
 
@@ -66,7 +66,13 @@
       return;
     }
     if (which === SONGS) singles = /** @type {Singles} */ (result.data);
-    else group = /** @type {Group} */ (result.data);
+    else {
+      const { loose: says_, ...rest_ } = result.data;
+      group = /** @type {Group} */ (rest_);
+      if (says_) told(pid, says_);
+      // What it was told is of what was read just now.
+      seen = mark;
+    }
   }
   async function readFiles() {
     const result = await api(`${at}?row=files`);

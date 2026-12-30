@@ -514,6 +514,8 @@ async def _look(
     store.keep_found(
         of.found["id"], {**now, "versions": {**(now.get("versions") or {}), key: answer}}
     )
+    # Its files are on other tracks now, perhaps, than the list says.
+    request.app[SORT_KEY].book.refresh(of.found["id"])
     return None
 
 
@@ -729,7 +731,11 @@ async def show(request: web.Request) -> web.Response:
             return refuse("row", OTHER, 409)
         return web.json_response({"files": await asyncio.to_thread(_could_go, of, pile, int(at))})
     shown = await _group(request, library, of, row)
-    return shown if isinstance(shown, web.Response) else web.json_response(shown)
+    if isinstance(shown, web.Response):
+        return shown
+    # With what the list says by now: opened for the first time, a group can be another.
+    now = service.matches.proposals.get(of.found["id"]) or {}
+    return web.json_response({**shown, "loose": (now.get("detail") or {}).get("loose")})
 
 
 def _started(request: web.Request, job: int, left: int = 0) -> web.Response:

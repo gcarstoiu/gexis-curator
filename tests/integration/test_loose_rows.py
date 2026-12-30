@@ -130,6 +130,20 @@ async def test_a_group_opened_shows_the_files_beside_the_tracks(
     }
 
 
+async def test_the_list_says_what_an_opened_group_is(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """Copy all goes by the list, which was read before the group was opened."""
+    away = await begun(aiohttp_client, tmp_path)
+    before = (await away.row())["loose"]["piles"][0]["mark"]
+    said = await away.open("Whole")
+    [now] = said["loose"]["piles"]
+    assert now["mark"] == said["mark"] == (await away.row())["loose"]["piles"][0]["mark"]
+    assert now["mark"] != before
+    assert (await away.ask(rows=[{"key": "Whole", "mark": before}]))[0] == 409
+    assert (await away.ask(rows=[{"key": "Whole", "mark": now["mark"]}]))[0] == 202
+
+
 async def test_another_version_and_release_of_it_can_be_chosen(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:

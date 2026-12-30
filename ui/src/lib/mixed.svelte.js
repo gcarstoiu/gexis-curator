@@ -56,7 +56,7 @@ export const releaseSays = (r) => [r.says ? r.says.charAt(0).toUpperCase() + r.s
 export const again = () => Promise.all([loadFolders(), loadProposals()]);
 
 /** What a folder's row says now, without reading every folder for it. @param {number} proposal @param {Loose} loose */
-function told(proposal, loose) {
+export function told(proposal, loose) {
   folders.rows = folders.rows.map((r) => (r.proposal === proposal ? { ...r, loose } : r));
 }
 
