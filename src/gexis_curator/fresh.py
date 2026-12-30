@@ -161,11 +161,14 @@ def small(folder: Path | str, data: bytes) -> str | None:
     made = out.getvalue()
     name = hashlib.sha256(made).hexdigest() + ".jpg"
     path = Path(folder) / name
-    if not path.exists():
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fresh = path.with_name(f".{name}.{os.getpid()}")
-        fresh.write_bytes(made)
-        fresh.replace(path)
+    try:
+        if not path.exists():
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fresh = path.with_name(f".{name}.{os.getpid()}")
+            fresh.write_bytes(made)
+            fresh.replace(path)
+    except OSError:
+        return None
     return name
 
 
@@ -187,11 +190,17 @@ class Store:
     """What each refresh found, by its job and the album's folder or the artist's MusicBrainz ID."""
 
     def __init__(self, folder: Path) -> None:
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.pictures = folder / "pictures"
-        self.conn = sqlite3.connect(
-            folder / "fresh.db", isolation_level=None, check_same_thread=False
-        )
+        try:
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self._open(folder / "fresh.db")
+        except (OSError, sqlite3.Error) as error:
+            # Nothing else needs it: the curator starts, and keeps them until it stops.
+            log.warning("What refreshes come to can't be kept in %s: %s", folder, error)
+            self._open(":memory:")
+
+    def _open(self, path: Path | str) -> None:
+        self.conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
         self.conn.execute("PRAGMA journal_mode = WAL")
         self.conn.execute(
             "CREATE TABLE IF NOT EXISTS came (job INTEGER, subject TEXT, at REAL, said TEXT,"

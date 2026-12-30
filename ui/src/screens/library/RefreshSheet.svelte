@@ -163,7 +163,7 @@
 {#snippet button(/** @type {Entry} */ e, /** @type {boolean} */ own)}
   {@const waits = e.id in refresh.waits}
   {@const label = waits ? (refresh.waits[e.id] ? 'Writing…' : 'Undoing…') : e.stands ? 'Undo' : own ? 'Use this instead' : 'Use it again'}
-  {#if e.stands && !e.can && !waits}<span class="cq-hint rf-act">Can’t be undone any more</span>{:else}<button type="button" class="cq-btn cq-btn--quiet rf-act" aria-disabled={waits ? 'true' : undefined} aria-label="{label}: {e.title}" onclick={() => !waits && (e.stands ? undoOne(e) : useOne(e))}>{label}</button>{/if}
+  {#if run?.kinds.find((k) => k.kind === e.kind)?.state === 'going'}<!-- Its job is at work: undone once that has ended. -->{:else if e.stands && !e.can && !waits}<span class="cq-hint rf-act">Can’t be undone any more</span>{:else}<button type="button" class="cq-btn cq-btn--quiet rf-act" aria-disabled={waits ? 'true' : undefined} aria-label="{label}: {e.title}" onclick={() => !waits && (e.stands ? undoOne(e) : useOne(e))}>{label}</button>{/if}
 {/snippet}
 
 {#snippet named(/** @type {Entry} */ e)}
