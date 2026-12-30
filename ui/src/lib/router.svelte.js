@@ -42,8 +42,9 @@ function pageAt(path) {
 }
 
 /** What is open on Library, and where it was opened from, in the words its way back shows.
- * id: the MusicBrainz artist, where one is known.
- * @typedef {{ album?: string, artist?: string, id?: string, from: string }} Opened */
+ * id: the MusicBrainz artist, where one is known. And on Identify, a mixed folder by its
+ * proposal, and the group of its files that is; deep, where that was a step of its own.
+ * @typedef {{ album?: string, artist?: string, id?: string, mixed?: number, group?: string, deep?: boolean, from: string }} Opened */
 
 export const route = $state({
   page: pageAt(location.pathname),
@@ -79,9 +80,10 @@ export function openHere(opened) {
   window.scrollTo(0, 0);
 }
 
-/** The way back from what is open: the step before, or the page's own list when there is none. */
-export function goBack() {
-  if (history.state?.within) history.back();
+/** The way back from what is open: the step before, or the page's own list when there is none.
+ *  @param {number} [steps] how many steps before */
+export function goBack(steps = 1) {
+  if (history.state?.within) history.go(-steps);
   else stayHere(null);
 }
 

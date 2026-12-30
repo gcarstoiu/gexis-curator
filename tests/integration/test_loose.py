@@ -126,7 +126,7 @@ async def test_loose_tracks_kept_together_are_one_collection(
     before = {p.relative_to(music).as_posix(): p.read_bytes() for p in music.rglob("*.mp3")}
     status, answer = await sort_out(client)
     assert status == 202, answer
-    assert answer["job"]["name"] == {"act": "Write tags to", "what": "1 album and 2 loose tracks"}
+    assert answer["job"]["name"] == {"act": "Write tags to", "what": "1 album and 2 single songs"}
     # The album nearly whole is one of its own; the others stay where they are, one album.
     assert held(music) == {
         **WHOLE,
@@ -247,7 +247,8 @@ async def test_loose_tracks_by_artist_with_the_library_deciding(
     await idle(client)
     # The album is none, the user says: its songs go with the others, the library's way.
     sort = f"/api/proposals/{(await row(client))['proposal']}/sort"
-    assert (await client.post(f"{sort}/say", json={"album": "Whole"})).status == 200
+    none = await client.post(f"{sort}/choose", json={"row": "Whole", "single": True})
+    assert (none.status, (await none.json())["loose"]["piles"]) == (200, [])
     answered = await client.post(sort, json={"songs": [f"{n}.mp3" for n in range(5)]})
     answer = await answered.json()
     assert answered.status == 202, answer
@@ -282,7 +283,7 @@ async def test_loose_tracks_by_artist_with_the_library_deciding(
         "Artist 4/Loose tracks": True,
         "Duo/Loose tracks": True,
     }
-    await client.post(f"{sort}/say", json={"album": "Whole", "loose": False})
+    await client.post(f"{sort}/say", json={"again": True})
     await undone(client, tmp_path, before, answer["job"]["id"])
 
 

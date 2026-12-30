@@ -220,7 +220,9 @@ async def test_a_go_asked_for_by_an_earlier_version(
     assert library is not None and found is not None and each is not None
     spec: dict[str, Any] = {"albums": WHOLE, "along": [], "homes": []}
     spec["singles"] = {f"{n}.mp3": ["albums", FROM[n]] for n in (3, 4)}
-    chosen = sort._arranged(library, found, each, spec)
+    chosen = sort._arranged(
+        library, found, each, sort._spec({"params": {"sort": {"Many": spec}}}, "Many")
+    )
     of.choose(number, chosen)
     of.keep_found(number, {"groups": [], "changes": chosen["changes"], "unknown": ["5.mp3"]})
     fresh = of.get(number)

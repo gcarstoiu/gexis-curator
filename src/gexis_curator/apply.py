@@ -37,6 +37,7 @@ from .editing import UPLOADS_KEY, left_by_use, prune_uploads, restore, stays_nam
 from .finding import by_hand
 from .job_names import ordered, said
 from .jobs import MANY, SCHEDULER_KEY, Hooks, Jobs, Scheduler
+from .laid import of_release
 from .library import Libraries
 from .listing import cover_file
 from .loose import Limits
@@ -1092,6 +1093,8 @@ def _sorted(
 
 # What is kept of a folder of loose tracks of the songs that went (loose_rows.py).
 _OF_GOES = ("done", "went_as", "went_to", "stamps", "put", "put_loose")
+# What was said of it, and asked for: an Undo leaves that as it is.
+_SAID = ("asked", "says", "said_before", "after", "faults")
 # Why none of a row's files went.
 TAKEN = "Files of these names are where they would go already, so none was written."
 
@@ -1183,15 +1186,16 @@ def done_with(service: ApplyService, found: Mapping[str, Any], detail: Mapping[s
 
 
 def _album_of(each: Mapping[str, Any], release: str | None) -> dict[str, Any] | None:
-    """The album a release is an edition of, of those found for a folder of loose tracks."""
-    return next(
-        (
-            {**a, "group": key}
-            for key, a in (each.get("albums") or {}).items()
-            if release in a["releases"]
-        ),
-        None,
-    )
+    """The album a release is one of, of those found for a folder of loose tracks, or that the
+    user looked for (laid.versions)."""
+    for key, a in (each.get("albums") or {}).items():
+        if release in a["releases"]:
+            return {**a, "group": key}
+    for key, looked in (each.get("versions") or {}).items():
+        if release and (version := of_release(looked["versions"], release)) is not None:
+            releases = {release: {"tracks": len(version["tracks"])}}
+            return {**looked["album"], "group": key, "releases": releases}
+    return None
 
 
 def _candidate(album: Mapping[str, Any], release: str, files: int) -> dict[str, Any]:
@@ -1275,9 +1279,9 @@ def _unsorted(
         service.libraries.hint(library, folder, "loose", False)
     was = applied["loose"]["was"]
     back = {
-        **{k: v for k, v in was.items() if k not in (*_OF_GOES, "asked", "says", "faults")},
+        **{k: v for k, v in was.items() if k not in (*_OF_GOES, *_SAID)},
         # What was said of it since, and asked for, holds.
-        **{k: now[k] for k in ("asked", "says", "faults") if now.get(k)},
+        **{k: now[k] for k in _SAID if now.get(k)},
         **({"went_as": went_as} if went_as else {}),
         **({"done": done} if done else {}),
         **({"went_to": went_to} if went_to else {}),

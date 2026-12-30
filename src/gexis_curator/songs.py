@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What Sort out looks up while it is open (decision 0128): a song by the names the user types,
-what a file is from once the user says which song it is, and the tags of the editions chosen.
+what a file is from once the user says which song it is, the versions of an album (0130), and
+the tags of the releases chosen.
 Asked outside any job (finding.look_up); nothing is written."""
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import loose, matching, wider
+from . import laid, loose, matching, wider
 from .loose import PAGE, VARIOUS_ID, Asked, plainest
 from .slots import SlotClient
 
@@ -19,6 +20,8 @@ SHOWN = 6
 PAGES = 20
 # A recording's length within this many seconds of the file's is as long.
 NEAR = 5
+# How many pages of an album's releases are read, 500 tracks each.
+EDITION_PAGES = 6
 
 
 def _ready(params: Mapping[str, Any], slots: SlotClient) -> Asked:
@@ -144,21 +147,62 @@ def known_as(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
     )
 
 
+def versions(_subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """The versions an album (group) came out in, from its official releases and those some of
+    the folder's files are on (known)."""
+    ask = _ready(params, slots)
+    listed, _ = wider.editions(ask, params["group"], EDITION_PAGES)
+    group = loose.groups_of(listed).get(params["group"])
+    if group is None:
+        raise matching.Failed("MusicBrainz has no release of that album.")
+    rows = []
+    for release in filter(wider.readable, listed):
+        about = group["releases"][str(release["id"])]
+        tracks = [
+            {
+                "disc": int(t.medium or 1),
+                "track": loose.number_of(t),
+                "title": t.title or "",
+                "artist": t.artist or "",
+                "recording": str(t.track_id),
+            }
+            for t in matching.as_listed(release).tracks
+        ]
+        rows.append(
+            {
+                "release": str(release["id"]),
+                **{k: about[k] for k in ("official", "date", "country", "media", "says")},
+                "tracks": tracks,
+            }
+        )
+    known = set(params["known"])
+    kept = [r for r in rows if r["tracks"] and (r["official"] or r["release"] in known)]
+    if not (kept := kept or [r for r in rows if r["tracks"]]):
+        raise matching.Failed("None of that album’s releases lists its tracks.")
+    year = group["date"][:4]
+    return {
+        "album": {
+            **{k: group[k] for k in ("title", "artist", "kinds", "second")},
+            "year": int(year) if year not in ("", "9999") else None,
+        },
+        "versions": laid.versions(kept),
+    }
+
+
 def tags(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
-    """What the releases chosen (wanted: the files of each) change in their files, and the tracks
-    of each."""
+    """What the releases chosen (wanted: the files of each) change in their files; pairs: the
+    tracks the files are, by the release, where that was said."""
     _ready(params, slots)
-    read = {
+    pairs = params.get("pairs") or {}
+    changes = {
         release: loose.changed(
             _files(params, subject, names),
             params["songs"],
             release,
             matching._release_with,
             lambda match: matching._proposal(match, {}, params, subject),
+            pairs.get(release),
         )
         for release, names in params["wanted"].items()
     }
-    return {
-        "changes": {release: each["changes"] for release, each in read.items()},
-        "lists": {release: each["tracks"] for release, each in read.items()},
-    }
+    return {"changes": changes}

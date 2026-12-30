@@ -94,7 +94,7 @@
         />
         {@render flow(library, source)}
       {/each}
-      <SettingRow type="choice" label="Loose tracks" value={wayName(library.loose)} note="Where single tracks go that make up no album. In Identify another way can be chosen for some of them." marks="N" onTap={() => (sheet = { kind: 'loose', id: library.id })} />
+      <SettingRow type="choice" label="Single songs" value={wayName(library.loose)} note="Where the songs of a mixed folder go that make up no album. In Identify you can choose another way for any of them." marks="N" onTap={() => (sheet = { kind: 'loose', id: library.id })} />
       <SettingRow
         type="choice"
         label="Watched folder"

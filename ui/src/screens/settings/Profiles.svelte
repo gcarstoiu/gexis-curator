@@ -198,7 +198,7 @@
         />
         <SettingRow type="choice" label="Releases that are sure enough" value={pick(SURE, shown.sure)[1]} note={pick(SURE, shown.sure)[3]} marks="N" onTap={() => (sheet = 'sure')} />
 
-        <SettingRow type="group" label="Loose tracks" accent="var(--group-display)" />
+        <SettingRow type="group" label="Mixed folders" accent="var(--group-display)" />
         <LooseLimits profile={shown} />
 
         <SettingRow type="group" label="Look-ups" accent="var(--group-enrich)" />

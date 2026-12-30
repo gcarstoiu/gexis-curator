@@ -28,16 +28,16 @@
     busy = false;
     close();
     if (!isOk(result.status)) failed(result, 'The choice wasn’t saved');
-    else say(`Loose tracks: ${wayName(chosen).toLocaleLowerCase()}`);
+    else say(`Single songs: ${wayName(chosen).toLocaleLowerCase()}`);
   }
 </script>
 
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
 <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="lo-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
-    <h2 id="lo-title" class="cq-h2" style="margin: 0;">Loose tracks</h2>
-    <p class="cq-sub" style="margin: 0;">For {library.name}. A folder can hold single tracks of many albums. Those that make up enough of an album become that album, as the library’s profile says; this says where the rest goes, unless you choose another way in Identify.</p>
-    <div class="cq-stack" role="radiogroup" aria-label="Loose tracks" style="gap: 10px;">
+    <h2 id="lo-title" class="cq-h2" style="margin: 0;">Single songs</h2>
+    <p class="cq-sub" style="margin: 0;">For {library.name}. A mixed folder can hold songs that make up no album. This says where they go, unless you choose another way in Identify.</p>
+    <div class="cq-stack" role="radiogroup" aria-label="Single songs" style="gap: 10px;">
       {#each WAYS as [id, title, note] (id)}
         {@const on = id === draft}
         <button type="button" role="radio" aria-checked={on ? 'true' : 'false'} class="cq-choice {on ? 'is-on' : ''}" disabled={busy} onclick={() => (draft = id)}

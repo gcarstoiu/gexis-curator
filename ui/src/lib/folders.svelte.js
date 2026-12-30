@@ -62,7 +62,7 @@ export const CHIP_OF = {
 
 /** What a row of Identify shows, from its proposal's state. @param {FolderRow} r */
 export function stateOf(r) {
-  // A folder of loose tracks (0129): its rows, also while a job writes others of them; on its
+  // A mixed folder (0129): what is left of it, also while a job writes some of it; on its
   // way with nothing else to do; or left as it is, as all of it is in Library or was left.
   if (r.place === 'identify' && r.loose?.piles && ['review', 'applying'].includes(r.state))
     return r.loose.piles.length || r.loose.loose ? 'loose' : r.loose.on ? 'going' : 'stays';
@@ -111,14 +111,10 @@ export function identifyCounts(rows, held = (r) => r.damage?.how === 'waits' || 
       continue;
     }
     if (chip === 'loose' && r.loose?.piles) {
-      // Each of its rows is one like any other album's; its single songs are counted as tracks.
-      const asks = r.loose.piles.filter((p) => p.kind === 'ask').length;
-      const sure = r.loose.piles.length - asks;
-      const n = r.loose.piles.length + (r.loose.loose ? 1 : 0);
-      if (asks) out.pick = (out.pick ?? 0) + asks;
-      if (sure) out.sure = (out.sure ?? 0) + sure;
-      out.all += n;
-      out.todo += n;
+      // One to do, whatever it holds, until nothing is left in it (0130).
+      out.loose = (out.loose ?? 0) + 1;
+      out.all += 1;
+      out.todo += 1;
       if (r.loose.on) out.way = (out.way ?? 0) + 1;
       continue;
     }

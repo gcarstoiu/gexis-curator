@@ -395,8 +395,8 @@ def sorted_out(
     least: int = Limits().files,
     known: Collection[str] = (),
 ) -> dict[str, Any]:
-    """Each file of the folder recognised on its own, the albums they are from, what those
-    albums' tags change in them, and the tracks of the releases looked up (lists).
+    """Each file of the folder recognised on its own, the albums they are from, and what those
+    albums' tags change in them.
     lookup: a release as beets reads it, with some files; propose:
     its changes (matching.py); before: the release each track of a collection was from when it
     was sorted out; scores: how well AcoustID knew each file's sound."""
@@ -422,14 +422,13 @@ def sorted_out(
             if recording not in held:
                 held[recording] = ask.albums(recording)
     placed, albums = assigned(files, held, least, known)
-    out: dict[str, Any] = {"files": {}, "albums": albums, "changes": {}, "lists": {}}
+    out: dict[str, Any] = {"files": {}, "albums": albums, "changes": {}}
     first: dict[str, list[str]] = {}
     for name, at in placed.items():
         first.setdefault(release_of(albums[at["of"]], name), []).append(name)
     for release, names in first.items():
-        read = changed({n: by_name[n] for n in names}, files, release, lookup, propose)
-        changes = out["changes"][release] = read["changes"]
-        out["lists"][release] = read["tracks"]
+        mine = {n: by_name[n] for n in names}
+        changes = out["changes"][release] = changed(mine, files, release, lookup, propose)
         for change in changes:
             name = change["file"]
             out["files"][name] = {
@@ -449,36 +448,33 @@ def changed(
     release: str,
     lookup: Callable[[Sequence[Any], str], Any],
     propose: Callable[[Any], dict[str, Any]],
-) -> dict[str, list[dict[str, Any]]]:
-    """What a release's tags change in some of the folder's files (changes), but for those that
-    fit no track of it: each with its own album-level tags as they are now, and its recordings.
-    And every track of the release (tracks), as the rows of Identify list them."""
+    pairs: Mapping[str, Sequence[int]] | None = None,
+) -> list[dict[str, Any]]:
+    """What a release's tags change in some of the folder's files, but for those that fit no
+    track of it: each with its own album-level tags as they are now, and its recordings. pairs:
+    which track each file is, by the disc and the number on it; else by what was heard."""
     match = lookup(list(items.values()), release)
     if match is None:
-        return {"changes": [], "tracks": []}
-    tracks = sorted(
-        (
-            {
-                "disc": int(t.medium or 1),
-                "track": int((t.index if t.medium_index is None else t.medium_index) or 0),
-                "title": t.title or "",
-                "artist": t.artist or "",
-            }
-            for t in (*match.mapping.values(), *match.extra_tracks)
-        ),
-        key=lambda t: (t["disc"], t["track"]),
-    )
-    fits = _paired(match, list(items), items, files)
+        return []
+    said = {n: (at[0], at[1]) for n, at in (pairs or {}).items()}
+    fits = _paired(match, [n for n in items if n not in said], items, files)
+    every = (*match.mapping.values(), *match.extra_tracks)
+    by_spot = {(int(t.medium or 1), number_of(t)): t for t in every}
+    fits |= {n: by_spot[said[n]] for n in items if said.get(n) in by_spot}
     if not fits:
-        return {"changes": [], "tracks": tracks}
+        return []
     match.mapping = {items[n]: track for n, track in fits.items()}
     # Read before: working the changes out gives the files, in memory, the release's tags.
     own = {n: {f: items[n].get(f) or None for f in OWN} for n in fits}
-    changes = [
+    return [
         {**c, "own": own[c["file"]], "recordings": files[c["file"]]["recordings"]}
         for c in propose(match)["changes"]
     ]
-    return {"changes": changes, "tracks": tracks}
+
+
+def number_of(track: Any) -> int:
+    """A track's number on its disc, as beets has it."""
+    return int((track.index if track.medium_index is None else track.medium_index) or 0)
 
 
 def about(change: Mapping[str, Any]) -> dict[str, Any]:

@@ -251,17 +251,6 @@ def _found_as(found: Mapping[str, Any], file: str) -> Mapping[str, Any] | None:
     return None
 
 
-def goes(found: Mapping[str, Any], file: str, way: str, folder: str, template: str) -> str | None:
-    """Where a song would go as a single track this way, by the album it is taken to be from;
-    None where it is there already."""
-    change = _found_as(found, file)
-    if change is None:
-        return None
-    made = _placed(dict(change), folder, template) if way == ALBUMS else None
-    path = (made or _placed(_by_artist(change), folder, BY_ARTIST))["path"]
-    return str(path["to"]) if path else None
-
-
 def _along(file: str) -> dict[str, Any]:
     return {"file": file, "tags": [], "path": None, "names": {}, "own": {}}
 

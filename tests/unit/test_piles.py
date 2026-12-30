@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The rows a folder of loose tracks makes in Identify (decision 0129)."""
+"""The groups of a mixed folder's files (decisions 0129 and 0130)."""
 
 import random
 from typing import Any
@@ -11,14 +11,15 @@ from gexis_curator.loose import Limits
 from gexis_curator.piles import (
     ALBUM,
     ASK,
+    OWN,
     Pile,
     Piles,
-    cards,
-    on_release,
+    could_be,
     piled,
     rows_of,
+    said_since,
     summed,
-    tracks,
+    their_own,
 )
 
 
@@ -57,9 +58,11 @@ def test_an_album_has_never_more_songs_than_tracks() -> None:
         also(found, f"{n + 2:02} (1).flac", f"other{n + 2}", f"rec{n + 2}")
     [pile] = rows(found).rows
     assert (len(pile.files), len(pile.twice), len(pile.songs)) == (18, 4, 18)
-    [row] = summed(found, rows(found), {})["piles"]
+    [row] = summed(found, rows(found))["piles"]
     assert (row["has"], row["of"], row["files"], row["twice"]) == (18, 18, 22, 4)
-    assert cards(found, pile)[0]["has"] == 18
+    # Every track is there, and what is left over is a second file: nothing to ask.
+    assert row["whole"]
+    assert could_be(found, pile, [], {})[0]["has"] == 22
 
 
 def test_of_two_files_of_a_song_the_better_goes() -> None:
@@ -142,6 +145,25 @@ def test_tracks_an_album_in_library_misses_are_a_row_of_theirs() -> None:
     assert list(piles.ready) == ["06.mp3"]
 
 
+def test_what_an_album_lacks_is_the_users_to_change_too() -> None:
+    found = album(12, 1)
+    lacks = {"folder": "Duo/One", "release": "elsewhere", "title": "One", "artist": "Duo"}
+    lacks["missing"] = [{"recording": "rec0", "track": 1, "disc": 1}]  # type: ignore[assignment]
+    # A single song, the user says: it isn't offered to that album again.
+    piles = rows(found, lacking=[lacks], says={"single": ["00.mp3"]})
+    assert (piles.rows, list(piles.ready)) == ([], ["00.mp3"])
+    # From its own album; and another file for that album meanwhile is a group of its own.
+    also(found, "more.mp3", "rec5")
+    lacks["missing"].append({"recording": "rec5", "track": 6, "disc": 1})  # type: ignore[attr-defined]
+    claim = {"files": ["00.mp3"], "album": OWN, "home": {"title": "One"}}
+    piles = rows(found, lacking=[lacks], says={"groups": {"home:Duo/One": claim}})
+    assert [(p.key, p.kind) for p in piles.rows] == [
+        ("home:Duo/One", OWN),
+        ("home:Duo/One:more", "home"),
+    ]
+    assert summed(found, piles)["piles"][0]["title"] == "One"
+
+
 def test_the_better_file_of_a_missing_track_goes_and_the_other_stays() -> None:
     found = album(12, 1)
     also(found, "00 (1).mp3", "rec0")
@@ -175,19 +197,8 @@ def test_another_file_of_a_song_that_went_elsewhere_is_still_the_albums() -> Non
 def test_a_song_that_fits_no_track_is_to_look_at() -> None:
     """Its release has its recording, and yet none of its tracks is it: it can't go as that."""
     found = album(12, 4)
-    listed = [{"disc": 1, "track": n + 1, "title": f"T{n}", "artist": "D"} for n in range(12)]
     changes = [{"file": f"{n:02}.mp3", "names": {"disc": 1, "track": n + 1}} for n in range(3)]
-    found |= {"lists": {"r-one": listed}, "changes": {"r-one": changes}}
-    [pile] = rows(found).rows
-    assert tracks(found, pile) is None  # not asked about yet
-    found["none"] = {"r-one": ["03.mp3"]}
-    shown = tracks(found, pile) or []
-    assert [(t["track"], t["file"]) for t in shown if t["file"]] == [
-        (1, "00.mp3"),
-        (2, "01.mp3"),
-        (3, "02.mp3"),
-        (None, "03.mp3"),
-    ]
+    found |= {"changes": {"r-one": changes}, "none": {"r-one": ["03.mp3"]}}
     # The rest of the album went.
     alone = rows(found, names=["03.mp3"], done=dict.fromkeys(["00.mp3", "01.mp3", "02.mp3"], ""))
     assert (alone.look, alone.stray, alone.ready, alone.rows) == (["03.mp3"], ["03.mp3"], {}, [])
@@ -218,18 +229,52 @@ def test_what_the_user_says_of_a_file() -> None:
     assert said(rows(found, says={"together": True})) == [("kept", "kept", 5)]
 
 
-def test_another_release_of_the_album_can_have_more_of_them() -> None:
+def two_versions(songs: int = 5) -> dict[str, Any]:
+    """An album of four tracks, and of six; so many of these are there."""
     first = edition("r-first", 4, "2003")
     longer = edition("r-longer", 6, "2004", disambiguation="longer")
-    on = {f"rec{n}": [longer, *([first] if n < 4 else [])] for n in range(5)}
-    found = looked_at({f"{n}.mp3": {"recordings": [f"rec{n}"]} for n in range(5)}, on)
+    on = {f"rec{n}": [longer, *([first] if n < 4 else [])] for n in range(songs)}
+    return looked_at({f"{n}.mp3": {"recordings": [f"rec{n}"]} for n in range(songs)}, on)
+
+
+def test_the_release_with_the_most_of_them_is_suggested() -> None:
+    [pile] = rows(two_versions()).rows
+    assert (pile.release, len(pile.files), pile.rest) == ("r-longer", 5, [])
+    # As the other, one of them is on none of its tracks, and is said to be.
+    claim = {"files": [f"{n}.mp3" for n in range(5)], "release": "r-first"}
+    [pile] = rows(two_versions(), says={"groups": {"g-one": claim}}).rows
+    assert (pile.release, len(pile.files), pile.rest) == ("r-first", 4, ["4.mp3"])
+    assert not pile.whole(two_versions())
+    # Gone as that, the fifth is a single song.
+    went = dict.fromkeys(claim["files"][:4], "g-one")
+    after = rows(two_versions(), names=["4.mp3"], done=went, after=["4.mp3"])
+    assert (after.rows, list(after.ready)) == ([], ["4.mp3"])
+
+
+def test_what_the_user_changed_keeps_its_files() -> None:
+    """Whatever else is found or copied meanwhile; and no file is in two groups."""
+    found = compiled(5)
+    mine = ["0.mp3", "1.mp3", "2.mp3", "3.mp3", "4.mp3"]
     [pile] = rows(found).rows
-    assert (pile.release, len(pile.files)) == ("r-longer", 5)
-    assert [(c["release"], c["has"], c["of"]) for c in cards(found, pile)] == [
-        ("r-longer", 5, 6),
-        ("r-first", 4, 4),
-    ]
-    assert on_release(pile, found, "r-first", {}).files == [f"{n}.mp3" for n in range(4)]
+    assert could_be(found, pile, [], {})[0]["album"] == "g-hits"
+    assert their_own(found, pile) == {"songs": 5, "albums": 5}
+    # Each from its own album: they stay one group until they go.
+    says: dict[str, Any] = {"groups": {"g-hits": {"files": mine, "album": OWN}}}
+    [pile] = rows(found, says=says).rows
+    assert (pile.kind, pile.own["3.mp3"], len(pile.files)) == (OWN, "g3", 5)
+    kept = summed(found, rows(found, says=says))["piles"][0]
+    assert (kept["kind"], kept["has"], kept["of"], kept["whole"]) == (OWN, 5, 5, False)
+    # One that is on no other album is that compilation's still.
+    alone = compiled(5)
+    alone["albums"]["g3"]["second"] = True
+    assert rows(alone, says=says).rows[0].own["3.mp3"] == "g-hits"
+    # What the library has of them is there; one no one is sure of is asked about.
+    found["files"]["1.mp3"]["score"] = 0.6
+    piles = rows(found, says=says, shelf={"rec0": {"x"}})
+    assert (piles.already, piles.look, piles.rows[0].files) == (["0.mp3"], ["1.mp3"], mine[2:])
+    # Single songs, the user says: of no group, and from their own albums.
+    piles = rows(compiled(5), says={"single": mine})
+    assert (piles.rows, piles.ready["3.mp3"]) == ([], "g3")
 
 
 def test_every_file_is_in_one_place_whatever_a_folder_holds() -> None:
@@ -263,18 +308,42 @@ def test_every_file_is_in_one_place_whatever_a_folder_holds() -> None:
         kinds = {"right": 3, "asis": 2, "left": 2}
         says: dict[str, Any] = {k: draw.sample(names, min(n, len(names))) for k, n in kinds.items()}
         says["loose"] = draw.sample(sorted(found["albums"]), min(1, len(found["albums"])))
+        says["single"] = draw.sample(names, min(1, len(names)))
+        some = draw.sample(names, min(6, len(names)))
+        album = draw.choice([*sorted(found["albums"]), None, OWN])
+        mine: dict[str, Any] = {"files": some, "album": album}
+        says["groups"] = {draw.choice(sorted(found["albums"])): mine} if found["albums"] else {}
         shelf = {r: {draw.choice(["g0", "g1", ""])} for r in draw.sample(sorted(on), 3)}
         piles = rows(found, names=names, says=says, shelf=shelf, done=dict.fromkeys(done))
         of_rows = [n for p in piles.rows for n in p.names]
         others = [*piles.ready, *piles.asis, *piles.look, *piles.twice, *piles.already]
         assert sorted([*of_rows, *others, *piles.left]) == sorted(names)
         for pile in piles.rows:
-            row = found["albums"][pile.key]["releases"][pile.release]
-            assert 0 < len(pile.files) <= row["tracks"]
+            if pile.kind == OWN:
+                assert set(pile.own) == set(pile.files)
+                continue
+            row = found["albums"][pile.of]["releases"][pile.release]
+            assert len(pile.files) <= row["tracks"]
+            assert pile.files or pile.key in says["groups"]
             assert set(pile.files) <= set(row["files"])
-        kept = summed(found, piles, says)
+        kept = summed(found, piles)
         assert rows_of(kept) == piles.to_do
-        assert all(0 < p["has"] <= p["of"] for p in kept["piles"])
+        assert all(0 <= p["has"] <= p["of"] for p in kept["piles"])
+
+
+def test_what_stayed_as_music_was_moved_is_single_for_good() -> None:
+    """A folder music is moved from doesn't say what went once it is identified again."""
+    detail = {
+        "says": {"single": ["a"], "way": "artist"},
+        "done": {"x": 4, "y": 5},
+        "after": {"4": {"rest": ["b"], "twice": {"c": "x"}}, "5": {"rest": ["d"], "twice": {}}},
+    }
+    assert said_since(detail, {}) == {"says": {"single": ["a", "b", "c", "d"], "way": "artist"}}
+    assert said_since(detail, {"y": 5}) == {
+        "says": {"single": ["a", "b", "c"], "way": "artist"},
+        "after": {"5": {"rest": ["d"], "twice": {}}},
+    }
+    assert said_since({}, {}) == {}
 
 
 def test_a_row_of_nothing_is_none() -> None:

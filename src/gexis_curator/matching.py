@@ -1083,16 +1083,20 @@ class _Folder:
         folder's files. They lack the credits of one looked up by itself (listed)."""
         from beets.autotag.match import _add_candidate
 
-        plugin = next(s for s in _ready["sources"] if s.data_source == MUSICBRAINZ)
         out: dict[Any, Any] = {}
         with _hearing(self.recordings, self.items):
             for release in listed:
                 if wider.readable(release):
-                    whole = plugin.mb_api._normalize_data(wider.completed(dict(release)))
-                    _add_candidate(self.source, out, plugin.album_info(whole))
+                    _add_candidate(self.source, out, as_listed(release))
         for match in out.values():
             match.listed = self
         return list(out.values())
+
+
+def as_listed(release: Mapping[str, Any]) -> Any:
+    """A release as beets reads it, from MusicBrainz's list of an album's."""
+    plugin = next(s for s in _ready["sources"] if s.data_source == MUSICBRAINZ)
+    return plugin.album_info(plugin.mb_api._normalize_data(wider.completed(dict(release))))
 
 
 def _own(source: Any) -> Any:

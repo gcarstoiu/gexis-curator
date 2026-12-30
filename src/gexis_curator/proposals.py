@@ -60,7 +60,7 @@ from .library import Libraries, disc_groups
 from .loose import Limits
 from .matching import FIELDS, LEFT_ALONE, NAMING, path_for
 from .outside import USER_AGENT
-from .piles import rows_of
+from .piles import rows_of, said_since
 from .plugins import PluginService
 from .settings import Settings, asked
 from .sources import used
@@ -686,7 +686,9 @@ class Proposals:
             ).fetchone()
             state, now = (row[0], json.loads(row[1])) if row and row[1] else ("", {})
             was = json.loads(json.dumps(found["detail"]))
-            same = all(now.get(k) == was.get(k) for k in ("done", "asked", "says", "loose"))
+            same = all(
+                now.get(k) == was.get(k) for k in ("done", "asked", "says", "after", "loose")
+            )
             if state != found["state"] or not same:
                 return False
             detail = {**now, "loose": loose, "asked": asked or None, **(over or {})}
@@ -1713,14 +1715,22 @@ def match_hooks(service: MatchService) -> Hooks:
             return {"state": "up to date"}
         if each and detail.get("loose"):
             extra |= service.gone(library, folder, each)
-            # What the user said of it holds, that an album is none, or which songs are right;
-            # and what a job is still to write of it is on its way.
+            # What the user said of it holds, what an album's files are from, or which songs are
+            # right; and what a job is still to write of it is on its way.
             known = service.proposals.known(library, folder)
-            extra |= {k: known[k] for k in ("says", "asked") if known.get(k)}
+            extra |= said_since(known, extra.get("done") or {})
+            extra |= {"asked": known["asked"]} if known.get("asked") else {}
             # Songs an Undo put back into the folder while it was being looked at: files that
             # were known before. Not any other, or one no one can read would ask for ever.
             old = service.proposals.find(library, folder) or {}
             was = (service.proposals.found(old["id"]) if old else None) or {}
+            groups = ((extra.get("says") or {}).get("groups") or {}).items()
+            looked = {
+                k for key, c in groups for k in (c.get("album") or key, *(c.get("more") or []))
+            }
+            # The albums the user chose for some of it, which are none a song was found by.
+            kept = {k: v for k, v in (was.get("versions") or {}).items() if k in looked}
+            each |= {"versions": kept} if kept else {}
             told = (old.get("detail") or {}).get("told") or []
             back = [f for f in (old.get("detail") or {}).get("changed") or [] if f not in told]
             back += there(was) if "files" in was else []
