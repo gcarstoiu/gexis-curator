@@ -21,7 +21,7 @@ from loose_for_tests import (
 )
 from mediafile import MediaFile
 
-from gexis_curator import sorting
+from gexis_curator import finding, sorting
 from gexis_curator.app import JOBS_KEY
 from gexis_curator.apply import APPLY_KEY
 from gexis_curator.damage import DAMAGE_KEY
@@ -226,7 +226,7 @@ async def test_songs_kept_together_in_place_take_all_there_are(
 ) -> None:
     """What was asked for after some of them would have been left in the collection."""
     away = await begun(aiohttp_client, tmp_path, "inplace")
-    await away.ask("/say", album="Whole")
+    await away.choose("Whole", single=True)
     status, answer = await away.ask(songs=["3.mp3", "4.mp3"], way="together")
     assert (status, answer["error"]) == (409, "edition")
     every = [f"{n}.mp3" for n in range(5)]
@@ -254,41 +254,44 @@ async def test_every_song_at_once_says_what_was_left_out(
     await idle(away.client)
     found = proposals.find(1, "Many") or {}
     detail = {**found["detail"], "seen": libraries.signature(1, "Two")}
+    # As version 0.1.0-rc.36 kept it that an album is none.
     detail["says"] = {"loose": ["Whole"]}
     each = proposals.found(found["id"])
     proposals.keep(1, "Two", "review", [], None, detail, None, each)
     app[APPLY_KEY].book.refresh((proposals.find(1, "Two") or {})["id"])
     answer = await away.client.post("/api/libraries/1/sort", json={"what": "songs"})
     said = await answer.json()
-    assert (answer.status, said["left"], said["job"]["name"]["what"]) == (202, 1, "5 loose tracks")
+    assert (answer.status, said["left"], said["job"]["name"]["what"]) == (202, 1, "5 single songs")
     await idle(away.client)
 
 
-async def test_a_file_on_no_track_is_asked_about_once(
+async def test_a_file_on_no_track_stays_and_is_a_single_song(
     aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Said before the others go; and what an album came out in is asked for once."""
     away = await begun(aiohttp_client, tmp_path)
-    of, number = away.client.app[APPLY_KEY].proposals, (await away.row())["proposal"]
-    each = of.found(number) or {}
-    changes = [c for c in each["changes"]["release-Whole"] if c["file"] != "2.mp3"]
-    of.keep_found(number, {**each, "changes": {**each["changes"], "release-Whole": changes}})
-    asks = []
+    asks: list[str] = []
+    look_up = finding.look_up
 
-    async def look_up(*args: Any) -> dict[str, Any]:
-        asks.append(args[-1])
-        lists = {"release-Whole": each["lists"]["release-Whole"]}
-        return {"changes": {"release-Whole": []}, "lists": lists}
+    async def counted(*args: Any) -> Any:
+        asks.append(args[3])
+        return await look_up(*args)
 
-    monkeypatch.setattr(sorting, "look_up", look_up)
+    monkeypatch.setattr(sorting, "look_up", counted)
+    away_from_it = await away.choose("Whole", track=2, file=None)
+    assert away_from_it["rest"] == ["2.mp3"]
     for _ in range(2):
-        shown = [(t["track"], t["file"]) for t in (await away.open("Whole"))["tracks"]]
-        assert shown == [(1, "0.mp3"), (2, "1.mp3"), (3, None), (4, None), (None, "2.mp3")]
-    assert len(asks) == 1
-    # It stays as the others go, and is to look at: it can be left out, or go as it is.
-    await away.ask(rows=[{"key": "Whole"}])
-    assert brief(await away.row()) == {"rows": [], "ready": 2, "look": 2, "went": 2}
-    look = {s["file"]: s["stray"] for s in (await away.open("loose"))["look"]}
-    assert look == {"2.mp3": True, "5.mp3": False}
+        said = await away.open("Whole")
+        shown = [(t["track"], t["file"]) for t in said["tracks"]]
+        assert shown == [(1, "0.mp3"), (2, "1.mp3"), (3, None), (4, None)]
+    assert asks == ["versions"]
+    status, answer = await away.ask(rows=[{"key": "Whole", "mark": said["mark"]}])
+    assert status == 202
+    assert brief(await away.row()) == {"rows": [], "ready": 3, "look": 1, "went": 2}
+    # Put back, they are together again, as the user had them.
+    await away.undo(answer["job"]["id"])
+    assert brief(await away.row())["rows"] == [("Whole", "album", 2, 4)]
+    assert (await away.open("Whole"))["rest"] == ["2.mp3"]
 
 
 async def test_a_song_left_out_of_a_folder_done_with_can_be_listed_again(

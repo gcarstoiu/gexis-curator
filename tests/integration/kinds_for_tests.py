@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from gexis_curator import loose
+from gexis_curator import laid, loose
 from gexis_curator.slots import SlotClient
 
 
@@ -162,15 +162,45 @@ def _change(n: int, release: str) -> dict[str, Any]:
     }
 
 
-def _tracks(n: int, release: str) -> list[dict[str, Any]]:
-    """The tracks of the release a song is on, as MusicBrainz has them."""
-    album, artist, _, _, many = _SONGS[n]
-    named = {track: f"Track {k}" for k, (of, _, _, track, _) in _SONGS.items() if of == album}
-    many = 6 if release == "release-Longer" else many
+# An album none of the songs was found on, which the user looks for: it has two of Whole's.
+SOUGHT = "50000000-0000-4000-8000-000000000000"
+
+
+def _tracks(album: str, many: int) -> list[dict[str, Any]]:
+    """The tracks of an album's release, as MusicBrainz lists them."""
+    songs = {t: (k, of) for k, (of, _, _, t, _) in _SONGS.items() if of == album}
+    if album == SOUGHT:
+        songs = {5: (1, ""), 6: (0, "")}
+    artist = next((a for of, a, *_ in _SONGS.values() if of == album), "Duo")
     return [
-        {"disc": 1, "track": t, "title": named.get(t, f"Other {t}"), "artist": artist}
+        {
+            **{"disc": 1, "track": t, "artist": artist},
+            "title": f"Track {songs[t][0]}" if t in songs else f"Other {t}",
+            "recording": f"recording-{songs[t][0]}" if t in songs else f"other-{album}-{t}",
+        }
         for t in range(1, many + 1)
     ]
+
+
+def fake_versions(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """Stands in for songs.versions; Whole has a longer one, and a second release of the first."""
+    beside, group = Path(params["root"]).parent, params["group"]
+    if (beside / "busy").exists():
+        raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
+    known = {of: (artist, year, many) for of, artist, year, _, many in _SONGS.values()}
+    artist, year, many = known.get(group, ("Duo", 1999, 8))
+    title = "Sought" if group == SOUGHT else group
+    counts = {f"release-{title}": many}
+    if group == "Whole":
+        counts |= {"release-Again": many, "release-Longer": 6}
+    where = {"country": "XE", "media": "CD", "says": "", "official": True}
+    made = [
+        {"release": r, "date": f"{year + n}", **where, "tracks": _tracks(group, count)}
+        for n, (r, count) in enumerate(counts.items())
+    ]
+    about: dict[str, Any] = {"title": title, "artist": artist, "year": year}
+    about |= {"kinds": [], "second": False}
+    return {"album": about, "versions": laid.versions(made)}
 
 
 def _sorted(params: Mapping[str, Any], *songs: int, unknown: Any = ()) -> dict[str, Any]:
@@ -178,7 +208,6 @@ def _sorted(params: Mapping[str, Any], *songs: int, unknown: Any = ()) -> dict[s
     library's folder give the first album a second edition, and make 4.mp3 hardly known."""
     beside = Path(params.get("root") or "/none").parent
     out: dict[str, Any] = {"files": {}, "albums": {}, "changes": {}, "unknown": list(unknown)}
-    out["lists"] = {}
     for n in songs:
         album, artist, year, _, tracks = _SONGS[n]
         release, file = f"release-{album}", f"{n}.mp3"
@@ -201,7 +230,6 @@ def _sorted(params: Mapping[str, Any], *songs: int, unknown: Any = ()) -> dict[s
         for edition in its["releases"].values():
             edition["files"].append(file)
         out["changes"].setdefault(release, []).append(_change(n, release))
-        out["lists"][release] = _tracks(n, release)
     return out
 
 
@@ -227,17 +255,25 @@ def fake_song(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
 
 
 def fake_song_tags(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
-    """Stands in for songs.tags; with the file `busy` beside the library, as when MusicBrainz is."""
+    """Stands in for songs.tags; with the file `busy` beside the library, as when MusicBrainz is.
+    A file put on a track by hand is that one."""
     if (Path(params["root"]).parent / "busy").exists():
         raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
-    assert all(params["songs"][f]["recordings"] for fs in params["wanted"].values() for f in fs)
-    return {
-        "changes": {
-            release: [{**_change(int(f[-5]), release), "file": f} for f in files]
-            for release, files in params["wanted"].items()
-        },
-        "lists": {r: _tracks(int(files[0][-5]), r) for r, files in params["wanted"].items()},
-    }
+    pairs = params.get("pairs") or {}
+
+    def change(release: str, file: str) -> dict[str, Any]:
+        made = {**_change(int(file[-5]), release), "file": file}
+        said = (pairs.get(release) or {}).get(file)
+        if said is None:
+            return made
+        # Of that release's album, whatever song it is.
+        given = {"disc": said[0], "track": said[1], "album": release.removeprefix("release-")}
+        given |= {"albumartist": "Duo", "year": 2001}
+        tags = [t for t in made["tags"] if t["field"] not in given]
+        tags += [{"field": k, "from": made["own"].get(k), "to": v} for k, v in given.items()]
+        return {**made, "names": {**made["names"], **given}, "tags": tags}
+
+    return {"changes": {r: [change(r, f) for f in files] for r, files in params["wanted"].items()}}
 
 
 def _kept(params: Mapping[str, Any]) -> dict[str, Any]:

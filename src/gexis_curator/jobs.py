@@ -72,6 +72,7 @@ KINDS: Mapping[str, str] = {
     "songs": "gexis_curator.songs:search",
     "song": "gexis_curator.songs:known_as",
     "song-tags": "gexis_curator.songs:tags",
+    "versions": "gexis_curator.songs:versions",
     # Phase 6: write an album's chosen changes; put an album back from its undo record.
     "apply": "gexis_curator.applying:apply_album",
     "undo": "gexis_curator.applying:undo_album",

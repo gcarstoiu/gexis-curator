@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- What a profile says of loose tracks (decision 0128), as drawn on the canvas page "Loose
-     tracks: Sort out again" (DL-profile.dc.html): from how many songs on an album among them is
-     listed, how much of it has to be there for it to be ticked, and when a song is unsure. -->
+<!-- What a profile says of mixed folders (decisions 0128 and 0130), as drawn on the canvas page
+     "Loose tracks: Sort out again" (DL-profile.dc.html): from how many songs on an album among
+     them is listed, how much of it has to be there for it not to come last, and when a song is
+     unsure. -->
 <script>
   import { isOk } from '../../lib/api.js';
   import { failed } from '../../lib/toast.svelte.js';
@@ -34,14 +35,14 @@
 <div class="cq-setrow">
   <div class="cq-setrow__text">
     <span class="cq-setrow__label">Show an album from</span>
-    <span class="cq-setrow__note">How many songs of one album a mixed folder needs for the album to get a row of its own in Identify. A lower number lists more albums you have only a little of.</span>
+    <span class="cq-setrow__note">How many songs of one album a mixed folder needs for the album to be listed there. With fewer, they are single songs. A lower number lists more albums you have only a little of.</span>
   </div>
   {@render step(`${limits.files} songs`, 'One song less', 'One song more', limits.files <= 2, limits.files >= 10, (by) => set({ files: limits.files + by }))}
 </div>
 <div class="cq-setrow">
   <div class="cq-setrow__text">
-    <span class="cq-setrow__label">A match from this much on</span>
-    <span class="cq-setrow__note">An album with less of it there is asked about: an album, or loose tracks. With a lower share, more albums are made that lack tracks.</span>
+    <span class="cq-setrow__label">Albums with less than this last</span>
+    <span class="cq-setrow__note">In a mixed folder, complete albums come first, and those with less than this of their tracks after all others. With a higher share, more of them do.</span>
   </div>
   <div class="cq-seg ll-seg" role="group" aria-label="How much of an album has to be there">
     {#each SHARES as [share, label] (share)}<button type="button" class={limits.share === share ? 'is-on' : ''} aria-pressed={limits.share === share} disabled={busy} onclick={() => limits.share !== share && set({ share })}>{label}</button>{/each}

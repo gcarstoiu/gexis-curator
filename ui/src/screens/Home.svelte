@@ -354,7 +354,7 @@
     const parts = [
       c.sure ? `${c.sure} with a match, for Use` : '',
       c.pick ? `${c.pick} to pick a release for` : '',
-      c.loose ? `${c.loose} with loose tracks` : '',
+      c.loose ? `${c.loose} mixed ${c.loose === 1 ? 'folder' : 'folders'}` : '',
       c.none ? `${c.none} with no match` : '',
       c.edited ? `${c.edited} edited by hand` : '',
       c.new ? `${c.new} not identified yet` : '',

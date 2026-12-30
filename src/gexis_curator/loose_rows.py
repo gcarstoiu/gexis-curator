@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""What is kept of a folder of loose tracks beside what was found for its songs (decision 0129):
-its rows in Identify (piles.py), worked out anew when something was said of it, some of it went
-or came back, or the library got songs it has too. Kept with its proposal, in detail:
+"""What is kept of a mixed folder beside what was found for its songs (decisions 0129 and 0130):
+its groups (piles.py), worked out anew when something was said of it, some of it went or came
+back, or the library got songs it has too. Kept with its proposal, in detail:
 
-- loose: the rows (piles.summed), how many of its files went, are damaged and set aside, or are on
+- loose: the groups (piles.summed), how many of its files went, are damaged and set aside, or are on
   their way, and what they were worked out by (by);
-- says: what the user said of it (piles.Says);
+- says: what the user said of it (piles.Says); said_before, that before the last thing said, where
+  that can be taken back in one go;
 - asked: the jobs that are to write some of it, each with those files;
-- faults: why a row wasn't written, by its key;
+- after: by the job that wrote a group, its files that were on no track of what it went as. They
+  are single songs while it is written, and since: an Undo gives them back to the group;
+- faults: why a group wasn't written, by its key;
 - done: the files that went, each with its job; and went_as, each with the album it went to as
   part of, or "" where it went elsewhere.
 
@@ -27,10 +30,11 @@ from typing import Any
 from .choosing import there
 from .damage import Marks
 from .jobs import Jobs
+from .laid import Sound
 from .library import Libraries
 from .loose import Limits
 from .one_go import HELD_BY
-from .piles import Piles, Shelf, Sound, piled, rows_of, summed
+from .piles import Piles, Shelf, piled, rows_of, summed
 from .proposals import Proposals
 from .twice import Track
 
@@ -39,6 +43,9 @@ LOOSE = "loose"
 # A library that takes longer than this to read (seconds) isn't read again for so many times as
 # long, however often it changes.
 SLOW, SPARE = 0.1, 10
+# What the groups are said by changed with decision 0130: those of another version are worked
+# out anew, here and by that version, should the user go back to it.
+FORM = 130
 
 
 @dataclass
@@ -241,6 +248,8 @@ class LooseBook:
         aside = [n for n in left if n in marked]
         names = [n for n in left if n not in marked and n not in on]
         sound, home = self._sound(number, name), self._there(library, fresh)
+        jobs = {*self.asked(detail), *(str(job) for job in done.values())}
+        after = [f for job, fs in (detail.get("after") or {}).items() if job in jobs for f in fs]
         piles = piled(
             each,
             self.limits(number),
@@ -251,6 +260,7 @@ class LooseBook:
             home.lacking,
             # What is on its way is another file of a song all the same, whatever it goes to.
             {**{f: went_as.get(f) for f in done}, **dict.fromkeys(on)},
+            after,
         )
         return Folder(found, each, piles, sound, done, aside, on)
 
@@ -271,7 +281,7 @@ class LooseBook:
         before = detail.get("loose") or {}
         # How many stayed the last time, as a file of their name is where they would have gone.
         taken = before.get("taken") if before.get("went") == len(of.done) else None
-        rows = summed(of.each, of.piles, detail.get("says") or {})
+        rows = summed(of.each, of.piles)
         faults = detail.get("faults") or {}
         rows["piles"] = [{**p, "fault": faults.get(p["key"])} for p in rows["piles"]]
         if rows["loose"]:
@@ -290,13 +300,13 @@ class LooseBook:
     ) -> list[Any]:
         """What the rows were worked out by, beside the folder itself: which of its recordings
         the library has, with their albums, which its albums miss, and which of its files are
-        damaged and stay, as one number each; and the profile's limits."""
+        damaged and stay, as one number each; the profile's limits; and how they are said."""
         home = self._there(library, fresh)
         have = sorted((r, *sorted(home.shelf[r])) for r in home.shelf.keys() & heard)
         miss = sorted(home.missing.intersection(heard))
         hurt = sorted(self.marks(int(library["id"])).of(folder))
         marks = [zlib.crc32(repr(each).encode()) for each in (have, miss, hurt)]
-        return [*marks, *self.limits(int(library["id"]))]
+        return [FORM, *marks, *self.limits(int(library["id"]))]
 
     def refresh(self, number: int, fresh: bool = False) -> dict[str, Any]:
         """A folder's rows worked out again, and kept. Whatever is on it goes on."""

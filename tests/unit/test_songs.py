@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A song found by the names the user types, against MusicBrainz's answers (decision 0128)."""
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -98,3 +99,69 @@ def test_without_a_search_for_recordings_the_artists_are_read(
     assert pages == [0, 100]
     # With no artist there is no one whose songs could be read.
     assert found(monkeypatch, Service([], [FIRST], ON), artist="") == []
+
+
+def listed(rid: str, titles: list[str], status: str = "Official", **more: Any) -> dict[str, Any]:
+    """A release as MusicBrainz lists an album's, each track by its title."""
+    group = {"id": "g-1", "title": "Tide", "primary-type": "Album", "first-release-date": "1999-02"}
+    tracks = [{"title": t, "recording": {"id": f"rec-{t}"}} for t in titles]
+    return {
+        **{"id": rid, "status": status, "date": "1999", "country": "XE", "release-group": group},
+        "artist-credit": [{"name": "Duo", "artist": {"id": "a-1"}}],
+        "media": [{"format": "CD", "track-count": len(tracks), "tracks": tracks}],
+        **more,
+    }
+
+
+def came_out_in(
+    monkeypatch: pytest.MonkeyPatch, releases: list[dict[str, Any]], *known: str
+) -> dict[str, Any]:
+    def as_listed(release: dict[str, Any]) -> Any:
+        its = [t for m in release["media"] for t in m["tracks"]]
+        made = [
+            SimpleNamespace(
+                **{"title": t["title"], "artist": "Duo", "track_id": t["recording"]["id"]},
+                **{"medium": 1, "medium_index": n, "index": n},
+            )
+            for n, t in enumerate(its, start=1)
+        ]
+        return SimpleNamespace(tracks=made)
+
+    def get(_url: str, params: dict[str, Any], timeout: int) -> Any:
+        assert params["release-group"] == "g-1"
+        some = {"releases": releases[params["offset"] :], "release-count": len(releases)}
+        return SimpleNamespace(status_code=200, json=lambda: some)
+
+    ask = Asked("https://mb/", SimpleNamespace(get=get), RuntimeError)
+    monkeypatch.setattr(matching, "setup", lambda *_a: None)
+    monkeypatch.setattr(matching, "_musicbrainz", lambda _p: ask)
+    monkeypatch.setattr(matching, "as_listed", as_listed)
+    params = {"user_agent": "x", "musicbrainz": None, "group": "g-1", "known": list(known)}
+    slots: Any = None
+    return songs.versions("In", params, slots)
+
+
+def test_an_albums_versions_are_its_official_releases_and_those_at_hand(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    two, three = ["Ebb", "Flow"], ["Ebb", "Flow", "Neap"]
+    releases = [
+        listed("r-1", two),
+        listed("r-2", three, date="2009", disambiguation="deluxe"),
+        listed("r-3", ["Bootleg"], status="Bootleg"),
+        # Listed without its tracks, as a box of very many has them.
+        listed("r-4", [], media=[{"format": "CD", "track-count": 600}]),
+    ]
+    found = came_out_in(monkeypatch, releases)
+    assert found["album"] == {
+        **{"title": "Tide", "artist": "Duo", "year": 1999, "kinds": [], "second": False}
+    }
+    assert [(v["id"], len(v["tracks"])) for v in found["versions"]] == [("r-1", 2), ("r-2", 3)]
+    assert found["versions"][1]["releases"][0]["says"] == "deluxe"
+    # One of the folder's songs is on the bootleg; and an album of nothing else.
+    ids = [v["id"] for v in came_out_in(monkeypatch, releases, "r-3")["versions"]]
+    assert sorted(ids) == ["r-1", "r-2", "r-3"]
+    assert [v["id"] for v in came_out_in(monkeypatch, releases[2:])["versions"]] == ["r-3"]
+    for none in ([], releases[3:]):
+        with pytest.raises(matching.Failed):
+            came_out_in(monkeypatch, none)

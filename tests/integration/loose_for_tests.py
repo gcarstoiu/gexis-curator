@@ -56,6 +56,7 @@ async def started(
         return False
 
     fakes = {"match": "match", "songs": "songs", "song": "song", "song-tags": "song_tags"}
+    fakes["versions"] = "versions"
     kinds = {**jobs.KINDS, **{k: f"kinds_for_tests:fake_{v}" for k, v in fakes.items()}}
     client = await aiohttp_client(
         create_app(config, cost=Scrypt(n=2**10), breach_check=fine, kinds=kinds)
@@ -102,6 +103,7 @@ async def wrote(client: Client, number: int, **what: Any) -> tuple[int, dict[str
     assert library is not None and of is not None
     singles = {f: [s["way"], s["album"]] for f, s in (what.get("singles") or {}).items()}
     spec = {"along": [], "homes": [], "twice": [], "albums": [], **what, "singles": singles}
+    spec["albums"] = [[*album, None][:3] for album in spec["albums"]]
     job = service.ask(library, {str(found["folder"]): (of, spec)})
     client.app[SCHEDULER_KEY].poke()
     await idle(client)
@@ -157,13 +159,18 @@ class Away:
         listed = await self.client.get(f"/api/libraries/{self.source}/matches")
         return next(r for r in (await listed.json())["rows"] if r["folder"] == self.folder)
 
-    async def open(self, which: str, release: str = "") -> dict[str, Any]:
-        """What a row holds."""
+    async def open(self, which: str, **more: Any) -> dict[str, Any]:
+        """What a group holds."""
         at = f"/api/proposals/{(await self.row())['proposal']}/sort"
-        asked = {"row": which, **({"release": release} if release else {})}
-        answer = await self.client.get(at, params=asked)
+        answer = await self.client.get(at, params={"row": which, **more})
         assert answer.status == 200, await answer.text()
         return dict(await answer.json())
+
+    async def choose(self, which: str, **what: Any) -> dict[str, Any]:
+        """Something of a group changed; the group as it is then."""
+        status, answer = await self.ask("/choose", row=which, **what)
+        assert status == 200, answer
+        return dict(answer["row"] or {})
 
     async def files(self) -> dict[str, tuple[str, str]]:
         """What each file of the folder was taken for."""

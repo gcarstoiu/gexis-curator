@@ -20,6 +20,7 @@ from gexis_curator.loose import (
     Asked,
     Limits,
     assigned,
+    changed,
     groups_of,
     plain,
     plainest,
@@ -657,3 +658,29 @@ def test_an_album_others_of_the_folder_are_on_is_kept_for_one_song() -> None:
     assert set(found_by(one, {"a.mp3": ["rec-1"]}, {}, ())["albums"]) == {"g-album"}
     both = found_by(one, {"a.mp3": ["rec-1"]}, {}, ["g-hits"])["albums"]
     assert both["g-hits"]["releases"]["r-hits"]["files"] == ["a.mp3"]
+
+
+def test_a_file_is_the_track_the_user_said() -> None:
+    """Whatever it was heard as, also where no one knew it; the others by what they are."""
+
+    class Item(dict[str, Any]):
+        __hash__ = object.__hash__  # type: ignore[assignment]
+
+    named = {"a.mp3": "rec-1", "b.mp3": "rec-2", "c.mp3": ""}
+    items = {n: Item(name=n) for n in named}
+    files = {n: {"recordings": [r] if r else []} for n, r in named.items()}
+    tracks = {"rec-1": "One", "rec-2": "Two", "rec-3": "Three"}
+
+    def propose(match: Any) -> dict[str, Any]:
+        its = match.mapping.items()
+        return {"changes": [{"file": item["name"], "names": t.medium_index} for item, t in its]}
+
+    def at(**pairs: list[int]) -> dict[str, int]:
+        said = {f"{n}.mp3": spot for n, spot in pairs.items()}
+        made = changed(items, files, "r", lambda *_: Match(tracks), propose, said or None)
+        return {c["file"]: c["names"] for c in made}
+
+    assert at() == {"a.mp3": 1, "b.mp3": 2}
+    assert at(a=[1, 2], b=[1, 1], c=[1, 3]) == {"a.mp3": 2, "b.mp3": 1, "c.mp3": 3}
+    # A track the release hasn't: that file is none of it.
+    assert at(a=[1, 1], c=[2, 1]) == {"a.mp3": 1, "b.mp3": 2}

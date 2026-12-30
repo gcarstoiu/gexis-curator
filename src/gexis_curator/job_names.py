@@ -14,7 +14,7 @@ from typing import Any
 # order a job writing several names them.
 WRITES: dict[str, str] = {
     "identify": "release tags",
-    "sort": "loose tracks",
+    "sort": "mixed folders",
     "edit": "edits",
     "names": "one name for an artist",
     "rename": "new names",
@@ -70,8 +70,8 @@ _ACTS = {
 
 
 def _rows(params: Mapping[str, Any]) -> str:
-    """What of folders of loose tracks a job writes (decision 0129): albums, single songs."""
-    each = (int(params.get("rows") or 0), "album"), (int(params.get("songs") or 0), "loose track")
+    """What of mixed folders a job writes (decision 0129): albums, single songs."""
+    each = (int(params.get("rows") or 0), "album"), (int(params.get("songs") or 0), "single song")
     return _listed([_count(n, one) for n, one in each if n] or ["songs"])
 
 
@@ -98,7 +98,7 @@ def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
         # for; or those of the folder its music comes from, moved or copied.
         return "Tag and move" if params.get("moves") else "Tag and copy", into
     if what == ["sort"]:
-        return "Sort out the loose tracks of", _count(total, "folder")
+        return "Sort out", _count(total, "mixed folder")
     if what == ["rename"]:
         return "Rename", albums
     if what == ["clean"]:

@@ -15,14 +15,14 @@
      hand, by the names the user types (0102; identify/FindSheet.svelte). Every album that can go
      into the library is here, with one button for all of them; one on its way asks nothing more,
      and one that couldn't go says why (0105; design/screens/Copying.dc.html). While a row is open
-     its Use stands with the tracks of the release in view, and writes that one. A folder of loose
-     tracks is a row for each album among them, and one for the rest (0129; identify/MixedFolder.svelte). One whose files
+     its Use stands with the tracks of the release in view, and writes that one. A mixed folder is
+     one row, and opens on a screen of its own (0130; identify/MixedScreen.svelte). One whose files
      changed since it was identified says so, and is left out of using many at once. -->
 <script>
   import { onMount, tick as settled, untrack } from 'svelte';
   import { api, isOk } from '../lib/api.js';
   import { say, failed, sentence } from '../lib/toast.svelte.js';
-  import { go } from '../lib/router.svelte.js';
+  import { go, openHere, route, stayHere } from '../lib/router.svelte.js';
   import { lib, current, shownLibrary, sourcesOf, identifyIn, latestCheck, when, settingsView, working } from '../lib/library.svelte.js';
   import { loadMoving, moving, sources } from '../lib/moving.svelte.js';
   import MoveSheet from './shared/MoveSheet.svelte';
@@ -32,9 +32,10 @@
   import HealthSheet from './identify/HealthSheet.svelte';
   import { damage, loadDamage, checking, damageOf, heldBack } from '../lib/damage.svelte.js';
   import EmptyNotice from './shared/EmptyNotice.svelte';
-  import MixedFolder from './identify/MixedFolder.svelte';
+  import MixedRow from './identify/MixedRow.svelte';
+  import MixedScreen from './identify/MixedScreen.svelte';
   import OtherSource from './identify/OtherSource.svelte';
-  import { listLeft, rowsUnder, writeAll } from '../lib/mixed.svelte.js';
+  import { listLeft, writeAll } from '../lib/mixed.svelte.js';
   import { wayName } from '../lib/loose.svelte.js';
   import { albums } from '../lib/albums.svelte.js';
   import { folders, loadFolders, undoPick, keepId, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts, grouped } from '../lib/folders.svelte.js';
@@ -120,7 +121,7 @@
     clash: { color: '#f2a48f', says: 'Same release twice', icon: 'pick' },
     left: { color: '#93a3ad', says: 'A copy, left as it is', icon: 'pick' },
     none: { color: '#b0bcc4', says: 'No match', icon: 'none' },
-    loose: { color: '#a9d4e8', says: 'Loose tracks', icon: 'loose' },
+    loose: { color: '#a9d4e8', says: 'Mixed folder', icon: 'loose' },
     failed: { color: '#f2a48f', says: 'Look-up failed', icon: 'none' },
     working: { color: '#9fb4e8', says: 'Looking up the release…', icon: 'busy' },
     writing: { color: '#9fb4e8', says: 'Writing tags…', icon: 'busy' },
@@ -152,6 +153,7 @@
     ['sure', 'Match found', '#7ed6bc'],
     ['ready', 'Has MusicBrainz ID', '#8fc4d8'],
     ['pick', 'Pick a release', '#e0a758'],
+    ['loose', 'Mixed folders', '#a9d4e8'],
     ['none', 'No match', '#b0bcc4'],
     ['edited', 'Edited', '#c8a2d8'],
     ['stuck', 'Not written', '#f2a48f'],
@@ -164,7 +166,6 @@
   const TRACKS = /** @type {[string, string, string][]} */ ([
     ['damaged', 'Damaged', '#f2a48f'],
     ['unread', 'Don’t play', '#e0a758'],
-    ['loose', 'Loose tracks', '#a9d4e8'],
   ]);
   // What is damaged, of the folder shown; read again as its health check goes on, a check of the
   // files has ended, or its rows were read anew.
@@ -229,7 +230,7 @@
   /** Whether a folder holds one album twice: the same release again (twice.py). @param {FolderRow} r */
   const isTwice = (r) => r.parts.length > 0 && r.parts.every((p) => p.release.release === r.release?.release);
   /** Whether a folder's release can be looked for by hand: it was identified, and isn't two
-   *  albums (0077) or loose tracks (0097). @param {FolderRow} r */
+   *  albums (0077) or a mixed folder (0097). @param {FolderRow} r */
   const findable = (r) => r.proposal != null && !r.parts.length && !broken(r);
   // What the folders left to match by hand still are, by their chip.
   const LEFT = /** @type {Record<string, string>} */ ({ pick: 'are still to pick', none: 'have no match yet' });
@@ -312,7 +313,7 @@
         silent.length ? `${silent.length} ${silent.length === 1 ? 'doesn’t' : 'don’t'} play` : '',
         joined ? 'disc folders of one release' : away.length ? `its tracks are in ${count(away.length + 1, 'folder')}` : '',
       ].filter(Boolean).join(' · ');
-      // Each album of a folder of loose tracks is a row of its own (0129).
+      // Its songs are sorted out on a screen of its own (0130).
       const mixed = r.place === 'identify' && !!r.loose?.piles && ['loose', 'stays', 'going'].includes(st);
       return { r, st, changed, mixed, cat: CHIP_OF[st], color: changed ? ST.pick.color : ST[st].color, icon: changed ? 'new' : ST[st].icon, stSays, relSays, is, uses, notes, pathSays, dmg, name: joined ? leaf(r.folder) : leaf(r.folder) || library?.name || '' };
     }),
@@ -327,15 +328,18 @@
   });
   // A damaged album that is set aside or waits for a choice is under Damaged alone (0127).
   const free = $derived(rows.filter((x) => ['done', 'kept', 'way'].includes(x.cat) || !heldBack(x.r)));
-  /** Whether a chip shows a row; of a folder of loose tracks, the rows under it. @param {typeof rows[number]} x @param {string} chip */
+  /** Whether a chip shows a row; a mixed folder some of which is on its way is under that too. @param {typeof rows[number]} x @param {string} chip */
   function under(x, chip) {
-    if (x.mixed && x.st === 'loose') {
-      const its = rowsUnder(x.r.loose, chip);
-      return its.piles.length > 0 || !!its.loose || (chip === 'way' && !!x.r.loose?.on);
-    }
+    if (x.mixed && x.st === 'loose') return ['todo', 'loose'].includes(chip) || (chip === 'way' && !!x.r.loose?.on);
     return chip === 'todo' ? !['done', 'kept', 'way'].includes(x.cat) : x.cat === chip;
   }
   const shown = $derived(free.filter((x) => under(x, filter)));
+  // The mixed folder on a screen of its own, while it is open (0130); one that is gone from the
+  // list, as another library is shown, is closed.
+  const mixed = $derived(route.opened?.mixed == null ? null : (rows.find((x) => x.r.proposal === route.opened?.mixed) ?? null));
+  $effect(() => {
+    if (route.opened?.mixed != null && here && !mixed) untrack(() => stayHere(null));
+  });
   // Another page opened this one on some of its folders.
   $effect(() => {
     if (!identifyIn.show) return;
@@ -348,7 +352,6 @@
       // Those that don't play have a chip of their own.
       damaged: hurt ? hurt.grades[1] + hurt.grades[2] + hurt.grades[3] : 0,
       unread: counts.unread,
-      loose: free.reduce((sum, x) => sum + (x.cat !== 'loose' ? 0 : x.mixed ? (x.r.loose?.loose?.files ?? 0) : x.r.files), 0),
     }),
   );
   const unchecked = $derived(!check && here && folders.rows.length === 0);
@@ -459,7 +462,7 @@
     folded = [];
     localStorage.setItem(GROUP, value);
   }
-  const SAYS = /** @type {[string, string][]} */ ([['new', 'not identified'], ['way', 'on their way'], ['sure', 'with a match'], ['ready', 'with a MusicBrainz ID'], ['stuck', 'not written'], ['pick', 'to pick'], ['loose', 'loose tracks'], ['none', 'no match'], ['edited', 'edited'], ['kept', 'kept'], ['done', 'in Library']]);
+  const SAYS = /** @type {[string, string][]} */ ([['new', 'not identified'], ['way', 'on their way'], ['sure', 'with a match'], ['ready', 'with a MusicBrainz ID'], ['stuck', 'not written'], ['pick', 'to pick'], ['loose', 'mixed'], ['none', 'no match'], ['edited', 'edited'], ['kept', 'kept'], ['done', 'in Library']]);
   const groups = $derived(
     by === 'none'
       ? []
@@ -501,11 +504,11 @@
     const ready = free.filter((x) => x.st === 'ready').map((x) => x.r.folder);
     return { sure, ready, n: sure.length + ready.length };
   });
-  // The albums enough of which is in folders of loose tracks, and the single songs recognised.
+  // The albums of which every track is in a mixed folder, and the single songs recognised.
   const inMixed = $derived.by(() => {
     const each = free.filter((x) => x.mixed && x.st === 'loose').map((x) => x.r.loose);
     return {
-      albums: each.reduce((sum, l) => sum + (l?.piles ?? []).filter((p) => p.kind !== 'ask').length, 0),
+      albums: each.reduce((sum, l) => sum + (l?.piles ?? []).filter((p) => p.whole).length, 0),
       songs: each.reduce((sum, l) => sum + (l?.loose?.ready ?? 0), 0),
     };
   });
@@ -1001,7 +1004,7 @@
 
 {#snippet row(/** @type {typeof rows[number]} */ x)}
   {#if x.mixed}
-    <MixedFolder row={x.r} chip={filter} name={x.name} goes={source && source.mode !== 'inplace' ? source.mode : null} changed={x.changed ? x.relSays : ''} identify={() => (identifying = [x.r.folder])} oneAlbum={() => one(x.r.folder, true)} edit={() => (editing = x.r.folder)} />
+    <MixedRow row={x.r} name={x.name} done={!source || source.mode === 'inplace' ? 'written' : source.mode === 'copy' ? 'copied' : 'moved'} changed={x.changed ? x.relSays : ''} identify={() => (identifying = [x.r.folder])} open={() => openHere({ mixed: x.r.proposal ?? undefined, from: 'Identify' })} />
   {:else}{@render plain(x)}{/if}
 {/snippet}
 {#snippet plain(/** @type {typeof rows[number]} */ x)}
@@ -1079,6 +1082,9 @@
   </div>
 {/snippet}
 
+{#if mixed}
+  <MixedScreen row={mixed.r} library={library?.id ?? 0} name={mixed.name} goes={source && source.mode !== 'inplace' ? source.mode : null} changed={mixed.changed ? mixed.relSays : ''} identify={() => (identifying = [mixed.r.folder])} oneAlbum={() => one(mixed.r.folder, true)} edit={() => (editing = mixed.r.folder)} />
+{:else}
 <div class="cq-page" style="max-width: none;">
   <div class="cq-pagehead">
     <div class="cq-stack" style="gap: 4px; min-width: 0;">
@@ -1141,7 +1147,7 @@
       <div class="id-chips" role="group" aria-labelledby="id-of-releases">
         {#each CHIPS as [id, label, color] (id)}{@render chip(id, label, color, counts[id] ?? 0)}{/each}
       </div>
-      {#if TRACKS.some(([id]) => tracks[id] || (id !== 'loose' && filter === id))}
+      {#if TRACKS.some(([id]) => tracks[id] || filter === id)}
         <span class="id-of" id="id-of-tracks">Tracks</span>
         <div class="id-chips" role="group" aria-labelledby="id-of-tracks">
           {#each TRACKS as [id, label, color] (id)}{@render chip(id, label, color, tracks[id] ?? 0)}{/each}
@@ -1213,17 +1219,18 @@
           <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (retrying = shown)}>Try {shown.length === 1 ? 'it' : `all ${shown.length.toLocaleString('en-GB')}`} again…</button>
         </div>
       {/if}
-      {#if ['todo', 'sure'].includes(filter) && inMixed.albums > 1}
+      {#if filter === 'loose' && inMixed.albums > 1}
         {@const n = inMixed.albums.toLocaleString('en-GB')}
         <div class="id-all">
-          <p><strong>{n} albums were found in folders with several.</strong> {source ? `They get their release’s tags as they are ${copies_ ? 'copied' : 'moved'}` : 'Each gets its release’s tags, and a folder of its own'}.</p>
+          <p><strong>{n} albums in these folders are complete.</strong> {source ? `They get their release’s tags as they are ${copies_ ? 'copied' : 'moved'}` : 'Each gets its release’s tags, and a folder of its own'}.</p>
           <button type="button" class="cq-btn cq-btn--primary" disabled={pressed.includes('*')} onclick={() => press('*', () => writeAll(library?.id ?? 0, 'albums', `${n} albums on their way`))}>{verb} all {n}</button>
         </div>
-      {:else if filter === 'loose' && inMixed.songs > 1}
+      {/if}
+      {#if filter === 'loose' && inMixed.songs > 1}
         {@const n = inMixed.songs.toLocaleString('en-GB')}
         <div class="id-all">
-          <p><strong>{n} loose tracks are recognised.</strong> They go as this library’s setting says: {wayName((source ? shownLibrary() : library)?.loose ?? 'albums').toLocaleLowerCase()}. In each folder you can choose another way.</p>
-          <button type="button" class="cq-btn cq-btn--primary" disabled={pressed.includes('*')} onclick={() => press('*', () => writeAll(library?.id ?? 0, 'songs', `${n} loose tracks on their way`))}>{verb} all {n}</button>
+          <p><strong>{n} single songs were recognised.</strong> They go as this library’s setting says: {wayName((source ? shownLibrary() : library)?.loose ?? 'albums').toLocaleLowerCase()}. In each folder you can choose another way.</p>
+          <button type="button" class="cq-btn cq-btn--primary" disabled={pressed.includes('*')} onclick={() => press('*', () => writeAll(library?.id ?? 0, 'songs', `${n} single songs on their way`))}>{verb} all {n}</button>
         </div>
       {/if}
       <div class="id-list" bind:this={listBox} onclickcapture={dropStray}>
@@ -1269,6 +1276,8 @@
     {/if}
   {/if}
 </div>
+
+{/if}
 
 {#if asking}
   <CheckSheet go={checkNow} close={() => (asking = false)} />

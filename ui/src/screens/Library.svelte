@@ -636,7 +636,7 @@
         id={route.opened?.id}
         who={artist ?? undefined}
         from={route.opened?.from ?? 'Library'}
-        back={goBack}
+        back={() => goBack()}
         openAlbum={(folder) => openHere({ album: folder, from: artistOpen ?? 'Library' })}
         select={(folders) => selectThese(folders)}
       />
@@ -649,7 +649,7 @@
 {:else if album}
   {@const url = coverShown(album)}
   <div class="cq-page" style="max-width: none;">
-    <button type="button" class="lb-goback" onclick={goBack}>‹ {route.opened?.from ?? 'Library'}</button>
+    <button type="button" class="lb-goback" onclick={() => goBack()}>‹ {route.opened?.from ?? 'Library'}</button>
     <article class="rl" aria-label={album.title}>
       <div class="lb-big {url ? '' : 'is-none'}">{#if url}<img src={url} alt="" onerror={() => album && coverMissed(album)} />{:else}No cover{/if}</div>
       <div class="rl-main">
