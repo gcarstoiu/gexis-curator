@@ -33,6 +33,7 @@ from . import (
     filters,
     finding,
     first_start,
+    fresh,
     jobs,
     keys,
     letting_go,
@@ -51,6 +52,7 @@ from . import (
     playing,
     plugins,
     proposals,
+    releases,
     removing,
     sorting,
     sound,
@@ -117,6 +119,7 @@ from .undo import UndoStore
 log = logging.getLogger(__name__)
 
 CONFIG_KEY = web.AppKey("config", Config)
+FRESH_KEY = web.AppKey("fresh", fresh.Store)
 
 # Sent with every response, errors included. Svelte sets inline styles, hence
 # 'unsafe-inline' for styles only; no script comes from anywhere but the service.
@@ -376,6 +379,8 @@ def create_app(
     app[MATCH_KEY].forms = app[PLAYERS_KEY].forms
     # What Library's actions find is written album by album (decision 0107).
     one = app[ONE_KEY] = one_go.OneGo(app[MATCH_KEY])
+    # What refreshes came to (decision 0131).
+    store = app[FRESH_KEY] = fresh.Store(config.config_dir / "refresh")
     hooks = {
         "scan": scan_hooks(libraries),
         "report": report_hooks(
@@ -383,7 +388,8 @@ def create_app(
         ),
         "match": match_hooks(app[MATCH_KEY]),
         "pick": pick_hooks(app[MATCH_KEY]),
-        "edit": edit_hooks(app[MATCH_KEY], one),
+        "edit": edit_hooks(app[MATCH_KEY], one, store),
+        "release-tags": releases.tag_hooks(app[MATCH_KEY], one, store),
         "artists": artists.artist_hooks(app[artists.ARTISTS_KEY]),
         "artist-files": artists.file_hooks(app[artists.ARTISTS_KEY]),
         "album-artist": artists.album_hooks(app[artists.ARTISTS_KEY]),
@@ -404,6 +410,7 @@ def create_app(
         marks=app[damage.DAMAGE_KEY].marks,
         limits=app[MATCH_KEY].limits,
     )
+    app[MATCH_KEY].picked = app[APPLY_KEY].picked
     # The rows of folders of loose tracks, and the jobs that write them (decision 0129).
     book = loose_rows.LooseBook(
         app[MATCH_KEY].proposals,
