@@ -120,3 +120,23 @@ def test_a_group_is_laid_out_once_its_versions_are_known() -> None:
     claim = {"files": sorted(found["files"]), "release": "r2", "puts": {"r2": {"0": None}}}
     pile = group(groups={"g-one": claim})
     assert (pile.release, pile.rest, pile.has(found)) == ("r2", ["dawn.mp3"], 2)
+
+
+def test_a_club_mix_is_no_dub_mix() -> None:
+    """Titles nearly alike are other songs, and each release's own titles are kept."""
+    made = laid.versions(
+        [
+            one("r1", "Song", "Song (Club Mix)"),
+            one("r2", "Song", "Song (Dub Mix)", date="2001"),
+            one("r3", "Part I", "Part II", date="2002"),
+            one("r4", "Part II", "Part I", date="2003"),
+            one("r5", "SONG!", "Song (club mix)", date="2004"),
+        ]
+    )
+    assert [[r["release"] for r in v["releases"]] for v in made] == [
+        ["r1", "r5"],
+        ["r2"],
+        ["r3"],
+        ["r4"],
+    ]
+    assert laid.titles(made[0], "r5") == ["SONG!", "Song (club mix)"]

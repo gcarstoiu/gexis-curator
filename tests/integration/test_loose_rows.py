@@ -209,6 +209,62 @@ async def test_a_groups_files_can_be_from_any_album(
     assert (await away.ask("/choose", row="Whole", album="nowhere"))[0] == 409
 
 
+async def test_a_file_no_one_knew_doesnt_stand_in_the_way(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """Put on a track, then another album and back: the folder couldn't be opened any more, and
+    no list that has it."""
+    away = await begun(aiohttp_client, tmp_path)
+    await away.choose("Whole", track=3, file="5.mp3")
+    await away.choose("Whole", album=SOUGHT)
+    said = await away.choose("Whole", album="Whole")
+    assert (laid_out(said)[3], said["files"]) == ("5.mp3", 4)
+    # On another track it is on that one alone.
+    said = await away.choose("Whole", track=1, file="5.mp3")
+    assert laid_out(said) == ["0.mp3", "5.mp3", "2.mp3", "1.mp3"]
+    longer = await away.choose("Whole", release="release-Longer")
+    assert laid_out(longer).count("5.mp3") <= 1
+
+
+async def test_a_choice_is_kept_while_another_group_is_written(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away = await begun(aiohttp_client, tmp_path)
+    of, number = away.client.app[APPLY_KEY].proposals, (await away.row())["proposal"]
+    at = f"/api/proposals/{number}/sort"
+    await away.open("Whole")
+    asked = await away.client.post(at, json={"songs": ["3.mp3"]})
+    assert asked.status == 202
+    detail = (of.get(number) or {})["detail"]
+    of.set_state(number, "applying", {**detail, "held_by": (await asked.json())["job"]["id"]})
+    status, _ = await away.ask("/choose", row="Whole", release="release-Longer")
+    assert status == 200
+
+
+async def test_nothing_is_kept_of_a_choice_that_was_refused(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away = await begun(aiohttp_client, tmp_path)
+    (tmp_path / "music" / "busy").touch()
+    before = await away.row()
+    assert (await away.ask("/choose", row="Whole", album="Whole"))[0] == 502
+    assert (await away.ask("/choose", row="Whole", release="release-Longer"))[0] == 502
+    assert (await away.row())["loose"] == before["loose"]
+
+
+async def test_songs_told_elsewhere_in_another_window_are_shown_first(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away = await begun(aiohttp_client, tmp_path)
+    shown = await away.open("loose")
+    songs = {"songs": ["3.mp3", "4.mp3"], "way": "albums", "mark": shown["mark"]}
+    await away.ask("/say", files=["3.mp3"], to=["artist", "Album 3"])
+    assert (await away.ask(**songs))[0] == 409
+    songs["mark"] = (await away.open("loose"))["mark"]
+    assert (await away.ask(**songs))[0] == 202
+    assert "Artist 3/Loose tracks/Track 3.mp3" in held(away.new)
+
+
 async def test_an_album_that_is_none_is_single_songs(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
@@ -261,6 +317,9 @@ async def test_what_is_asked_of_a_group_is_checked(
         ({"row": "Whole", "track": 9, "file": "0.mp3"}, 409),
         ({"row": "Whole", "track": 1, "file": "9.mp3"}, 409),
         ({"row": "Whole", "album": "not one"}, 422),
+        ({"row": "Whole", "album": "home"}, 409),
+        ({"row": "Whole", "track": True, "file": None}, 422),
+        ({"row": "Whole", "track": 1, "file": []}, 422),
     ]
     for body, expected in wrong:
         status, answer = await away.ask("/choose", **body)
@@ -425,6 +484,8 @@ async def test_what_the_screen_asks_is_checked(aiohttp_client: ClientMaker, tmp_
     for said, expected in (
         ({"way": "x"}, 422),
         ({"files": ["3.mp3"], "to": ["albums"]}, 422),
+        ({"files": ["3.mp3"], "to": ["albums", []]}, 422),
+        ({"files": [[1]], "as": "left"}, 422),
         ({"files": ["9.mp3"], "as": "left"}, 409),
         ({"files": ["5.mp3"], "as": "x"}, 422),
     ):

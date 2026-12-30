@@ -82,40 +82,47 @@
       if (which) void read(which);
     });
   });
-  // Something of the folder is another by now, as a job wrote some of it: what is open too.
+  // Something of the folder is another by now, as a job wrote some of it or it was changed here:
+  // what is open is read again, unless the answer to that change was it.
   const mark = $derived(JSON.stringify([loose.piles, loose.loose]));
   let seen = untrack(() => mark);
-  $effect(() => {
+  let answered = false;
+  function look() {
     if (mark === seen) return;
     seen = mark;
-    untrack(() => {
-      if (whole_) void readFiles();
-      if (open && !busy) void read(open);
-    });
+    if (whole_) void readFiles();
+    if (open && !answered) void read(open);
+  }
+  $effect(() => {
+    void mark;
+    if (!busy) untrack(look);
   });
 
   /** One thing at a time: what is shown is what the next press is about. @param {() => Promise<unknown>} what */
   async function press(what) {
     if (busy) return;
-    busy = true;
+    [busy, answered] = [true, false];
     try {
       await what();
     } finally {
-      busy = false;
-      seen = mark;
+      look();
+      [busy, answered] = [false, false];
     }
   }
   /** @param {string} key */
   function show(key) {
+    if (key === open) return void read(key);
     const opened = { ...route.opened, from: route.opened?.from ?? 'Identify', group: key };
     if (narrow) openHere({ ...opened, deep: true });
     else stayHere(opened);
   }
   /** Identify's list again, whatever was opened on the way here. */
   const close = () => goBack(route.opened?.deep ? 2 : 1);
+  /** The folder's list again, where a group is a page: a window made narrow has no step for that. */
+  const back = () => (route.opened?.deep ? goBack() : stayHere({ ...route.opened, from: 'Identify', group: undefined }));
   /** The group after this one, once it left the list. @param {string} was @param {string[]} before */
   function next(was, before) {
-    if (keys.includes(was)) return;
+    if (!was || keys.includes(was)) return;
     const after = before.slice(before.indexOf(was) + 1).find((k) => keys.includes(k)) ?? keys[0];
     if (after) stayHere({ ...route.opened, from: route.opened?.from ?? 'Identify', group: after });
     if (after) window.scrollTo(0, 0);
@@ -139,9 +146,20 @@
     p.kind === 'kept' ? 'One collection' : p.kind === 'own' ? 'Going to their own albums' : p.kind === 'home' ? `${p.artist ?? ''} · missing in Library` : [p.artist, p.type?.toLowerCase(), count(p.files, 'file')].filter(Boolean).join(' · ');
 
   const change = (/** @type {Record<string, any>} */ what) =>
-    press(async () => {
-      const changedTo = await choose(pid, { row: open, ...what });
-      if (changedTo?.row) group = changedTo.row;
+    leaves(async () => {
+      const [key, title] = [open, titleOf(open)];
+      const changedTo = await choose(pid, { row: key, ...what });
+      if (!changedTo) return false;
+      if (changedTo.row) {
+        // Another group may have been opened meanwhile: this is no answer to that.
+        if (open === key) {
+          reads += 1;
+          [group, answered] = [changedTo.row, true];
+        }
+        return false;
+      }
+      say(`${title}: Library has all of its songs already`, { label: 'Undo', go: () => void tell(pid, { back: true }, 'Undone') });
+      return true;
     });
   const single = () =>
     leaves(async () => {
@@ -170,11 +188,11 @@
   const take = () =>
     leaves(() => {
       const them = goesNow === 1 ? 'its' : 'their';
-      if (byOne) return writeGroups(pid, { songs: going, way }, `${count(going.length, 'single song')} on ${them} way`);
+      if (byOne) return writeGroups(pid, { songs: going, way, mark: open === SONGS ? singles?.mark : group?.mark }, `${count(going.length, 'single song')} on ${them} way`);
       const title = group?.kind === 'kept' ? name : group?.title;
       return writeGroups(pid, { rows: [{ key: open, mark: group?.mark }] }, `${title}: ${count(goesNow, 'track')} on ${them} way`);
     });
-  const takeWhole = () => leaves(() => writeGroups(pid, { rows: whole.map((p) => ({ key: p.key })) }, `${count(whole.length, 'album')} on ${whole.length === 1 ? 'its' : 'their'} way`));
+  const takeWhole = () => leaves(() => writeGroups(pid, { rows: whole.map((p) => ({ key: p.key, mark: p.mark })) }, `${count(whole.length, 'album')} on ${whole.length === 1 ? 'its' : 'their'} way`));
   const inIt = $derived(open === SONGS ? (loose.loose?.files ?? 0) : (pile?.files ?? 0));
   const leave = () =>
     leaves(() => {
@@ -275,7 +293,7 @@
       {/if}
       {#if open}
         <div class="mx-one" aria-busy={busy}>
-          {#if narrow}<button type="button" class="lb-goback" onclick={() => goBack()}>‹ All of {name}</button>{/if}
+          {#if narrow}<button type="button" class="lb-goback" onclick={back}>‹ All of {name}</button>{/if}
           <h2 class="mx-title">{titleOf(open)}</h2>
           {#if stopped}<p class="cq-fielderr" role="alert">Not {done}: {stopped}</p>{/if}
           {#if fault}
