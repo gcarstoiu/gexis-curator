@@ -13,6 +13,7 @@
   import { startedOf } from '../../lib/jobNames.js';
   import { say, failed, takeBack } from '../../lib/toast.svelte.js';
   import { COLOR, icon } from '../../lib/actions.js';
+  import { ofRefresh } from '../../lib/runs.svelte.js';
 
   /** @type {{ folder: string, title: string, quiet?: boolean }} */
   let { folder, title, quiet = false } = $props();
@@ -27,18 +28,25 @@
     clean: ['clean', 'Clean up · old tags removed'],
     sound: ['sound', 'Sound · tempo, key and moods'],
     lyrics: ['lyrics', 'Lyrics'],
+    tags: ['identify', 'Titles, credits and dates · from MusicBrainz'],
     edit: ['apply', 'Edit · tags by hand'],
     names: ['artists', 'One name · for its artist'],
     together: ['rename', 'Put together · files moved in'],
     aside: ['clean', 'Set aside · a file moved out'],
     changes: ['apply', 'Changes written'],
   });
+  /** What a refresh wrote (decision 0131), after "Refresh". */
+  const AGAIN = /** @type {Record<string, string>} */ ({ covers: 'front cover', lyrics: 'lyrics', tags: 'titles, credits and dates', sound: 'tempo, key, moods and styles' });
   /** copy: how many files an Undo deletes, and what they are copies of; aside: the same, of copies
    *  put in quarantine; tried: when an Undo got only so far, and why.
-   *  @typedef {{ job: number, folder: string, what: string, wrote?: string[], when: string, files?: number,
+   *  refresh: written by one.
+   *  @typedef {{ job: number, folder: string, what: string, wrote?: string[], when: string, files?: number, refresh?: boolean,
    *    copy?: { files: number, from: string }, aside?: { files: number, from: string }, tried?: { when: string, why: string } }} Change */
+  /** @param {Change} c */
+  const again = (c) => ((c.refresh || ofRefresh(lib.jobs.find((j) => j.id === c.job))) && AGAIN[c.what]) || '';
   /** What a write was, by the action, or by each of several whose finds were written at once. @param {Change} c */
   const labelOf = (c) => {
+    if (again(c)) return `Refresh · ${again(c)}`;
     if (c.copy) return `Copy · from ${c.copy.from}`;
     if (c.aside) return `Set aside · ${c.aside.files === 1 ? 'a file' : files(c.aside.files)} copied out`;
     const each = (c.wrote ?? []).map((w) => (WHAT[w] ?? WHAT.changes)[1].split(' · ')[0]);
@@ -58,7 +66,7 @@
     if (isOk(status)) [changes, phase] = [data.changes, 'read'];
     else if (phase !== 'read') phase = 'failed'; // what was read before still holds
   }
-  function again() {
+  function readAgain() {
     phase = 'reading';
     load();
   }
@@ -123,9 +131,9 @@
     {#if changes.length}
       <div class="lb-acts">
         {#each changes as c (`${c.job}:${c.folder}`)}
-          {@const w = WHAT[c.what] ?? WHAT.changes}
+          {@const ico = again(c) ? 'refresh' : (WHAT[c.what] ?? WHAT.changes)[0]}
           <div class="lb-act is-done">
-            <span class="lb-actico" style="background: {COLOR[w[0]]}26;">{@html icon(w[0])}</span>
+            <span class="lb-actico" style="background: {COLOR[ico]}26;">{@html icon(ico)}</span>
             <div><strong style="overflow-wrap: anywhere;">{labelOf(c)}</strong><span>{whenOf(c.when)}</span></div>
             <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (undoing = c)}>Undo</button>
             {#if c.tried}<p class="ac-tried">Put back only in part on {dayOf(c.tried.when)}: {c.tried.why}. Undo tries the rest again.</p>{/if}
@@ -137,7 +145,7 @@
       <p class="cq-hint" role="status" style="margin: 0;">Reading what was written…</p>
     {:else if phase === 'failed'}
       <p class="cq-hint" role="alert" style="margin: 0;">What was written to this album couldn’t be read.</p>
-      <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={again}>Try again</button></div>
+      <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={readAgain}>Try again</button></div>
     {:else}
       <p class="cq-hint" style="margin: 0;">Nothing written to this album can be undone.</p>
     {/if}
@@ -146,7 +154,7 @@
 
 {#if undoing}
   <ConfirmSheet
-    title="Undo {labelOf(undoing).split(' · ')[0]} for {title}?"
+    title="Undo {again(undoing) ? `the refreshed ${again(undoing)}` : labelOf(undoing).split(' · ')[0]} for {title}?"
     lines={asks(undoing)}
     confirm={undoing.copy || undoing.aside?.files === 1 ? 'Delete the copy' : undoing.aside ? 'Delete the copies' : 'Undo'}
     go={undoChange}

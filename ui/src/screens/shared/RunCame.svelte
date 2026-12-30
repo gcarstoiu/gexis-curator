@@ -37,11 +37,11 @@
   const tiles = $derived.by(() => {
     // Until it is read, the run's own figures; not yet what became of those not written.
     const f = found ?? { ...run, kept: 0, changed: null, left: run.total - run.done, owners: 0 };
-    const into = /** @type {Record<string, string>} */ ({ covers: 'embedded, and cover.jpg in the folder', artists: 'into the artist’s folder', lyrics: 'in the files, and beside them', rename: 'folders and files' });
+    const into = /** @type {Record<string, string>} */ ({ covers: 'embedded, and cover.jpg in the folder', artists: 'into the artist’s folder', lyrics: 'in the files, and beside them', rename: 'folders and files', tags: 'in the files' });
     const none = /** @type {Record<string, string>} */ ({ covers: 'without one', lyrics: 'without new lyrics', rename: 'named so already', clean: 'without those tags', sound: 'with nothing to add', artists: 'nothing found' });
     return [
       { n: f.written, label: run.action === 'rename' ? 'renamed' : 'written', hint: into[run.action] ?? '' },
-      ...(f.without ? [{ n: f.without, label: none[run.action] ?? 'with nothing to write', hint: '' }] : []),
+      ...(f.without ? [{ n: f.without, label: run.refresh ? 'with nothing new' : (none[run.action] ?? 'with nothing to write'), hint: '' }] : []),
       ...(f.kept ? [{ n: f.kept, label: 'kept in the curator', hint: '' }] : []),
       ...(f.failed ? [{ n: f.failed, label: 'not written', hint: notWritten(f), warn: true }] : []),
       ...(run.state === 'going' ? [{ n: f.left, label: 'to come', hint: '' }] : []),

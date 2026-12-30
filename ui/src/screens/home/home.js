@@ -43,6 +43,8 @@ const FIELDS = /** @type {Record<string, string>} */ ({
 
 /** What each action did, and to what, as a finished one says it. */
 const DID = /** @type {Record<string, [string, string]>} */ ({ covers: ['Looked for covers for', 'album'], clean: ['Cleaned up', 'album'], rename: ['Renamed', 'album'], lyrics: ['Looked up lyrics for', 'album'], sound: ['Analysed', 'album'], artists: ['Looked up', 'artist'] });
+/** The same, as part of a refresh (decision 0131). */
+const RENEWED = /** @type {Record<string, [string, string]>} */ ({ covers: ['Refreshed the covers of', 'album'], tags: ['Refreshed the titles, credits and dates of', 'album'], lyrics: ['Refreshed the lyrics of', 'album'], sound: ['Analysed again', 'album'], artists: ['Refreshed', 'artist'] });
 
 /**
  * One finished job as the latest changes show it, or null for one they leave out.
@@ -68,12 +70,12 @@ export function change(j) {
   const find = j.kind === 'artists' ? 'artists' : j.params?.find;
   if (find) {
     // One of Library's actions, found and written in one go (decision 0107).
-    const [did, one] = DID[find] ?? ['Wrote', 'album'];
+    const [did, one] = (j.params?.refresh ? RENEWED : DID)[find] ?? ['Wrote', 'album'];
     const written = (o.applied ?? 0) + (o.written ?? 0);
     const without = (o.nothing ?? 0) + (o['no old tags'] ?? 0) + (o['already named'] ?? 0);
     const kept = o.kept ?? 0;
     const not = Math.max(0, j.units.done + j.units.failed - written - without - kept);
-    const parts = [`${count(written, one)} written`, without ? `${without} ${find === 'rename' ? 'named so already' : 'with nothing to add'}` : '', kept ? `${kept} kept in the curator` : '', not ? `${not} not written` : ''];
+    const parts = [`${count(written, one)} written`, without ? `${without} ${find === 'rename' ? 'named so already' : j.params?.refresh ? 'with nothing new' : 'with nothing to add'}` : '', kept ? `${kept} kept in the curator` : '', not ? `${not} not written` : ''];
     return { title: `${did} ${count(j.units.total, one)}`, meta: parts.filter(Boolean).join(' · '), write: written > 0 };
   }
   if (j.kind === 'apply') {

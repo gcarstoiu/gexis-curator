@@ -6,7 +6,8 @@
      their own, in the list's place (rc.23 findings; Find23.dc.html): what searches, sorts,
      filters or acts on the list, and New library, are on the list alone. Edit opens the
      editor; Select picks several to edit together or match again. Filters of saved conditions, the Artists view and an
-     artist's page (Filters.dc.html, canvas version 127; decision 0053). -->
+     artist's page (Filters.dc.html, canvas version 127; decision 0053). Refresh, for all of it,
+     the selected albums, one album or one artist (decision 0131). -->
 <script>
   import { onMount, untrack } from 'svelte';
   import { paced, follower } from '../lib/paced.js';
@@ -40,7 +41,9 @@
   import AlbumChanges from './shared/AlbumChanges.svelte';
   import AlbumArtists from './library/AlbumArtists.svelte';
   import NotWritten from './library/NotWritten.svelte';
-  import { runs, sawRun } from '../lib/runs.svelte.js';
+  import { runs, sawRun, goesOn, ofRefresh } from '../lib/runs.svelte.js';
+  import RefreshSheet from './library/RefreshSheet.svelte';
+  import { refresh, findRefresh, unseen, over, news, percent } from '../lib/refresh.svelte.js';
   import OneActionSheet from './library/OneActionSheet.svelte';
   import { COLOR, ACTIONS, icon, couldUse } from '../lib/actions.js';
   import { folded } from '../lib/search.js';
@@ -97,6 +100,16 @@
   let acting = $state(/** @type {{ id: string, albums: Album[], run: string } | null} */ (null));
   // Those under way are in the row of actions; what ended and wasn't looked at is said here.
   const ended = $derived(runs().filter((r) => r.state === 'done'));
+  // Refresh, its sheet open: with what it is to be over, or one going on or just ended.
+  let refreshing = $state(/** @type {{ of: { scope: import('../lib/refresh.svelte.js').Scope, name: string } | null } | null} */ (null));
+  const renewed = $derived(unseen());
+  // The library's own, also one started elsewhere.
+  const refreshJob = $derived(lib.jobs.find((j) => ofRefresh(j) && ['running', 'queued', 'paused'].includes(j.state) && String(j.library).split(':')[0] === String(library?.id))?.params?.refresh.group ?? '');
+  $effect(() => {
+    void library?.id;
+    void refreshJob;
+    untrack(findRefresh);
+  });
   // Again when another library is shown, a check finishes, or a proposal changes.
   const check = $derived(latestCheck());
   // A cover written by hand shows once its job ends (decision 0064).
@@ -487,7 +500,7 @@
     return shown;
   }
   // The panel's buttons follow what matching made of the album.
-  const actions = $derived.by(() => {
+  const actions = $derived.by(/** @returns {{ label: string, ico?: string, go: () => unknown }[]} */ () => {
     const a = album;
     if (!a) return [];
     const again = { label: a.matched || a.state ? 'Identify again' : 'Identify', go: () => (matching = [a.folder]) };
@@ -495,7 +508,7 @@
     if (['working', 'editing', 'applying'].includes(a.state ?? '')) return [];
     // What was found for it waits in Identify (decision 0079).
     if (['sure', 'picked', 'review'].includes(a.state ?? '')) return [{ label: 'Open Identify', go: () => go('identify') }, edit];
-    return [edit, again];
+    return [edit, again, { label: 'Refresh', ico: 'refresh', go: () => (refreshing = { of: { scope: { of: 'album', folders: [a.folder] }, name: a.title } }) }];
   });
   // For this album (decision 0079; IdentLibAC.dc.html): each action, what the album has of
   // it, and its button; each writes what it finds, and shows it (0107).
@@ -537,7 +550,7 @@
       if (id === 'health' && a.wrong) says = `${count(a.wrong, 'file')} ${a.wrong === 1 ? 'doesn’t' : 'don’t'} play${a.played ? '' : ', by the first look at it'}`;
       if (id === 'clean' && !a.old_read) says = 'Its old tags aren’t read yet';
       // A run under way has yet to come to it.
-      const coming = !!a.asked?.includes(id);
+      const coming = !!a.asked?.includes(id) && goesOn(id);
       if (coming) says = 'Its turn comes in the run under way';
       if (id === 'covers') go = () => (findingCover = a);
       const wait = needCtx.wait[id] ?? '';
@@ -626,8 +639,20 @@
   >
 {/snippet}
 
+<!-- A refresh going on, or ended and not looked at (decision 0131). -->
+{#snippet refreshChip()}
+  {#if renewed}
+    <button type="button" class="lb-run" onclick={() => (refreshing = { of: null })}>
+      <span class="lb-actico" style="background: {COLOR.refresh}26;">{@html icon('refresh')}</span>
+      <span class="lb-runtext"><strong>{renewed.state === 'going' ? 'Refreshing' : 'Refreshed'} {over(renewed)}</strong><em>{renewed.state === 'going' ? `${percent(renewed)}%` : `${renewed.state === 'stopped' ? 'stopped · ' : ''}${news(renewed).toLocaleString('en-GB')} new`}</em></span>
+      <span class="lb-runopen">Open</span>
+    </button>
+  {/if}
+{/snippet}
+
 {#if artistOpen}
   <div class="cq-page" style="max-width: none;">
+    {#if renewed}<div class="lb-runs">{@render refreshChip()}</div>{/if}
     {#if here && artistInfo.library !== library?.id}<ListWait line what="artists’ pictures" failed={artistInfo.failed} again={loadArtists} />{/if}
     {#if here}
       <ArtistPage
@@ -639,6 +664,7 @@
         back={() => goBack()}
         openAlbum={(folder) => openHere({ album: folder, from: artistOpen ?? 'Library' })}
         select={(folders) => selectThese(folders)}
+        refresh={(mbid) => (refreshing = { of: { scope: { of: 'artist', artist: mbid }, name: artist?.name || (artistOpen ?? '') } })}
       />
     {:else}
       <ListWait what="list of albums" covers failed={albums.failed} again={loadAlbums} />
@@ -649,6 +675,7 @@
 {:else if album}
   {@const url = coverShown(album)}
   <div class="cq-page" style="max-width: none;">
+    {#if renewed}<div class="lb-runs">{@render refreshChip()}</div>{/if}
     <button type="button" class="lb-goback" onclick={() => goBack()}>‹ {route.opened?.from ?? 'Library'}</button>
     <article class="rl" aria-label={album.title}>
       <div class="lb-big {url ? '' : 'is-none'}">{#if url}<img src={url} alt="" onerror={() => album && coverMissed(album)} />{:else}No cover{/if}</div>
@@ -669,7 +696,7 @@
         {#if actions.length}
           <div class="cq-actions">
             {#each actions as b, i (b.label)}
-              <button type="button" class="cq-btn {i === 0 && !album.unwritten ? 'cq-btn--primary' : 'cq-btn--ghost'}" onclick={b.go}>{b.label}</button>
+              <button type="button" class="cq-btn {i === 0 && !album.unwritten ? 'cq-btn--primary' : 'cq-btn--ghost'}" onclick={b.go}>{#if b.ico}<span class="cq-btnico">{@html icon(b.ico)}</span>{/if}{b.label}</button>
             {/each}
           </div>
         {/if}
@@ -767,9 +794,10 @@
     <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (newLibrary.open = true)}>New library</button>
   </div>
   <EmptyNotice />
-  {#if ended.length}
+  {#if ended.length || renewed}
     <!-- Actions that ended and weren't looked at (decision 0107). -->
-    <div class="lb-runs" role="group" aria-label="Actions just done">
+    <div class="lb-runs" role="group" aria-label={ended.length ? 'Actions just done' : 'Refresh'}>
+      {@render refreshChip()}
       {#each ended as r (r.key)}
         <button type="button" class="lb-run" onclick={() => (acting = { id: r.action, albums: [], run: r.key })}>
           <span class="lb-actico" style="background: {COLOR[r.action] ?? '#9fb4e8'}26;">{@html icon(r.action in COLOR ? r.action : 'apply')}</span>
@@ -859,6 +887,7 @@
             done={togglePicking}
             duplicates={twice}
             openDuplicates={() => (dupes = true)}
+            refresh={() => (refreshing = { of: picking ? { scope: { of: 'some', folders: ticked.map((a) => a.folder) }, name: count(ticked.length, 'album') } : { scope: { of: 'all' }, name: 'the whole library' } })}
           />
         {/if}
 
@@ -989,6 +1018,11 @@
 <Held of={acting}>
   {#snippet children(run)}
     <RunSheet action={run.id} albums={run.albums} run={run.run} close={() => ((acting = null), (picking = false), (picked = new Set()))} show={(folders) => ((picking = true), (picked = new Set(folders)), openHere(null))} />
+  {/snippet}
+</Held>
+<Held of={refreshing}>
+  {#snippet children(it)}
+    <RefreshSheet of={it.of} started={() => ((picking = false), (picked = new Set()))} close={() => (refreshing = null)} />
   {/snippet}
 </Held>
 {#if dupes}
