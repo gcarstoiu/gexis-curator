@@ -44,7 +44,7 @@ from urllib.parse import quote
 
 from aiohttp import ClientError, ClientTimeout, web
 
-from . import fanart, one_go, theaudiodb
+from . import fanart, fresh, one_go, theaudiodb
 from .answers import worked_out
 from .body import NO_ARTIST, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse
 from .checks import credits, release_of
@@ -337,7 +337,13 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
     """An artists unit: one album artist's facts, and its picture, background and biography,
     each from the first source in the user's order that has one (sources.py). A source that
     couldn't be asked is passed over; when nothing was found and one couldn't be asked, the
-    artist fails, to be tried again."""
+    artist fails, to be tried again. For a refresh, what of it takes the place of what the
+    artist has too (afresh)."""
+    found = _looked_up(subject, params, slots)
+    return found if fresh.asked(params) is None else afresh(found, params)
+
+
+def _looked_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     from .matching import _session, install_hook
 
     install_hook(slots, str(params["user_agent"]))
@@ -547,15 +553,117 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
     return {"state": "found", **shown, **({"errors": errors} if errors else {})}
 
 
-def _new_file(target: Path, data: bytes) -> str | None:
-    """Write a file that doesn't exist yet, in one step, never replacing one; its checksum,
-    or None when a file is there already."""
+# The sources of a biography or a picture, as the screens name them.
+SOURCES = {
+    "fanart": "fanart.tv",
+    "theaudiodb": "TheAudioDB",
+    "commons": "Wikimedia Commons",
+    "wikipedia": "Wikipedia",
+}
+
+
+def _data(paths: Iterable[Path]) -> bytes | None:
+    """The first of these files that can be read."""
+    for path in paths:
+        with contextlib.suppress(OSError):
+            return path.read_bytes()
+    return None
+
+
+def _bio_in(path: Path) -> str:
+    """The biography in an artist.nfo of the user's own; "" where none can be read."""
+    from xml.etree import ElementTree
+
+    try:
+        return (ElementTree.parse(path).findtext("biography") or "").strip()  # noqa: S314
+    except OSError, ValueError, ElementTree.ParseError:
+        return ""
+
+
+def afresh(found: Mapping[str, Any], params: Mapping[str, Any]) -> dict[str, Any]:
+    """A look-up's answer for a refresh. Of what was found, only what takes the place of what
+    the artist has (takes): not a smaller picture or the same, nor what comes from a source
+    after the one it has it from, which then has nothing or couldn't be asked; nor, unless the
+    user said so (mine), anything in place of what the user chose or has in the folder. With
+    it, the user's own files that give way (given), copies of the curator's as they are now,
+    for Undo (held), and what the refresh is said to come to (fresh)."""
+    said, there = fresh.asked(params), params["there"]
+    root, folder, staging = Path(there["root"]), str(there["folder"]), Path(params["staging"])
+    here, pictures = root / folder, params.get("fresh_pictures")
+    changes: list[dict[str, Any]] = []
+    kept: list[dict[str, Any]] = []
+    given: list[dict[str, Any]] = []
+    same: dict[str, int] = {}
+    takes = []
+    for topic in there["topics"]:
+        names = files_of(topic, there["tracks"])
+        own = own_files(here, names, there["written"]) if folder else []
+        has, new = there["has"].get(topic) or {}, found.get(topic) or {}
+        order = [SOURCES[s] for s in params["order"].get("biography" if topic == "bio" else topic)]
+        later = has.get("source") in order and new.get("source") in order
+        later = later and order.index(new["source"]) > order.index(has["source"])
+        small: list[str | None] = [None, None]
+        if topic == "bio":
+            was = _bio_in(here / own[0]) if own else str(has.get("text") or "")
+            to = str(new.get("text") or "")
+            better = bool(to) and to != was
+        else:
+            # As it is kept, or as the curator wrote it.
+            in_folder = [here / name for name in standing(here, names)] if folder else []
+            staged = [staging / str(has["staged"]), *in_folder] if has else []
+            old = _data([here / name for name in own[:1]] or staged)
+            data = _data([staging / str(new["staged"])]) if new else None
+            better = data is not None and fresh.takes_its_place(old, data)
+            was, to = fresh.said_of(old), fresh.said_of(data)
+            if better and pictures:
+                small = [fresh.small(pictures, of) if of else None for of in (old, data)]
+        if not better or (later and not own):
+            same[topic] = 1
+            continue
+        rows, (before, after) = [fresh.row("", was, to)], small
+        change = fresh.entry(topic, rows, source=new["source"], before=before, after=after)
+        if (own or topic in there["chosen"]) and not (said and said.mine):
+            kept.append(change)
+            continue
+        changes.append(change)
+        takes.append(topic)
+        given += keep_own(root, folder, own, staging)
+    out = {k: v for k, v in found.items() if k not in (*TOPICS, "bios") or k in takes}
+    if "bio" in takes:
+        out["bios"] = found.get("bios") or [found["bio"]]
+    return {
+        **out,
+        "takes": takes,
+        "given": given,
+        "held": _held(root, staging, there["files"]) if takes else [],
+        **{k: there[k] for k in ("folder", "albums", "seen")},
+        "fresh": fresh.came(changes, kept, same),
+    }
+
+
+def _held(root: Path, staging: Path, files: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Copies of files the curator wrote, but for those changed since: a picture kept in the
+    curator, artist.nfo as its text."""
+    out = []
+    for file in files:
+        data = _data([root / file["folder"] / file["name"]])
+        if data is None or hashlib.sha256(data).hexdigest() != file["sha256"]:
+            continue
+        nfo = file["name"] == NFO
+        copy = {"text": data.decode()} if nfo else {"kept": keep_picture(staging, data)}
+        out.append({**file, **copy})
+    return out
+
+
+def _new_file(target: Path, data: bytes, over: bool = False) -> str | None:
+    """Write a file that doesn't exist yet, in one step, never replacing one but as said
+    (over); its checksum, or None when a file is there already."""
     from .writing import write_new
 
-    if target.exists():
+    if not over and target.exists():
         return None
     try:
-        write_new(target, data, None)
+        write_new(target, data, None, over)
     except FileExistsError:
         return None
     return hashlib.sha256(data).hexdigest()
@@ -615,6 +723,8 @@ def _artist_files(params: Mapping[str, Any]) -> dict[str, Any]:
                 (root / folder).rmdir()
         kept = [name for name in dict.fromkeys(kept) if name not in removed]
         return {"state": "removed", "removed": removed, "kept": kept, "replaced": left}
+    if params["action"] == "undo":
+        return _undone(root, staging, params)
     if not str(params.get("folder") or ""):
         return {"state": "written", "written": [], "skipped": []}
     here = root / str(params["folder"])
@@ -658,6 +768,34 @@ def _artist_files(params: Mapping[str, Any]) -> dict[str, Any]:
     if not written:
         return {"state": "kept", "reason": OWN, **done}
     return {"state": "written", **done}
+
+
+def _undone(root: Path, staging: Path, params: Mapping[str, Any]) -> dict[str, Any]:
+    """A refresh undone in an artist's folder: of the files named, each that is still the
+    curator's is what it was before (files, nfo), or gone where there was none; and the user's
+    own that gave way are back."""
+    done = {"state": "undone", "written": [], "skipped": [], "replaced": []}
+    if not params["folders"]:
+        return done
+    there = [folder for folder in params["folders"] if (root / folder).is_dir()]
+    if not there:
+        return {"state": "refused", "reason": f"{params['folders'][0]} isn't there any more."}
+    known = [*params["written"], *params["files"]]
+    holds = [f for f in there if any(_same(root / f / w["name"], w["sha256"]) for w in known)]
+    here = root / (holds or there)[0]
+    plan: list[tuple[tuple[str, ...], bytes]] = []
+    for file in params["files"]:
+        if not _same(staging / file["kept"], file["sha256"]):
+            why = f"The former {file['name']} isn't kept any more, so the new one stays."
+            return {"state": "refused", "reason": why}
+        plan.append(((file["name"],), (staging / file["kept"]).read_bytes()))
+    if params["nfo"] is not None:
+        plan.append(((NFO,), str(params["nfo"]).encode()))
+    planned = {name for names, _ in plan for name in names}
+    _removed(here, [w for w in known if w["name"] in params["names"] and w["name"] not in planned])
+    written, skipped = _write_plan(here, plan, known)
+    left = [file for file in params["own"] if not _brought_back(here, staging, file)]
+    return {**done, "written": written, "skipped": skipped, "replaced": left}
 
 
 def _same(path: Path, sha256: str) -> bool:
@@ -706,6 +844,15 @@ def keep_own(root: Path, folder: str, names: Sequence[str], staging: Path) -> li
     return out
 
 
+def given_way(
+    earlier: Sequence[Mapping[str, Any]] | None, given: Sequence[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """All of the user's own that gave way, with these: in place of what did there under that
+    name before, not in another folder."""
+    now = {(g["folder"], g["name"]) for g in given}
+    return [*(g for g in earlier or [] if (g["folder"], g["name"]) not in now), *given]
+
+
 def _brought_back(here: Path, staging: Path, file: Mapping[str, Any]) -> bool:
     """One of the user's own files back in its folder; False where it can't be: another file
     has its name by now, or the one kept can't be read."""
@@ -745,9 +892,7 @@ def _write_plan(
                     # Already what is to be written: it stays, and is written for this choice.
                     written.append({"name": name, "sha256": digest})
                     continue
-                if ours:
-                    target.unlink()
-                made = _new_file(target, data)
+                made = _new_file(target, data, bool(ours))
                 if made:
                     written.append({"name": name, "sha256": made})
                 else:
@@ -887,6 +1032,11 @@ def _quiet(_library: int | None = None) -> None:
 # What an artist was before it was to be written, for a job that is cancelled (letting_go.py):
 # its state and detail, or None where nothing was kept of it. Part of its detail until then.
 BACK = "back"
+# What each refresh changed of an artist, by its job, for its Undo (_renewed): part of its
+# detail for as long as a refresh is shown, and with it the names of the pictures it needs.
+REFRESHED = "refreshed"
+# Whether the user picked the biography shown, among those found.
+PICKED = "bio_picked"
 
 
 class Artists:
@@ -930,7 +1080,8 @@ class Artists:
     def all(self, library: int, texts: bool = True) -> dict[str, dict[str, Any]]:
         """What was found for each, or, for a list of them, that but for the biographies' words,
         which were most of what the Artists view was sent."""
-        detail = "detail" if texts else f"json_remove(detail, '$.bios', '$.bio.text', '$.{BACK}')"
+        less = f"'$.bios', '$.bio.text', '$.{BACK}', '$.{REFRESHED}'"
+        detail = "detail" if texts else f"json_remove(detail, {less})"
         rows = self.conn.execute(
             f"SELECT id, mbid, state, {detail}, updated FROM artists WHERE library_id = ?",  # noqa: S608
             (library,),
@@ -1309,15 +1460,326 @@ def adopt(service: ArtistService) -> None:
             log.info("Job %d: what was found for %d artists before", job, len(ids))
 
 
-def artist_hooks(service: ArtistService) -> Hooks:
-    def prepare(job: dict[str, Any], _mbid: str) -> dict[str, Any]:
-        return service.params(int(job["params"]["library"]))
+# A refresh (decision 0131) ------------------------------------------------------------
+
+BETTER = "Your sources have nothing else, or nothing better, than what is there."
+YOURS = "What you chose or put there yourself stays."
+MEANWHILE = "It was changed while its pictures and biography were looked for. Refresh it again."
+
+
+def refreshed(params: Mapping[str, Any]) -> list[str]:
+    """The topics a refresh is of; none for any other job."""
+    said = params.get("refresh") or {}
+    return [t for t in TOPICS if t in said.get("topics", TOPICS)] if said else []
+
+
+def chosen(detail: Mapping[str, Any]) -> list[str]:
+    """The topics the user chose for an artist: its pictures, and a biography picked among
+    those found, which, before one was marked so, wasn't the first of them."""
+    bio, first = detail.get("bio") or {}, (detail.get("bios") or [{}])[0]
+    picked = detail.get(PICKED) or (bio and first and bio.get("source") != first.get("source"))
+    return [*(detail.get("by_hand") or []), *(["bio"] if picked else [])]
+
+
+def _seen(found: Mapping[str, Any] | None) -> str:
+    """What a refresh goes by, to tell whether it is another by the time it has looked."""
+    detail = found["detail"] if found else {}
+    of = [detail.get(k) for k in (*TOPICS, "by_hand", "written", "replaced")]
+    said = json.dumps([found["state"] if found else None, *of], sort_keys=True)
+    return hashlib.sha256(said.encode()).hexdigest()
+
+
+def _there(service: ArtistService, library: int, mbid: str, topics: list[str]) -> dict[str, Any]:
+    """What an artist has, for a refresh to hold what it finds against (afresh): what is kept
+    of it, its folder, and the files the curator wrote there and into the albums shown with it."""
+    found = service.artists.one(library, mbid)
+    detail = found["detail"] if found else {}
+    stays = _stays(service.staging, found["state"] if found else "failed", detail)
+    entry = album_artists(service.credited(library)).get(mbid) or {}
+    folder, written = entry.get("folder") or "", detail.get("written") or []
+    albums = {f: a["written"] for f, a in service.shown(library).items() if _with(a, mbid)}
+    return {
+        "root": str(service.root(library)),
+        "folder": folder,
+        "tracks": bool(entry.get("tracks")),
+        "topics": topics,
+        "has": {t: detail[t] for t in topics if t in stays},
+        "chosen": [t for t in chosen(detail) if t in stays],
+        "written": [*written, *(detail.get("meant") or [])],
+        "files": [
+            {"folder": at, "name": w["name"], "sha256": w["sha256"]}
+            for at, files in {**({folder: written} if folder else {}), **albums}.items()
+            for w in files
+        ],
+        "albums": list(albums),
+        "seen": _seen(found),
+    }
+
+
+def _with(album: Mapping[str, Any], mbid: str) -> bool:
+    """Whether an artist's picture and biography go into an album (ArtistService.shown)."""
+    return bool(album["shown"] == mbid and album["in_library"])
+
+
+def _of_refresh(detail: Mapping[str, Any], job: Any) -> dict[str, Any] | None:
+    """What a refresh changed of an artist, by its job (_renewed)."""
+    kept: dict[str, dict[str, Any]] = detail.get(REFRESHED) or {}
+    return kept.get(str(job))
+
+
+def _recent(detail: Mapping[str, Any]) -> dict[str, Any]:
+    """The refreshes of an artist that are shown still, and undone."""
+    since = time.time() - fresh.KEPT_FOR
+    return {job: r for job, r in (detail.get(REFRESHED) or {}).items() if r["at"] > since}
+
+
+def _without(detail: Mapping[str, Any], *keys: str) -> dict[str, Any]:
+    return {k: v for k, v in detail.items() if k not in keys}
+
+
+def _is(detail: Mapping[str, Any], topic: str) -> Any:
+    """What an artist has for a topic, to compare: the picture's name, the biography's words."""
+    return (detail.get(topic) or {}).get("text" if topic == "bio" else "staged")
+
+
+def _renewed(
+    job: int,
+    state: str | None,
+    prior: Mapping[str, Any],
+    stays: Sequence[str],
+    detail: Mapping[str, Any],
+) -> dict[str, Any]:
+    """An artist's detail with what a refresh found better, and what it was before kept with
+    it, for its Undo."""
+    takes = detail.get("takes") or []
+    recent = _recent(prior)
+    gone = [t for t in TOPICS if t not in stays]  # put back, or not kept any more
+    kept = _without(prior, REFRESHED, "error", "errors", "put_back", "changed_since", *gone)
+    if errors := detail.get("errors"):
+        kept["errors"] = errors
+    if takes or not stays:
+        kept["facts"] = detail.get("facts") or prior.get("facts") or {}
+    if takes:
+        kept = _without(kept, "write_error") | {topic: detail[topic] for topic in takes}
+        if "bio" in takes:
+            kept = {**_without(kept, PICKED), "bios": detail["bios"]}
+        if hand := kept.get("by_hand"):
+            kept["by_hand"] = [t for t in hand if t not in takes]
+        if given := detail.get("given"):
+            kept["replaced"] = given_way(prior.get("replaced"), given)
+        recent[str(job)] = {
+            "at": time.time(),
+            "state": state,
+            "detail": _without(prior, REFRESHED, BACK),
+            "topics": takes,
+            "to": {topic: _is(kept, topic) for topic in takes},
+            "held": detail["held"],
+            "given": bool(given),
+            "folder": detail["folder"],
+            "albums": detail["albums"],
+        }
+    return {**kept, **({REFRESHED: recent} if recent else {})}
+
+
+def _stands(found: Mapping[str, Any] | None, job: int, topic: str) -> bool:
+    detail = found["detail"] if found else {}
+    record = _of_refresh(detail, job)
+    if record is None or topic not in record["topics"] or topic in chosen(detail):
+        return False
+    return bool(_is(detail, topic) == record["to"][topic])
+
+
+def refresh_stands(service: ArtistService, library: int, mbid: str, job: int, topic: str) -> bool:
+    """Whether what a refresh (its job) brought of an artist for a topic is what is there now:
+    not once it was undone, put back, or another was chosen or found since."""
+    return _stands(service.artists.one(library, mbid), job, topic)
+
+
+def refresh_undone(
+    service: ArtistService, library: int, mbid: str, job: int, topics: Sequence[str]
+) -> int | None:
+    """A job that gives an artist back what it had before a refresh (its job), of these topics;
+    None where nothing of them stands any more, or its files are being written just now."""
+    found = service.artists.one(library, mbid)
+    topics = [t for t in TOPICS if t in topics and _stands(found, job, t)]
+    if found is None or not topics or found["state"] == "writing":
+        return None
+    service.artists.set(found["id"], "writing", found["detail"])
+    params = {"library": library, "action": "undo", "of": job, "topics": topics, "artists": 1}
+    return service.jobs.add(f"{library}:you", "artist-files", [str(found["id"])], params)
+
+
+def _as_before(
+    detail: Mapping[str, Any], record: Mapping[str, Any], topics: Sequence[str]
+) -> tuple[dict[str, Any], bool]:
+    """An artist's detail with these topics as they were before a refresh; and whether it is
+    all as it was then: nothing else of the artist, nor of the refresh, is another since."""
+    was = record["detail"]
+    names = {name for topic in topics for name in TOPIC_FILES[topic]}
+
+    def beside(of: Mapping[str, Any]) -> list[Any]:
+        files = [w for w in of.get("written") or [] if w["name"] not in {*names, NFO}]
+        hand = sorted({*(of.get("by_hand") or [])} - {*topics})
+        return [hand, files, *(of.get(t) for t in TOPICS if t not in topics)]
+
+    moved = was.get("written_in") and was["written_in"] != detail.get("written_in")
+    if {*record["topics"]} <= {*topics} and beside(detail) == beside(was) and not moved:
+        return dict(was), True
+    keys = {*topics, *(("bios", PICKED) if "bio" in topics else ())}
+    out = _without(detail, *keys, REFRESHED) | {k: was[k] for k in keys if k in was}
+    hand = {*(detail.get("by_hand") or [])} - {*topics}
+    out["by_hand"] = sorted(hand | ({*(was.get("by_hand") or [])} & {*topics}))
+    out["written"] = [
+        *(w for w in was.get("written") or [] if w["name"] in names),
+        *(w for w in detail.get("written") or [] if w["name"] not in names),
+    ]
+    own = _own_back(detail, record, topics)
+    out["replaced"] = [file for file in detail.get("replaced") or [] if file not in own]
+    return out, False
+
+
+def _own_back(
+    detail: Mapping[str, Any], record: Mapping[str, Any], topics: Sequence[str]
+) -> list[dict[str, Any]]:
+    """The user's own files that gave way to a refresh for these topics."""
+    names = {name for topic in topics for name in TOPIC_FILES[topic]}
+    before = record["detail"].get("replaced") or []
+    given = [file for file in detail.get("replaced") or [] if file not in before]
+    return [file for file in given if stands_for(str(file["name"])) in names]
+
+
+def _to_undo(
+    here: Path, tracks: bool, found: Mapping[str, Any], params: Mapping[str, Any]
+) -> dict[str, Any]:
+    """What is to be done in an artist's folder to undo a refresh (_undone), and which files
+    are the curator's from here on (meant)."""
+    detail, topics = _without(found["detail"], "meant"), params["topics"]
+    noted, written = found["detail"].get("meant") or [], detail.get("written") or []
+    out = {"files": [], "nfo": None, "names": [], "own": [], "written": [*written, *noted]}
+    if (record := _of_refresh(detail, params["of"])) is None:
+        return {**out, "meant": noted}  # undone already
+    was, whole = _as_before(detail, record, topics)
+    names = {name for topic in topics for name in TOPIC_FILES[topic]}
+    held = {h["name"]: h for h in record["held"] if h["folder"] == record["folder"]}
+    ours = {w["name"] for w in written}
+    text = held.get(NFO, {}).get("text")
+    if not whole:
+        # The biography's file credits the pictures.
+        stays = was.get("bio") and NFO in (held if "bio" in topics else ours)
+        text = nfo(_as_credited(here, was, [], tracks, True), found["mbid"]) if stays else None
+    files = [h for name, h in held.items() if name in names and name != NFO]
+    planned = {h["name"]: h["sha256"] for h in files}
+    if text is not None:
+        planned[NFO] = hashlib.sha256(text.encode()).hexdigest()
+    return {
+        **out,
+        "files": files,
+        "nfo": text,
+        "names": sorted(names | ({NFO} & ours)),
+        "own": _own_back(detail, record, topics),
+        "meant": [*noted, *({"name": n, "sha256": sha} for n, sha in planned.items())],
+    }
+
+
+def _put_as_before(
+    service: ArtistService,
+    params: Mapping[str, Any],
+    found: Mapping[str, Any],
+    kept: Mapping[str, Any],
+    done: Mapping[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """An artist's detail once a refresh is undone in its folder. Gives what the albums shown
+    with it had then, by folder, where all of it is as before."""
+    topics, record = params["topics"], _of_refresh(kept, params["of"])
+    if record is None:
+        return {}
+    was, whole = _as_before(kept, record, topics)
+    new = {w["name"]: w for w in done["written"]}
+    before = [w for w in was.get("written") or [] if w["name"] not in done["skipped"]]
+    if before or "written" in was:
+        was["written"] = [{**w, **new.get(w["name"], {})} for w in before]
+    if back := [*(was.get("replaced") or []), *done["replaced"]]:
+        was["replaced"] = back
+    state = "written" if before else "kept"
+    if whole:
+        state = record["state"] or "undone"
+        was = was or {"name": kept.get("name"), "waiting": []}
+    rest = {k: r for k, r in _recent(kept).items() if k != str(params["of"])}
+    if left := [t for t in record["topics"] if t not in topics]:
+        rest[str(params["of"])] = {**record, "topics": left}
+    service.artists.set(found["id"], state, was | ({REFRESHED: rest} if rest else {}))
+    gave = {f["kept"] for f in kept.get("replaced") or []}
+    service.let_go(gave - {f["kept"] for f in was.get("replaced") or []})
+    held = {(h["folder"], h["name"]): h for h in record["held"]} if whole else {}
+    return {
+        at: {
+            "picture": held.get((at, "artist.jpg"), {}).get("kept"),
+            "nfo": held.get((at, NFO), {}).get("text"),
+        }
+        for at in (record["albums"] if whole else [])
+    }
+
+
+def _off(kept: Mapping[str, Any], job: Any, detail: Mapping[str, Any]) -> dict[str, Any]:
+    """An artist's detail as given, with the refreshes kept of it but for one."""
+    rest = {k: r for k, r in (kept.get(REFRESHED) or {}).items() if k != str(job)}
+    return {**detail, **({REFRESHED: rest} if rest else {})}
+
+
+def let_go_of_refreshes(service: ArtistService) -> int:
+    """What artists had before refreshes that aren't shown any more isn't kept any longer."""
+    rows = service.artists.conn.execute(
+        "SELECT id FROM artists WHERE state != 'writing' AND instr(detail, ?)",
+        (f'"{REFRESHED}"',),
+    ).fetchall()
+    gone = 0
+    for (number,) in rows:
+        found = service.artists.get(int(number))
+        if found is None or (recent := _recent(found["detail"])) == found["detail"].get(REFRESHED):
+            continue
+        rest = _without(found["detail"], REFRESHED)
+        rest |= {REFRESHED: recent} if recent else {}
+        service.artists.set(found["id"], found["state"], rest)
+        gone += 1
+    return gone
+
+
+def artist_hooks(service: ArtistService, store: fresh.Store | None = None) -> Hooks:
+    def prepare(job: dict[str, Any], mbid: str) -> dict[str, Any]:
+        library = int(job["params"]["library"])
+        params = service.params(library)
+        if topics := refreshed(job["params"]):
+            asked = ["biography" if t == "bio" else t for t in topics]
+            params["order"] = {t: s if t in asked else [] for t, s in params["order"].items()}
+            params["there"] = _there(service, library, mbid, topics)
+            if store is not None:
+                params["fresh_pictures"] = str(store.pictures)
+        return params
+
+    def known(job: dict[str, Any], mbid: str) -> Any:
+        """A refresh cut off once what it found was kept: written, not looked for again."""
+        if not refreshed(job["params"]):
+            return None
+        found = service.artists.one(int(job["params"]["library"]), mbid)
+        return {"state": "found"} if found and _of_refresh(found["detail"], job["id"]) else None
 
     def record(job: dict[str, Any], mbid: str, outcome: str, detail: Any) -> Any:
         library = int(job["params"]["library"])
         names = job["params"].get("names") or {}
         before = service.artists.one(library, mbid)
         prior = dict(before["detail"]) if before else {}
+        again, yours = outcome == "done" and bool(refreshed(job["params"])), False
+        if again and before is not None:
+            homeless = before["state"] == "kept"
+            if _of_refresh(prior, job["id"]):
+                return (
+                    {"state": "kept", "reason": KEPT, "code": "no folder"} if homeless else detail
+                )
+            if before["state"] == "writing" or detail.get("seen", _seen(before)) != _seen(before):
+                return {"state": "not done", "reason": MEANWHILE}
+        if again:
+            yours = bool((detail.get("fresh") or {}).get("kept"))
+        detail = fresh.taken_out(store, job, mbid, detail)
         # Being written as the service stopped (_meant): the files are the curator's still.
         meant = prior.pop("meant", None)
         if outcome != "done" or detail.get("state") != "found":
@@ -1332,24 +1794,37 @@ def artist_hooks(service: ArtistService) -> Hooks:
             kept = {**prior, "name": name, "error": plain(str(detail))}
             service.artists.keep(library, mbid, state, kept)
             return detail
-        kept = {**detail, "name": names.get(mbid) or (detail.get("facts") or {}).get("name", "")}
-        for topic in {*mine, *stays}:
-            if topic in stays:
-                kept[topic] = prior[topic]
-            else:
-                kept.pop(topic, None)
-        if "bio" in stays:
-            # The one shown is among those to choose from, also one found for another (0112).
-            bio, listed = prior["bio"], kept.get("bios") or prior.get("bios") or []
-            same = [bio if b.get("source") == bio.get("source") else b for b in listed]
-            kept["bios"] = same if bio in same else [*same, bio]
-        for carried in (
-            *("written", "written_in", "written_by", "skipped", "by_hand"),
-            *("former", "replaced"),
-        ):
-            if prior.get(carried):
-                kept[carried] = prior[carried]
-        kept["waiting"] = [t for t in TOPICS if kept.get(t) and t not in mine]
+        takes = (detail.get("takes") or []) if again else []
+        if again and not takes and (yours or stays):
+            # As it is, but that its last look-up may have failed.
+            if "error" in prior and was != "failed":
+                service.artists.keep(library, mbid, was, _without(prior, "error"))
+            return {"state": "nothing", "reason": YOURS if yours else BETTER}
+        name = names.get(mbid) or (detail.get("facts") or {}).get("name", "")
+        if again:
+            state = before["state"] if before else None
+            kept = {"name": name, **_renewed(int(job["id"]), state, prior, stays, detail)}
+        else:
+            kept = {**detail, "name": name}
+            for topic in {*mine, *stays}:
+                if topic in stays:
+                    kept[topic] = prior[topic]
+                else:
+                    kept.pop(topic, None)
+            if "bio" in stays:
+                # The one shown is among those to choose from, also one found for another (0112).
+                bio, listed = prior["bio"], kept.get("bios") or prior.get("bios") or []
+                same = [bio if b.get("source") == bio.get("source") else b for b in listed]
+                kept["bios"] = same if bio in same else [*same, bio]
+            for carried in (
+                *("written", "written_in", "written_by", "skipped", "by_hand"),
+                *("former", "replaced", REFRESHED, *((PICKED,) if "bio" in stays else ())),
+            ):
+                if prior.get(carried):
+                    kept[carried] = prior[carried]
+        # With a refresh, not once more what the user's own files left no room for.
+        asked = [t for t in TOPICS if t not in mine and not (again and was == "written")]
+        kept["waiting"] = [t for t in TOPICS if kept.get(t) and (t in takes or t in asked)]
         homeless = not (album_artists(service.credited(library)).get(mbid) or {}).get("folder")
         if homeless:
             # No folder of its own (decision 0080): kept in the curator, and only what goes
@@ -1358,7 +1833,7 @@ def artist_hooks(service: ArtistService) -> Hooks:
                 a["shown"] == mbid and a["in_library"] for a in service.shown(library).values()
             )
             kept["waiting"] = [t for t in kept["waiting"] if t != "background"] if shown else []
-        found = detail.get("state") == "found"
+        found = detail.get("state") == "found" and (bool(takes) or not again)
         # Written at once (decision 0107), else kept in the curator.
         state = "written" if mine else "kept" if found or stays else "nothing"
         if kept["waiting"]:
@@ -1384,10 +1859,16 @@ def artist_hooks(service: ArtistService) -> Hooks:
         found = service.artists.one(library, mbid)
         if detail.get("state") != "found" or found is None:
             return []
-        write = {**job, "kind": "artist-files", "params": {"library": library, "action": "write"}}
+        params = {"library": library, "action": "write"}
+        if record := _of_refresh(found["detail"], job["id"]):
+            # By name, as they may be written already, and not said to be (known).
+            named = {*record["topics"], *waiting(found["detail"], "found")}
+            params |= {"refresh": job["params"]["refresh"], "replace": record["given"]}
+            params["topics"] = [t for t in TOPICS if t in named]
+        write = {**job, "kind": "artist-files", "params": params}
         return [Step(write, str(found["id"]))]
 
-    return Hooks(prepare=prepare, record=record, then=then)
+    return Hooks(prepare=prepare, record=record, then=then, known=known)
 
 
 def _planned(params: Mapping[str, Any], album: bool = False) -> dict[str, str]:
@@ -1408,15 +1889,19 @@ def _meant(
     planned: Mapping[str, str],
     known: Sequence[Mapping[str, Any]],
     given: Sequence[Mapping[str, Any]] = (),
+    over: bool = False,
 ) -> list[dict[str, str]]:
     """Which of these are the curator's from here on: noted before they are written, so that
     a stop just after leaves none that looks like the user's own (0107). A file there already
-    is the user's, and stays so but for one that gives way (given)."""
+    is the user's, and stays so but for one that gives way (given). over: also those that take
+    the place of the curator's own, for a refresh and its Undo."""
     names, going = {str(w["name"]) for w in known}, {str(g["name"]) for g in given}
+    noted = {(w["name"], w["sha256"]) for w in known}
     return [
         {"name": name, "sha256": digest}
         for name, digest in planned.items()
-        if name not in names and (name in going or not os.path.lexists(here / name))
+        if (name not in names and (name in going or not os.path.lexists(here / name)))
+        or (over and name in names and (name, digest) not in noted)
     ]
 
 
@@ -1456,6 +1941,8 @@ def settled_now(service: ArtistService, found: Mapping[str, Any]) -> dict[str, A
 
 def file_hooks(service: ArtistService) -> Hooks:
     """Writing an artist's files, or putting them back: one unit an artist, by its id."""
+    # What the albums shown with an artist had before a refresh of it just undone (then).
+    were: dict[str, dict[str, dict[str, Any]]] = {}
 
     def prepare(job: dict[str, Any], subject: str) -> dict[str, Any]:
         found = service.artists.get(int(subject))
@@ -1473,6 +1960,12 @@ def file_hooks(service: ArtistService) -> Hooks:
         here = Path(library["folder"]) / folder
         writing, replace = job["params"]["action"] == "write", bool(job["params"].get("replace"))
         tracks = bool(entry.get("tracks"))
+        if job["params"]["action"] == "undo":
+            to_undo = _to_undo(here, tracks, found, job["params"])
+            service.artists.set(found["id"], found["state"], {**detail, "meant": to_undo["meant"]})
+            where = [f for f in (detail.get("written_in"), folder) if f]
+            root = {"root": library["folder"], "staging": str(service.staging)}
+            return {**root, "folders": list(dict.fromkeys(where)), **to_undo}
         # The biography's file credits the pictures: with a new one it is written again.
         with_bio = "bio" in topics or (
             "bio" in written_topics(detail) and bool({"picture", "background"} & set(topics))
@@ -1501,7 +1994,8 @@ def file_hooks(service: ArtistService) -> Hooks:
         if writing and folder:
             meant = detail.get("meant") or []
             given = params["replaced"]
-            meant += _meant(here, _planned(params), [*params["written"], *meant], given)
+            over = "refresh" in job["params"]
+            meant += _meant(here, _planned(params), [*params["written"], *meant], given, over)
             if (was := detail.get("written_in")) and was != folder:
                 # What is in the folder it had before stays the curator's to put back.
                 known = [{**w, "folder": was} for w in params["written"]]
@@ -1517,9 +2011,9 @@ def file_hooks(service: ArtistService) -> Hooks:
             return detail
         kept = dict(found["detail"])
         meant = kept.pop("meant", None)
-        writing = job["params"]["action"] == "write"
+        writing, undoing = (job["params"]["action"] == a for a in ("write", "undo"))
         topics = _topics(job, kept) if writing else []
-        if outcome != "done" or detail.get("state") not in ("written", "kept", "removed"):
+        if outcome != "done" or detail.get("state") not in ("written", "kept", "removed", "undone"):
             why = detail.get("reason") if isinstance(detail, dict) else plain(str(detail))
             # Not written: it says why, and is looked up again the next time. What was before
             # it failed is the curator's.
@@ -1528,8 +2022,18 @@ def file_hooks(service: ArtistService) -> Hooks:
                 service.artists.set(found["id"], found["state"], kept)
                 return {"state": "not done", "reason": why, "code": MOVED}
             state = "failed" if writing and not kept.get("written") else "written"
+            before = _of_refresh(kept, job["id"]) if writing else None
+            if undoing:
+                state = (found["detail"].get(BACK) or {}).get("state") or state
+            elif before and kept.get("written") == found["detail"].get("written"):
+                # Nothing of what a refresh found was written: it is as it was before.
+                state = before["state"] or "failed"
+                kept = {"name": kept["name"], **_off(kept, job["id"], before["detail"])}
             service.artists.set(found["id"], state, {**kept, "waiting": [], "write_error": why})
             return {"state": "not done", "reason": why}
+        if undoing:
+            were[subject] = _put_as_before(service, job["params"], found, kept, detail)
+            return detail
         if writing:
             # What it wrote before and didn't write again stays the curator's, to put back.
             earlier = {str(w["name"]): w for w in kept.get("written") or []}
@@ -1552,7 +2056,7 @@ def file_hooks(service: ArtistService) -> Hooks:
             # and the next Artist pictures looks the artist up again; what was chosen by
             # hand is gone (decision 0064).
             hand = set(kept.get("by_hand") or [])
-            for topic in hand:
+            for topic in (*hand, REFRESHED):
                 kept.pop(topic, None)
             kept.update(
                 written=[],
@@ -1576,16 +2080,24 @@ def file_hooks(service: ArtistService) -> Hooks:
             tries = int(job["params"].get("tries", 0)) + 1
             return [Step({**job, "params": {**job["params"], "tries": tries}}, subject)]
         found = service.artists.get(int(subject))
-        if found is None or detail.get("state") not in ("written", "kept", "removed"):
+        if found is None or detail.get("state") not in ("written", "kept", "removed", "undone"):
             return []
         library, mbid = int(job["params"]["library"]), found["mbid"]
         action = "remove" if detail["state"] == "removed" else "write"
-        params = {"library": library, "action": action}
+        params: dict[str, Any] = {"library": library, "action": action}
+        if detail["state"] == "undone" or "refresh" in job["params"]:
+            params["over"] = True
+        was = were.pop(subject, {})
+
+        def step(folder: str) -> Step:
+            of = {**params, "was": was[folder]} if folder in was else params
+            return Step({**job, "kind": "album-artist", "params": of}, folder, beside=True)
+
         return [
-            Step({**job, "kind": "album-artist", "params": params}, folder, beside=True)
+            step(folder)
             for folder, album in service.shown(library).items()
             if (
-                album["shown"] == mbid and album["in_library"]
+                _with(album, mbid)
                 if action == "write"
                 else any(w.get("mbid") == mbid for w in album["written"])
             )
@@ -1636,10 +2148,12 @@ def album_hooks(service: ArtistService) -> Hooks:
             "picture": (detail.get("picture") or {}).get("staged") if writing else None,
             "nfo": nfo(detail, mbid) if writing and detail.get("bio") else None,
             "mbid": mbid,
+            # What it had before a refresh that is undone.
+            **(job["params"].get("was") or {}),
         }
         if writing:
-            here = Path(library["folder"]) / folder
-            meant = _meant(here, _planned(params, album=True), params["written"])
+            here, over = Path(library["folder"]) / folder, bool(job["params"].get("over"))
+            meant = _meant(here, _planned(params, album=True), params["written"], (), over)
             mine = [{**w, "folder": folder, "mbid": mbid} for w in meant]
             service.artists.wrote(library_id, release, [*(row.get("written") or []), *mine])
             params["written"] = [*params["written"], *mine]
@@ -1780,7 +2294,7 @@ async def show_artist(request: web.Request) -> web.Response:
         entries, found = service._entries(library)
         mine = [e for e in entries if e[0] == mbid]
         if mbid in found and (whole := service.artists.one(library["id"], mbid)):
-            found = {mbid: {**found[mbid], "detail": whole["detail"]}}
+            found = {mbid: {**found[mbid], "detail": _without(whole["detail"], REFRESHED)}}
         for row in service._merged(mine, found, _has(Path(library["folder"]), mine)):
             return {**row, **whose(service, library, row, "picture")}
         return None
@@ -1865,7 +2379,7 @@ def with_bio(
     chosen = next((b for b in bios if b.get("source") == source), None)
     if chosen is None:
         return None
-    out = {**detail, "bio": chosen, "write_error": None}
+    out = {**detail, "bio": chosen, "write_error": None, PICKED: True}
     if other:
         # Listed with its own from now on, and the user's choice: a look-up leaves it.
         out["bios"] = [*(b for b in own if b.get("source") != chosen["source"]), chosen]

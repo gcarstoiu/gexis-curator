@@ -136,6 +136,15 @@ def _edit(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     return "Edit", albums
 
 
+def _topics(topics: Iterable[str] | None) -> str:
+    """What of artists a refresh is of: "pictures and biographies"."""
+    of = {"picture", "bio"} if topics is None else set(topics)
+    if "picture" in of:
+        of.discard("background")
+    words = {"picture": "pictures", "background": "backgrounds", "bio": "biographies"}
+    return _listed([word for topic, word in words.items() if topic in of] or ["pictures"])
+
+
 def named(kind: str, params: Mapping[str, Any], total: int) -> dict[str, str]:
     """A job's name: its act, and on what and how many, which the screens set apart."""
     n = _count(total, _UNITS.get(kind, "album"))
@@ -169,6 +178,11 @@ def named(kind: str, params: Mapping[str, Any], total: int) -> dict[str, str]:
         act, what = "Download", "the mood and style models"
     elif kind == "artists":
         act, what = "Look up pictures and biographies for", n
+        if params.get("refresh"):
+            act = f"Refresh {_topics(params['refresh'].get('topics'))} of"
+    elif kind == "artist-files" and params.get("action") == "undo":
+        # What a refresh brought.
+        act, what = f"Undo {_topics(params.get('topics'))} of", n
     elif kind == "artist-files":
         back = params.get("action") == "remove"
         act = "Put back" if back else "Write pictures and biographies for"

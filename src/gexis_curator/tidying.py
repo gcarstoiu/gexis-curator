@@ -17,7 +17,14 @@ from pathlib import Path
 
 from aiohttp import web
 
-from .artists import ARTISTS_KEY, ArtistService, _same, album_artists, small_key
+from .artists import (
+    ARTISTS_KEY,
+    ArtistService,
+    _same,
+    album_artists,
+    let_go_of_refreshes,
+    small_key,
+)
 from .covers import COVERS_KEY
 
 log = logging.getLogger(__name__)
@@ -96,6 +103,7 @@ async def once(app: web.Application) -> None:
     service, covers = app[ARTISTS_KEY], app[COVERS_KEY]
     for library, release, file, folder in await asyncio.to_thread(renamed, service):
         service.artists.found_again(library, release, file, folder)
+    let_go_of_refreshes(service)
     went = await asyncio.to_thread(pictures, service)
 
     def there() -> set[tuple[int, str]]:
