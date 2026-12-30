@@ -6,6 +6,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { failed, sentence } from '../../lib/toast.svelte.js';
   import { count, releaseSays } from '../../lib/mixed.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
   import MixedSongs from './MixedSongs.svelte';
 
   /** @typedef {import('../../lib/mixed.svelte.js').Group} Group */
@@ -33,6 +34,11 @@
   let line = $state(/** @type {number | null} */ (null));
   let could = $state.raw(/** @type {Could[] | null} */ (null));
   let cap = $state(5);
+  // Of another version, or with another file on it, the tracks are others.
+  $effect(() => {
+    void group.mark;
+    [line, could] = [null, null];
+  });
 
   const shown = $derived(group.versions?.filter((v, i) => every || (!v.far && i < FIRST) || v.id === group.version) ?? []);
   const now = $derived(group.versions?.find((v) => v.id === group.version));
@@ -86,28 +92,18 @@
   /** What a file that could be on a track is now. @param {Could} f @param {number} at */
   function stands(f, at) {
     if (f.on === at) return 'On this track';
-    if (f.on !== null) return `On track ${group.tracks[f.on].track}, ${group.tracks[at].file ? 'they swap' : 'moves here'}`;
+    if (f.on !== null) return `On track ${group.tracks[f.on]?.track ?? ''}, ${group.tracks[at]?.file ? 'they swap' : 'moves here'}`;
     if (f.under !== group.key) return `Under ${titleOf(f.under)}`;
     return f.second ? 'A second copy' : 'On none of its tracks';
   }
-  /** @param {KeyboardEvent} event */
-  function keys(event) {
-    if (event.key !== 'Escape' || line === null) return;
-    event.stopPropagation();
-    const at = line;
-    line = null;
-    document.getElementById(`ma-line-${at}`)?.focus();
-  }
 </script>
-
-<svelte:window onkeydown={keys} />
 
 {#snippet file(/** @type {string} */ path)}{@const [dir, leaf] = parts(path)}{#if dir}<span class="ma-dir">{dir}</span><wbr />{/if}{leaf}{/snippet}
 
 <section>
   <h2 class="cq-h2">What {group.files === 1 ? 'is this file' : `are these ${count(group.files, 'file')}`} from?</h2>
   <div class="ma-cards" role="radiogroup" aria-label="What they are from">
-    {#if home}<button type="button" class="ma-card is-on" role="radio" aria-checked="true"><b>{group.title}</b><small>In your library already</small><em>These tracks are missing there</em></button>{/if}
+    {#if home || group.home}<button type="button" class="ma-card {home ? 'is-on' : ''}" role="radio" aria-checked={home} disabled={busy} onclick={() => !home && take('home')}><b>{home ? group.title : group.home}</b><small>In your library already</small><em>These tracks are missing there</em></button>{/if}
     {#each group.cards as c (c.album)}
       <button type="button" class="ma-card {group.chosen === c.album ? 'is-on' : ''}" role="radio" aria-checked={group.chosen === c.album} disabled={busy} onclick={() => group.chosen !== c.album && take(c.album)}>
         <b>{c.title}</b><small>{about(c)}</small><em>{c.has === group.files ? (group.files === 1 ? 'Has it' : `Has all ${count(group.files, 'file')}`) : `Has ${c.has.toLocaleString('en-GB')} of the ${count(group.files, 'file')}`}</em>
@@ -182,7 +178,7 @@
             </button>
           {/if}
           {#if line === at}
-            <div class="ma-pop">
+            <div class="ma-pop" role="group" aria-label="Files for {t.title}" use:onTop={() => (line = null)}>
               <p>Which file is {t.title}?</p>
               {#if !could}<span class="cq-hint" role="status">Reading the folder…</span>
               {:else}

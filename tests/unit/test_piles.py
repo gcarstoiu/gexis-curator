@@ -17,6 +17,7 @@ from gexis_curator.piles import (
     could_be,
     piled,
     rows_of,
+    said_since,
     summed,
     their_own,
 )
@@ -142,6 +143,25 @@ def test_tracks_an_album_in_library_misses_are_a_row_of_theirs() -> None:
     assert said(piles) == [("home:Duo/One", "home", 1)]
     # The other one is on no track of what the library has.
     assert list(piles.ready) == ["06.mp3"]
+
+
+def test_what_an_album_lacks_is_the_users_to_change_too() -> None:
+    found = album(12, 1)
+    lacks = {"folder": "Duo/One", "release": "elsewhere", "title": "One", "artist": "Duo"}
+    lacks["missing"] = [{"recording": "rec0", "track": 1, "disc": 1}]  # type: ignore[assignment]
+    # A single song, the user says: it isn't offered to that album again.
+    piles = rows(found, lacking=[lacks], says={"single": ["00.mp3"]})
+    assert (piles.rows, list(piles.ready)) == ([], ["00.mp3"])
+    # From its own album; and another file for that album meanwhile is a group of its own.
+    also(found, "more.mp3", "rec5")
+    lacks["missing"].append({"recording": "rec5", "track": 6, "disc": 1})  # type: ignore[attr-defined]
+    claim = {"files": ["00.mp3"], "album": OWN, "home": {"title": "One"}}
+    piles = rows(found, lacking=[lacks], says={"groups": {"home:Duo/One": claim}})
+    assert [(p.key, p.kind) for p in piles.rows] == [
+        ("home:Duo/One", OWN),
+        ("home:Duo/One:more", "home"),
+    ]
+    assert summed(found, piles)["piles"][0]["title"] == "One"
 
 
 def test_the_better_file_of_a_missing_track_goes_and_the_other_stays() -> None:
@@ -309,6 +329,21 @@ def test_every_file_is_in_one_place_whatever_a_folder_holds() -> None:
         kept = summed(found, piles)
         assert rows_of(kept) == piles.to_do
         assert all(0 <= p["has"] <= p["of"] for p in kept["piles"])
+
+
+def test_what_stayed_as_music_was_moved_is_single_for_good() -> None:
+    """A folder music is moved from doesn't say what went once it is identified again."""
+    detail = {
+        "says": {"single": ["a"], "way": "artist"},
+        "done": {"x": 4, "y": 5},
+        "after": {"4": {"rest": ["b"], "twice": {"c": "x"}}, "5": {"rest": ["d"], "twice": {}}},
+    }
+    assert said_since(detail, {}) == {"says": {"single": ["a", "b", "c", "d"], "way": "artist"}}
+    assert said_since(detail, {"y": 5}) == {
+        "says": {"single": ["a", "b", "c"], "way": "artist"},
+        "after": {"5": {"rest": ["d"], "twice": {}}},
+    }
+    assert said_since({}, {}) == {}
 
 
 def test_a_row_of_nothing_is_none() -> None:

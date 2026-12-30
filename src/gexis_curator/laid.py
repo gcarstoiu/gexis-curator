@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from . import wider
 from .arranging import natural
 from .loose import plain
 
@@ -29,17 +28,20 @@ def best(song: Iterable[str], sound: Sound) -> str:
 
 
 def _alike(track: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
-    if other["recording"] in track["recordings"]:
-        return True
-    one, two = plain(track["title"]), plain(other["title"])
-    return one == two or wider.alike(track["title"], other["title"]) >= wider.ALIKE
+    """The same song: one recording, or one title but for its spelling. Titles nearly alike are
+    others: a club mix and a dub mix, the first part and the second."""
+    return (
+        other["recording"] in track["recordings"]
+        or plain(track["title"]) == plain(other["title"]) != ""
+    )
 
 
 def versions(releases: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """An album's releases by their tracks: those with the same, one after another, are one
-    version, however these are spelled and whatever they came out on. Each track with every
-    recording it is on one of them; of each release, where its tracks are on its discs (spots,
-    by at: most have them alike). releases: each with its tracks, as beets reads them."""
+    version, whatever they came out on. Each track with every recording it is on one of them; of
+    each release, where its tracks are on its discs, and what they are called there (spots and
+    titles, by at and by: most have them alike). releases: each with its tracks, as beets reads
+    them."""
     out: list[dict[str, Any]] = []
     for release in sorted(releases, key=lambda r: (r["date"], r["release"])):
         tracks = release["tracks"]
@@ -54,7 +56,8 @@ def versions(releases: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         )
         if mine is None:
             named = [{"title": t["title"], "artist": t["artist"], "recordings": []} for t in tracks]
-            mine = {"id": release["release"], "tracks": named, "spots": [], "releases": []}
+            mine = {"id": release["release"], "tracks": named, "spots": [], "titles": []}
+            mine["releases"] = []
             out.append(mine)
         for track, other in zip(mine["tracks"], tracks, strict=True):
             if other["recording"] not in track["recordings"]:
@@ -62,8 +65,12 @@ def versions(releases: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         spots = [[t["disc"], t["track"]] for t in tracks]
         if spots not in mine["spots"]:
             mine["spots"].append(spots)
+        titles = [t["title"] for t in tracks]
+        if titles not in mine["titles"]:
+            mine["titles"].append(titles)
         about = {k: v for k, v in release.items() if k != "tracks"}
-        mine["releases"].append({**about, "at": mine["spots"].index(spots)})
+        at, by = mine["spots"].index(spots), mine["titles"].index(titles)
+        mine["releases"].append({**about, "at": at, "by": by})
     return out
 
 
@@ -85,6 +92,12 @@ def spots(version: Version, release: str) -> list[list[int]]:
     """Where a release has each of its version's tracks: the disc, and the number on it."""
     at = next((r["at"] for r in version["releases"] if r["release"] == release), 0)
     return list(version["spots"][at])
+
+
+def titles(version: Version, release: str) -> list[str]:
+    """What a release calls its version's tracks."""
+    by = next((r["by"] for r in version["releases"] if r["release"] == release), 0)
+    return list(version["titles"][by])
 
 
 def album(found: Mapping[str, Any], key: str) -> Mapping[str, Any] | None:
@@ -145,7 +158,7 @@ def lay(
     given = {int(t): f for t, f in put.items() if int(t) < len(tracks)}
     on: list[str | None] = [None] * len(tracks)
     for t, file in given.items():
-        on[t] = file if file in files else None
+        on[t] = file if file in files and file not in on else None
     held = {f for f in on if f is not None}
     said = _said(found, version)
     names = sorted(files, key=natural)

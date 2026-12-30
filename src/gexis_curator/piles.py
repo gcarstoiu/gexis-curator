@@ -9,6 +9,7 @@ the album, the version of it, and which file is which track. A group the user ch
 files, whatever else is copied or found meanwhile (says["groups"], by its key):
 
 - files: its own;
+- home: of tracks an album in Library lacks, which album that is;
 - kind: what it was as it was changed first, by which it keeps its place in the list;
 - album: what they are from instead, or OWN: each from its own album;
 - release: the one of it, where another than the best was chosen;
@@ -17,6 +18,7 @@ files, whatever else is copied or found meanwhile (says["groups"], by its key):
 
 from __future__ import annotations
 
+import zlib
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -135,8 +137,8 @@ def _suits(found: Mapping[str, Any], pile: Pile, versions: Sequence[Version], so
     """The release a group is taken to be until the user names one: the one its files' tags
     name; else of the version the most of them are on, that they are the most of; and of its
     releases what music files are made from first, a CD or a download, and the earliest."""
-    names = pile.names
-    tagged = [found["files"][n].get("tagged") for n in names if n in found["files"]]
+    names = [n for n in pile.names if n in found["files"]]
+    tagged = [found["files"][n].get("tagged") for n in names]
     every = {r["release"]: (v, r) for v in versions for r in v["releases"]}
     if pile.key in found["albums"] and not pile.album:
         first = next((r for r in editions(found, pile.key, names) if r in every), None)
@@ -207,14 +209,17 @@ def piled(
     lacking: Sequence[Mapping[str, Any]] = (),
     done: Mapping[str, str | None] | None = None,
     after: Collection[str] = (),
+    second: Mapping[str, str] | None = None,
 ) -> Piles:
     """The groups of what is left of a folder (names). lacking: the albums in Library that miss
     tracks (homes_of); done: the files that went before or are on their way, each with the album
     it went to as part of; "" for one that went elsewhere, and None where that isn't known.
-    after: those that fitted no track as their group went, single songs since."""
+    after: those that fitted no track as their group went, single songs since; second: the second
+    files of what went, each with the one it is."""
     files = found["files"]
     out = Piles(left=sorted(n for n in names if n in (says.get("left") or ())))
-    names = [n for n in sorted(names) if n not in out.left]
+    out.twice = {n: goes for n, goes in (second or {}).items() if n in names and n not in out.left}
+    names = [n for n in sorted(names) if n not in out.left and n not in out.twice]
     if says.get("together"):
         if names:
             out.rows.append(Pile(KEPT, KEPT, names))
@@ -304,13 +309,14 @@ def piled(
         if claims[key].get("album") != OWN:
             album = str(claims[key].get("album") or "")
             its_songs = alike(found, album or key, sorted(its, key=natural))
-            out.rows.append(Pile(ALBUM, key, [], songs=its_songs, rest=its, album=album))
+            pile = Pile(ALBUM, key, [], songs=its_songs, rest=its, album=album)
+            out.rows.append(pile)
             continue
         out.already += [n for n in its if n in files and has(n)]
         new = [n for n in its if n not in out.already]
         clear = [n for n in new if n in files and (n in right or not unsure(files[n], limits))]
         out.look += [n for n in new if n not in clear]
-        pile = Pile(OWN, key, [], songs=alike(found, "", clear))
+        pile = Pile(OWN, key, [], songs=alike(found, "", clear), home=claims[key].get("home"))
         for some in pile.songs:
             pile.files.append(goes := best(some, sound))
             pile.twice.update({n: goes for n in some if n != goes})
@@ -322,14 +328,18 @@ def piled(
             _taken_for(found, pile, claims.get(pile.key) or {}, sound)
     single += [n for n in known if n in apart]
     # One file of each song for a track that is missing, the best.
-    candidates = alike(found, "", [*homes, *(n for n in single if not has(n))])
+    could = [n for n in single if not has(n) and n not in apart]
+    candidates = alike(found, "", [*homes, *could])
     better = {best(song, sound): song for song in candidates}
     placed: set[str] = set()
     for home in homes_of(found, list(better), lacking):
         mine = [str(t["file"]) for t in home["tracks"]]
         twice = {n: goes for goes in mine for n in better[goes] if n != goes}
         placed.update(mine, twice)
-        out.rows.append(Pile(HOME, f"home:{home['folder']}", mine, twice, home=home))
+        key = f"home:{home['folder']}"
+        # Others of that album's are another group, where the user has some at hand already.
+        key += ":more" if key in claims else ""
+        out.rows.append(Pile(HOME, key, mine, twice, home=home))
     none = found.get("none") or {}
     single = [n for n in [*homes, *single] if n not in placed]
     out.already += [n for n in single if has(n)]
@@ -361,11 +371,18 @@ def piled(
     return out
 
 
+def marked(pile: Pile) -> int:
+    """A group as it is shown: what it is asked to be written as has to be the same."""
+    where = sorted((pile.pairs() or {f: [] for f in pile.files}).items())
+    home = [(t["file"], t["disc"], t["track"]) for t in (pile.home or {}).get("tracks") or []]
+    return zlib.crc32(repr([pile.kind, pile.release, where, home]).encode())
+
+
 def titled(found: Mapping[str, Any], pile: Pile) -> dict[str, Any]:
     """What a group is called: its album."""
     if pile.kind == KEPT:
         return {}
-    if pile.home is not None and not pile.album:
+    if pile.home is not None:
         return {k: pile.home.get(k) for k in ("title", "artist", "year")}
     return called(found, pile.of) if laid.album(found, pile.of) else {}
 
@@ -393,6 +410,7 @@ def summed(found: Mapping[str, Any], piles: Piles) -> dict[str, Any]:
                 "files": len(pile.names),
                 "twice": len(pile.twice),
                 "whole": pile.whole(found),
+                "mark": marked(pile),
             }
             for pile in piles.rows
         ],
@@ -415,6 +433,20 @@ def rows_of(loose: Mapping[str, Any] | None) -> int:
     if not loose or "piles" not in loose:
         return 1
     return int(bool(loose["piles"] or loose["loose"]))
+
+
+def said_since(detail: Mapping[str, Any], done: Mapping[str, Any]) -> dict[str, Any]:
+    """What is kept of what was said of a folder as it is identified again (says, after): of the
+    jobs that are told no longer (done), as music that was moved is gone from it, the files that
+    stayed are single songs for good."""
+    says, after = dict(detail.get("says") or {}), dict(detail.get("after") or {})
+    before = {str(job) for job in (detail.get("done") or {}).values()}
+    single = set(says.get("single") or ())
+    for job in before - {str(j) for j in done.values()}:
+        stayed = after.pop(job, None) or {}
+        single |= {*(stayed.get("rest") or ()), *(stayed.get("twice") or ())}
+    says |= {"single": sorted(single)} if single else {}
+    return {k: v for k, v in (("says", says), ("after", after)) if v}
 
 
 # A group opened ---------------------------------------------------------------------------
@@ -459,6 +491,8 @@ def could_be(
 def their_own(found: Mapping[str, Any], pile: Pile) -> dict[str, int] | None:
     """How many songs would go to how many albums, were each of a group's from its own; None
     where none of them has another."""
+    if pile.kind == HOME:
+        return None
     files = [n for n in pile.names if n in found["files"]]
     own = {n: own_of(found, n, pile.key) for n in files}
     if not own or set(own.values()) == {pile.key}:

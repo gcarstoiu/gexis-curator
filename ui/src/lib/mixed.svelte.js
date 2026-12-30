@@ -12,19 +12,21 @@ import { pokeJobs } from './library.svelte.js';
 /** A group in a folder's list: album, enough of one is there; ask, only a little of it, or a
  *  compilation; own, songs that go each to its own album; home, tracks an album in Library
  *  lacks; kept, the folder kept together. whole: every track is there, and nothing is left over.
- * @typedef {{ key: string, kind: 'album' | 'ask' | 'own' | 'home' | 'kept', title?: string, artist?: string, year?: number | null, type?: string | null, has: number, of: number, files: number, twice: number, whole: boolean, fault?: string | null }} Pile */
+ * @typedef {{ key: string, kind: 'album' | 'ask' | 'own' | 'home' | 'kept', title?: string, artist?: string, year?: number | null, type?: string | null, has: number, of: number, files: number, twice: number, whole: boolean, mark?: number, fault?: string | null }} Pile */
 /** What is kept of a folder (loose_rows.py).
  * @typedef {{ again?: boolean, piles?: Pile[], loose?: { files: number, ready: number, look: number, fault?: string | null } | null, went?: number, already?: number, twice?: number, left?: number, aside?: number, on?: number, taken?: number }} Loose */
 /** A single song: where it goes, if anywhere of its own (to), and the albums it is on.
  * @typedef {{ file: string, title: string | null, artist: string | null, album?: string | null, found?: boolean, asis?: boolean, to?: 'stay' | [Way, string] | null, albums?: { album: string, title: string, year: number | null }[], stray?: boolean, score?: number | null }} Song */
-/** @typedef {{ way: Way, name: string, songs: Song[], look: Song[] }} Singles */
+/** mark: the songs as they are shown, for what is asked of them.
+ * @typedef {{ way: Way, mark: number, name: string, songs: Song[], look: Song[] }} Singles */
 /** @typedef {{ album: string, title: string, artist: string, year: number | null, type: string | null, has: number }} Card */
 /** @typedef {{ release: string, date: string, country: string, media: string, says: string }} Release */
 /** @typedef {{ id: string, on: boolean[], rest: number, says: string, media: string, only: string, date: string, far: boolean, releases: Release[] }} Version */
 /** near: where the folder has a missing track, under another group.
  * @typedef {{ disc: number, track: number, title: string, artist: string, file: string | null, twice: string[], near?: { file: string, under: string } | null }} Track */
-/** A group opened. chosen: the album its files are taken to be from, or own or home.
- * @typedef {{ key: string, kind: Pile['kind'], mark: number, files: number, title?: string, artist?: string, year?: number | null, cards: Card[], own: { songs: number, albums: number } | null, chosen: string, release: string, version: string, versions: Version[], tracks: Track[], rest: string[], second: number, folder?: string, songs?: Song[], look?: Song[] }} Group */
+/** A group opened. chosen: the album its files are taken to be from, or own or home; home: of
+ *  tracks an album in Library lacks, what that one is called.
+ * @typedef {{ key: string, kind: Pile['kind'], mark: number, files: number, title?: string, artist?: string, year?: number | null, cards: Card[], home?: string | null, own: { songs: number, albums: number } | null, chosen: string, release: string, version: string, versions: Version[], tracks: Track[], rest: string[], second: number, folder?: string, songs?: Song[], look?: Song[] }} Group */
 /** A file that could be on a track. @typedef {{ file: string, on: number | null, under: string, second: boolean }} Could */
 
 /** The single songs, among a folder's groups. */
@@ -90,7 +92,7 @@ async function write(at, body, what) {
   say(what, { label: 'Undo', go: () => takeBack(result.data.job.id, what) });
   return true;
 }
-/** Some of a folder's groups, each as it was seen (mark), or of its single songs. @param {number} proposal @param {{ rows?: { key: string, mark?: number }[], songs?: string[], way?: Way }} body @param {string} what */
+/** Some of a folder's groups, each as it was seen (mark), or of its single songs. @param {number} proposal @param {{ rows?: { key: string, mark?: number }[], songs?: string[], way?: Way, mark?: number }} body @param {string} what */
 export const writeGroups = (proposal, body, what) => write(`/api/proposals/${proposal}/sort`, body, what);
 /** Every complete album, or every song that was recognised, of a library's folders. @param {number} library @param {'albums' | 'songs'} which @param {string} what */
 export const writeAll = (library, which, what) => write(`/api/libraries/${library}/sort`, { what: which }, what);
@@ -104,7 +106,8 @@ export async function listLeft(proposal, name) {
 }
 
 /** Something of a group changed: what its files are from, the release of it, or the file on a
- *  track. The group as it is then; null where that wasn't kept, and why was said.
+ *  track. The group as it is then, or none where nothing of it is to do that way; null where that
+ *  wasn't kept, and why was said.
  *  @param {number} proposal @param {Record<string, any>} change @returns {Promise<{ row: Group | null } | null>} */
 export async function choose(proposal, change) {
   const result = await api(`/api/proposals/${proposal}/sort/choose`, change);

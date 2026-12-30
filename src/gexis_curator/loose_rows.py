@@ -8,8 +8,9 @@ back, or the library got songs it has too. Kept with its proposal, in detail:
 - says: what the user said of it (piles.Says); said_before, that before the last thing said, where
   that can be taken back in one go;
 - asked: the jobs that are to write some of it, each with those files;
-- after: by the job that wrote a group, its files that were on no track of what it went as. They
-  are single songs while it is written, and since: an Undo gives them back to the group;
+- after: by the job that wrote a group, its files that didn't go: rest, those on no track of what
+  it went as, single songs while it is written and since; twice, the second files of what went.
+  An Undo gives both back to the group;
 - faults: why a group wasn't written, by its key;
 - done: the files that went, each with its job; and went_as, each with the album it went to as
   part of, or "" where it went elsewhere.
@@ -249,7 +250,7 @@ class LooseBook:
         names = [n for n in left if n not in marked and n not in on]
         sound, home = self._sound(number, name), self._there(library, fresh)
         jobs = {*self.asked(detail), *(str(job) for job in done.values())}
-        after = [f for job, fs in (detail.get("after") or {}).items() if job in jobs for f in fs]
+        stayed = [a for job, a in (detail.get("after") or {}).items() if job in jobs]
         piles = piled(
             each,
             self.limits(number),
@@ -260,7 +261,8 @@ class LooseBook:
             home.lacking,
             # What is on its way is another file of a song all the same, whatever it goes to.
             {**{f: went_as.get(f) for f in done}, **dict.fromkeys(on)},
-            after,
+            [f for a in stayed for f in a["rest"]],
+            {f: goes for a in stayed for f, goes in a["twice"].items()},
         )
         return Folder(found, each, piles, sound, done, aside, on)
 
