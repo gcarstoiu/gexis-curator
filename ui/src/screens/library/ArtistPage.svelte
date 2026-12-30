@@ -15,6 +15,7 @@
   import OneNameSheet from './OneNameSheet.svelte';
   import { go } from '../../lib/router.svelte.js';
   import { startedOf } from '../../lib/jobNames.js';
+  import { icon } from '../../lib/actions.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { coverShown, coverMissed } from '../../lib/albums.svelte.js';
   import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed, loadArtists, loadArtist, artists, creditedOf, initials, shade } from '../../lib/artists.svelte.js';
@@ -22,8 +23,8 @@
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** id: its MusicBrainz artist, where its albums name one.
    * @type {{ name: string, id?: string, albums: Album[], who?: import('../../lib/artists.svelte.js').Artist, from: string,
-   *   back: () => void, openAlbum: (folder: string) => void, select: (folders: string[]) => void }} */
-  let { name, id = '', albums, who, from, back, openAlbum, select } = $props();
+   *   back: () => void, openAlbum: (folder: string) => void, select: (folders: string[]) => void, refresh: (mbid: string) => void }} */
+  let { name, id = '', albums, who, from, back, openAlbum, select, refresh } = $props();
   let asking = $state(false);
   let singles = $state(false);
   let typesOpen = $state(false);
@@ -41,7 +42,8 @@
     if (seenEnded >= 0 && ended !== seenEnded) untrack(loadArtists);
     seenEnded = ended;
   });
-  let picBroken = $state(false);
+  // The picture that didn't come, by its address: a new one is tried.
+  let broken = $state('');
   // Its biographies' text, and the user's own pictures in its folder: read as it opens, and
   // again as the list comes anew.
   let whole = $state.raw(/** @type {import('../../lib/artists.svelte.js').Artist | null} */ (null));
@@ -88,7 +90,8 @@
       : `Kept in the curator: ${name} has no folder of its own.${shownWith.length ? ` Also written into the folder of ${andList(shownWith)}, shown with ${name}. Put back, on this page, removes it.` : ` Written into an album’s folder only when the album is shown with ${name}.`}`,
   );
   const mbid = $derived(who?.mbid || id || own.map((a) => a.mbartist).find((m) => m) || '');
-  const pic = $derived(who && !picBroken ? artistPicture(who) : null);
+  const picUrl = $derived(who ? artistPicture(who) : null);
+  const pic = $derived(picUrl === broken ? null : picUrl);
 
   /** @param {Album} a */
   const readable = (a) => a.files - a.unreadable;
@@ -184,7 +187,7 @@
 <div class="ap-page">
   <button type="button" class="lb-goback" onclick={back}>‹ {from}</button>
   <div class="ap-head">
-    {#if pic}<img class="ap-big" src={pic} alt={'Picture of ' + name} onerror={() => (picBroken = true)} />{:else}<div class="ap-big is-none" aria-hidden="true">No picture</div>{/if}
+    {#if pic}<img class="ap-big" src={pic} alt={'Picture of ' + name} onerror={() => (broken = pic)} />{:else}<div class="ap-big is-none" aria-hidden="true">No picture</div>{/if}
     <div class="cq-stack" style="gap: 10px; min-width: 0;">
       <div class="cq-row" style="justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
         <h2 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{name}</h2>
@@ -210,7 +213,7 @@
       {#if mbid && who}
         <div class="ta-defaults" role="group" aria-label="Shown for {name}">
           <div class="ta-def">
-            {#if pic}<img class="ta-face" src={pic} alt="" onerror={() => (picBroken = true)} />{:else}<span class="ta-face" style="background: {shade(name)};" aria-hidden="true">{initials(name)}</span>{/if}
+            {#if pic}<img class="ta-face" src={pic} alt="" onerror={() => (broken = pic)} />{:else}<span class="ta-face" style="background: {shade(name)};" aria-hidden="true">{initials(name)}</span>{/if}
             <span><strong>Picture</strong><span class="ta-src">{picSays}</span></span>
             <button type="button" class="cq-btn cq-btn--quiet ta-small" disabled={who?.state === 'writing'} onclick={() => (changing = true)}>Change</button>
           </div>
@@ -224,7 +227,8 @@
       {/if}
       <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
         <button type="button" class="cq-btn cq-btn--primary" disabled={!own.length} onclick={() => select(own.map((a) => a.folder))}>Select albums</button>
-        {#if mbid}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (finding = true)}>Find a picture…</button>{/if}
+        {#if mbid}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (finding = true)}>Find a picture…</button>
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => refresh(mbid)}><span class="cq-btnico">{@html icon('refresh')}</span>Refresh</button>{/if}
         {#if who && who.state !== 'writing' && ((who.detail?.written ?? []).length || (who.wrote ?? []).length || comes.length)}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
       </div>
       {#if !mbid}<p class="cq-hint" style="margin: 0;">Its facts, picture and the rest of its discography need its MusicBrainz artist, which none of its albums’ files name yet: Identify again on one of them finds it.</p>{/if}

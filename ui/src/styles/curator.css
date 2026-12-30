@@ -54,6 +54,8 @@
 .cq-app .cq-btn--primary { color: var(--ink-on-accent); }
 .cq-btn--quiet { background: var(--fill); color: var(--ink); box-shadow: var(--ring-ink); }
 .cq-btn--ghost { background: transparent; color: var(--ink-muted); }
+/* An action's icon before its name. */
+.cq-btnico svg { width: 18px; height: 18px; display: block; }
 .cq-btn:active { background: var(--fill-press); }
 .cq-btn--primary:active { background: var(--accent-lms-press); }
 /* Delete from disk, the one act the curator can't undo (decision 0087): the only red there is, as amber is "needs you". */
