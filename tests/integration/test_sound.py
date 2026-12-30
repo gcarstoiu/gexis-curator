@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
 
+import mutagen
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
@@ -580,3 +581,34 @@ async def test_a_large_folder_is_refreshed_a_piece_at_a_time(large: Client, tmp_
     kept = large.app[SOUND_KEY].sound.get(1, "Podcast")
     assert kept is not None and kept["state"] == "proposed"
     assert kept["sound"]["tracks"]["01.mp3"]["wrote"]["bpm"] == [120]
+
+
+@pytest.mark.parametrize("known", [True, False])
+async def test_a_mood_that_came_with_the_files_stays(
+    client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, known: bool
+) -> None:
+    """Heard, but not surely enough to be the curator's, in an album analysed before what it wrote
+    was noted. known: whether its write says what it added."""
+    store, two = fresh.Store(tmp_path / "fresh"), tmp_path / "music" / "Two"
+    track = mutagen.File(str(two / "01 a.flac"))
+    assert track is not None
+    track["MOOD"] = ["Sad"]
+    track.save()
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    heard = {"track": {"moods": {"mood_happy": 0.9, "mood_sad": 0.55}}}
+    (tmp_path / "heard.json").write_text(json.dumps(heard))
+    await client.post("/api/libraries/1/sound", json={"folders": ["Two"]})
+    await idle(client)
+    before = several.read(two / "01 a.flac")
+    assert before["mood"] == ["Sad", "Happy"]
+    app = client.app
+    found = app[SOUND_KEY].sound.get(1, "Two")
+    assert found is not None
+    for each in found["sound"]["tracks"].values():
+        each.pop("wrote", None)
+    app[SOUND_KEY].sound.keep(1, "Two", "proposed", found["sound"])
+    if not known:
+        monkeypatch.setattr(sound, "_added_by", lambda _found: {})
+    came = await refreshed(client, store, "Two")
+    assert came["changes"] == [] and several.read(two / "01 a.flac") == before

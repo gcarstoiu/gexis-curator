@@ -461,3 +461,43 @@ async def test_what_changed_while_it_looked_is_left(of: Setup) -> None:
     before = of.now(BAND)
     assert hooks.record(job, BAND, "done", found)["state"] == "not done"
     assert of.now(BAND) == before and of.store.of(99) == {}
+
+
+@pytest.mark.parametrize("first", ["picture", "bio"])
+async def test_the_users_files_come_back_in_either_order(of: Setup, first: str) -> None:
+    """Both replaced, one refresh after the other, and each undone by itself."""
+    band = of.music / "Band"
+    (band / "Folder.jpg").write_bytes(drawn(300, 200))
+    (band / "artist.nfo").write_bytes(OWN_NFO)
+    of.has(BAND, NEW, picture=drawn(900))
+    await of.looked_up(BAND)
+    before = of.files()
+    jobs = {t: await of.refresh(BAND, t, mine=True) for t in ("picture", "bio")}
+    left = "bio" if first == "picture" else "picture"
+    assert await of.undo(BAND, jobs[first])
+    assert of.stands(BAND, jobs[left]) == [left]
+    assert (of.files()["Band/artist.nfo"] == OWN_NFO) is (first == "bio")
+    assert await of.undo(BAND, jobs[left])
+    assert of.files() == before
+
+
+async def test_two_undone_at_once(of: Setup) -> None:
+    """The second waits for the first."""
+    of.has(BAND, OLD, picture=drawn(300))
+    await of.looked_up(BAND)
+    before = of.files()
+    of.has(BAND, NEW, picture=drawn(900))
+    jobs = [await of.refresh(BAND, topic) for topic in ("picture", "bio")]
+    asked = [refresh_undone(of.service, 1, BAND, job, ALL) for job in reversed(jobs)]
+    assert None not in asked
+    of.client.app[SCHEDULER_KEY].poke()
+    await idle(of.client)
+    assert of.files() == before
+
+
+async def test_a_biography_file_in_an_unknown_encoding(of: Setup) -> None:
+    nfo = b'<?xml version="1.0" encoding="utf8mb4"?><artist><biography>x</biography></artist>'
+    (of.music / "Band" / "artist.nfo").write_bytes(nfo)
+    of.has(BAND, NEW, picture=drawn(900))
+    job = await of.refresh(BAND)
+    assert of.stands(BAND, job) and of.files()["Band/artist.nfo"] == nfo

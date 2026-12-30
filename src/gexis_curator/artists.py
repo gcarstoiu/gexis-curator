@@ -576,7 +576,7 @@ def _bio_in(path: Path) -> str:
 
     try:
         return (ElementTree.parse(path).findtext("biography") or "").strip()  # noqa: S314
-    except OSError, ValueError, ElementTree.ParseError:
+    except OSError, ValueError, LookupError, ElementTree.ParseError:
         return ""
 
 
@@ -1602,7 +1602,11 @@ def refresh_undone(
     None where nothing of them stands any more, or its files are being written just now."""
     found = service.artists.one(library, mbid)
     topics = [t for t in TOPICS if t in topics and _stands(found, job, t)]
-    if found is None or not topics or found["state"] == "writing":
+    if found is None or not topics:
+        return None
+    if found["state"] == "writing" and str(found["id"]) not in service.jobs.pending_subjects(
+        [f"{library}:you"]
+    ):
         return None
     service.artists.set(found["id"], "writing", found["detail"])
     params = {"library": library, "action": "undo", "of": job, "topics": topics, "artists": 1}
@@ -1620,7 +1624,9 @@ def _as_before(
     def beside(of: Mapping[str, Any]) -> list[Any]:
         files = [w for w in of.get("written") or [] if w["name"] not in {*names, NFO}]
         hand = sorted({*(of.get("by_hand") or [])} - {*topics})
-        return [hand, files, *(of.get(t) for t in TOPICS if t not in topics)]
+        told = "bio" in topics or "bio" in written_topics(of)
+        own = [f for f in of.get("replaced") or [] if stands_for(str(f["name"])) not in names]
+        return [hand, told, own, files, *(of.get(t) for t in TOPICS if t not in topics)]
 
     moved = was.get("written_in") and was["written_in"] != detail.get("written_in")
     if {*record["topics"]} <= {*topics} and beside(detail) == beside(was) and not moved:

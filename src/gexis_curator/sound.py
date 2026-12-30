@@ -347,7 +347,7 @@ def _wrote(
     sound = kept["sound"]
     if kept["state"] == "part":
         return dict(sound.get("wrote") or {})
-    added = _styles_written(found)
+    added = _added_by(found)
     return {
         name: track["wrote"]
         if "wrote" in track
@@ -357,24 +357,24 @@ def _wrote(
     }
 
 
-def _styles_written(found: Mapping[str, Any] | None) -> dict[str, list[str]]:
-    """The styles that an album's writes that still stand added to its files' genres, as far as
-    what they changed is kept (standing.py)."""
+def _added_by(found: Mapping[str, Any] | None) -> dict[str, dict[str, list[str]]]:
+    """The styles and moods that an album's writes that still stand added to its files' genres
+    and moods, as far as what they changed is kept (standing.py)."""
 
     def listed(value: Any) -> list[str]:
         return [str(v) for v in (value if isinstance(value, list) else [value]) if v]
 
-    out: dict[str, list[str]] = {}
+    out: dict[str, dict[str, list[str]]] = {}
     if found is None:
         return out
     under = (found["detail"].get(BEFORE) or {}).get("each") or []
     for chosen in (found["chosen"], *((level or {}).get("chosen") for level in under)):
         for change in (chosen or {}).get("changes") or [] if (chosen or {}).get("sound") else []:
-            mine = out.setdefault(str(change["file"]), [])
+            mine = out.setdefault(str(change["file"]), {"genre": [], "mood": []})
             for tag in change["tags"]:
-                if tag["field"] == "genre":
+                if tag["field"] in mine:
                     had = listed(tag["from"])
-                    mine += [v for v in listed(tag["to"]) if v not in had]
+                    mine[tag["field"]] += [v for v in listed(tag["to"]) if v not in had]
     return out
 
 

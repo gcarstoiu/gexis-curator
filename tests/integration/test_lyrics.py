@@ -434,3 +434,47 @@ async def test_a_refresh_taken_up_again_still_says_what_it_found(
         assert came["state"] == ("waiting" if n == 1 else "proposed")
         assert store.of(7)["Album"]["changes"][0]["n"] == n
         assert hooks.again(job, "Album") is (n == 1)
+
+
+async def test_a_refresh_undone_isnt_offered_again(
+    setup: tuple[Client, Lrclib], tmp_path: Path
+) -> None:
+    client, lrclib = setup
+    store, album = fresh.Store(tmp_path / "fresh"), tmp_path / "music" / "Album"
+    await client.post("/api/lyrics?profile=1", json={"on": True})
+    await client.post("/api/libraries/1/lyrics", json={})
+    await idle(client)
+    before = held(album)
+    lrclib.now["Spoken"] = {"syncedLyrics": OTHER}
+    await undone(client, (await refreshed(client, store))["job"])
+    assert held(album) == before
+    assert (await (await client.get("/api/libraries/1/lyrics")).json())["albums"] == 0
+    await client.post("/api/libraries/1/lyrics", json={})
+    await idle(client)
+    assert held(album) == before
+
+
+async def test_a_refresh_leaves_notes_and_fuller_lyrics(
+    setup: tuple[Client, Lrclib], tmp_path: Path
+) -> None:
+    """A .txt that is no lyrics; lyrics of more than twice the lines, as with a translation; and
+    the same ones with their times written another way."""
+    client, lrclib = setup
+    store, album = fresh.Store(tmp_path / "fresh"), tmp_path / "music" / "Album"
+    notes = b"Recorded in a hall in Lisbon, 3 May 1998.\r\n"
+    for name in ("02 Spoken.txt", "04 Kept.txt"):
+        (album / name).write_bytes(notes)
+    lines = [f"[00:00.{n}0] line {n}\nand its translation\n" for n in range(1, 6)]
+    full = "".join(lines).encode()
+    (album / "01 Sung.lrc").write_bytes(full)
+    lrclib.now |= {"Kept": {"syncedLyrics": OTHER}}
+    came = await refreshed(client, store)
+    assert (album / "04 Kept.lrc").read_text() == OTHER + "\n"
+    assert MediaFile(str(album / "02 Spoken.mp3")).lyrics == "words"
+    assert (album / "02 Spoken.txt").read_bytes() == (album / "04 Kept.txt").read_bytes() == notes
+    assert (album / "01 Sung.lrc").read_bytes() == full
+    assert came["changes"][0]["n"] == 2
+    # Asked again, nothing is new, however the times are written.
+    lrclib.now["Kept"] = {"syncedLyrics": OTHER.replace("[00:", "[0:").replace("0]", "]")}
+    came = await refreshed(client, store)
+    assert came["changes"] == [] and came["same"] == {"lyrics": 4}

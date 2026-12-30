@@ -49,6 +49,8 @@ HELD = ("review", "working", "applying", "editing")
 # Of those, the ones that wait in Identify; the others are kept for later (asked.py).
 IDENTIFYING = ("review", "working")
 _WORD = re.compile(r"<\d+:\d{1,2}(?:\.\d{1,3})?>")
+# A time in brackets, however a program writes it.
+_TIME = re.compile(r"\[(\d+):(\d{1,2})(?:[.:,](\d{1,3}))?\]")
 
 
 def asked_again(
@@ -160,8 +162,26 @@ class _Track:
         frames = tags.getall("SYLT") if hasattr(tags, "getall") else []  # type: ignore[union-attr]
         if frames and not self.words:
             self.words = [("", _of_frame(frames[0]))]
-        synced = bool(frames) or any(is_synced(w) for _, w in self.words)
-        self.has = "synced" if synced else "plain" if self.words else ""
+        self.framed, self.names = bool(frames), {ext for ext, _ in self.beside}
+
+    @property
+    def has(self) -> str:
+        synced = self.framed or any(is_synced(w) for _, w in self.words)
+        return "synced" if synced else "plain" if self.words else ""
+
+    def leave_notes(self, text: str) -> None:
+        """A .txt file that says neither what was found nor what else the track has is no lyrics
+        but a note, as of a recording: it stays, and counts for nothing."""
+        for ext, words in list(self.beside):
+            others = [w for e, w in self.words if e != ext]
+            if ext.endswith(".txt") and not any(_much_the_same(words, o) for o in [text, *others]):
+                self.beside.remove((ext, words))
+                self.words = [(e, w) for e, w in self.words if e != ext]
+
+    def fuller(self, text: str) -> bool:
+        """Whether what was found is a step back: at most half as many lines as there are."""
+        there = max((_lines(w) for _, w in self.words), default=0)
+        return there > 2 and 2 * _lines(text) <= there
 
     def others(self, text: str, state: str) -> list[str]:
         """What it has that isn't these words. Plain ones in a .txt file beside synced ones
@@ -188,19 +208,36 @@ class _Track:
             for ext, words in stay
             if not _alike(words, text, state)
         ]
-        if not stay:
-            out.append({"ext": ".lrc" if state == "synced" else ".txt", "text": text + "\n"})
+        new = ".lrc" if state == "synced" else ".txt"
+        if not stay and new not in self.names:
+            out.append({"ext": new, "text": text + "\n"})
         return out + [{"ext": ext, "text": None, "over": True} for ext in gone]
 
 
 def _alike(one: str, other: str, state: str) -> bool:
-    """Whether two texts are the same words, and the same times for synced ones; white space
-    is no difference."""
+    """Whether two texts are the same words, and the same times for synced ones, however these
+    are written; white space is no difference."""
 
     def bare(text: str) -> str:
-        return "".join((lines_only(text) if state == "synced" else text).split())
+        if state != "synced":
+            return "".join(text.split())
+        lines = (_TIME.sub(at, line.strip()) for line in text.splitlines())
+        return "".join(lines_only("\n".join(lines)).split())
+
+    def at(time: re.Match[str]) -> str:
+        return f"[{int(time[1])}:{int(time[2])}.{(time[3] or '').ljust(3, '0')[:2]}]"
 
     return bare(one) == bare(other)
+
+
+def _much_the_same(one: str, other: str) -> bool:
+    """Whether at least half of the words of one text are in another."""
+    words, theirs = (set(re.findall(r"\w+", _TIME.sub("", t).lower())) for t in (one, other))
+    return 2 * len(words & theirs) >= len(words)
+
+
+def _lines(text: str) -> int:
+    return sum(1 for line in text.splitlines() if re.search(r"\w", _TIME.sub("", line)))
 
 
 _CALLED = {"": "No lyrics", "synced": "Synced lyrics", "plain": "Plain lyrics"}
@@ -260,8 +297,16 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
             text = None
         if there is not None:
             state = str(found["state"])
+            if text:
+                there.leave_notes(text)
+                has = there.has
             others = there.others(text, state) if text else []
-            if not text or (has == "synced" and state != "synced") or (there.words and not others):
+            if (
+                not text
+                or (has == "synced" and state != "synced")
+                or (there.words and not others)
+                or there.fuller(text)
+            ):
                 same += 1
                 if has == "synced" or (has and text):
                     found["state"] = "kept" if has == "synced" else "plain kept"
@@ -536,7 +581,9 @@ def lyrics_hooks(service: LyricsService, one: OneGo, store: fresh.Store | None =
             # What a run of its own proposes belongs to the run that found it.
             job["params"].get("group") or job["id"] if job["params"].get("held") else job["id"],
         )
-        service.lyrics.keep(library, folder, "proposed", tracks)
+        was = service.lyrics.get(library, folder) if fresh.asked(job["params"]) else None
+        stood = was is not None and was["state"] in ("proposed", "nothing")
+        service.lyrics.keep(library, folder, "nothing" if stood else "proposed", tracks)
         return {"state": "proposed", "files": sum(1 for c in changes if c["tags"])}
 
     def again(job: dict[str, Any], folder: str) -> bool:

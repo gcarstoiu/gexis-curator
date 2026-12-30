@@ -460,15 +460,15 @@ def wrote_before(
     found: Mapping[str, Any],
     styles: list[list[Any]],
     level: str,
-    added: list[str] | None,
+    added: Mapping[str, list[str]] | None,
 ) -> dict[str, list[Any]]:
-    """What an analysis from before that was noted wrote to one file. added: the styles, where
-    what was written says them."""
+    """What an analysis from before that was noted wrote to one file. added: the styles and
+    moods, where what was written says them."""
     out: dict[str, list[Any]] = {
         "bpm": [round(float(found["bpm"]))],
-        "mood": moods_sure(found, "any"),
-        "genre": styles_sure(styles, level) if added is None else added,
-        "unsure": ["genre"] if added is None else [],
+        "mood": moods_sure(found, level) if added is None else added["mood"],
+        "genre": styles_sure(styles, level) if added is None else added["genre"],
+        "unsure": ["genre", "mood"] if added is None else [],
     }
     if "bgate" in (found.get("keys") or {}):
         out["initial_key"] = [notation(found["keys"]["bgate"])]
