@@ -1857,7 +1857,30 @@ def _one(
 def _new_lyrics(album: Album, p: dict[str, Any]) -> None:
     for side in p.get("sidecars") or []:
         path = p["dest"].with_suffix(str(side["ext"]))
-        _new_file(album, path, str(side["text"]).encode("utf-8"))
+        data = None if side["text"] is None else str(side["text"]).encode("utf-8")
+        if side.get("over") and path.is_file():
+            _other_lyrics(album, path, data)
+        elif data is not None:
+            _new_file(album, path, data)
+
+
+def _other_lyrics(album: Album, path: Path, data: bytes | None) -> None:
+    """A lyrics file replaced by a refresh, or taken away (None) where one of the other ending
+    has its place; what it held is kept for Undo."""
+    held = path.read_bytes()
+    if path.is_symlink() or held == data:
+        return
+    old = hashlib.sha256(held).hexdigest()
+    if data is None:
+        detail = {"replaced": old, "rights": writing.rights(path)}
+        record = album.keep("file", path, path, detail, pieces={old: held})
+        path.unlink()
+        album.written(record, path, {"sha_after": None})
+        return
+    record = album.keep("file", path, path, {"replaced": old}, pieces={old: held})
+    with album.written_anew(path, path):
+        writing.write_new(path, data, path, over=True)
+    album.written(record, path, {"sha_after": hashlib.sha256(data).hexdigest()})
 
 
 def _file(p: dict[str, Any], album: Album, cover: bytes | None, v23: bool) -> None:

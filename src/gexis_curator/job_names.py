@@ -69,6 +69,15 @@ _ACTS = {
 }
 
 
+# The same as parts of a refresh, which look for what is there already too (decision 0131).
+_AFRESH = {
+    "covers": "Refresh covers of",
+    "tags": "Refresh release tags of",
+    "lyrics": "Refresh lyrics of",
+    "sound": "Refresh sound analysis of",
+}
+
+
 def _rows(params: Mapping[str, Any]) -> str:
     """What of mixed folders a job writes (decision 0129): albums, single songs."""
     each = (int(params.get("rows") or 0), "album"), (int(params.get("songs") or 0), "single song")
@@ -82,6 +91,8 @@ def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
             act = "Copy" if params.get("copies") else "Move"
             return act, f"{_rows(params)} into the library"
         return "Write tags to", _rows(params)
+    if params.get("refresh") and params.get("find") in _AFRESH:
+        return _AFRESH[str(params["find"])], albums
     if params.get("find") in _ACTS:
         return _ACTS[str(params["find"])], albums
     if params.get("cover_only"):
@@ -169,6 +180,8 @@ def named(kind: str, params: Mapping[str, Any], total: int) -> dict[str, str]:
         act, what = "Download", "the mood and style models"
     elif kind == "artists":
         act, what = "Look up pictures and biographies for", n
+        if params.get("refresh"):
+            act = "Refresh pictures and biographies of"
     elif kind == "artist-files":
         back = params.get("action") == "remove"
         act = "Put back" if back else "Write pictures and biographies for"

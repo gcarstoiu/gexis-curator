@@ -49,6 +49,14 @@ def asked(params: Mapping[str, Any]) -> Asked | None:
     return Asked(str(said["group"]), bool(said.get("mine"))) if said else None
 
 
+def by_hand(found: Mapping[str, Any] | None) -> list[str]:
+    """The fields of an album edited by hand, as its proposal says."""
+    if found is None:
+        return []
+    waits = (found.get("chosen") or {}).get("by_hand") or []
+    return sorted({*((found.get("detail") or {}).get("hand") or []), *waits})
+
+
 # What a find says of an album or an artist -------------------------------------------------
 
 
