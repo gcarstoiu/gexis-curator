@@ -187,6 +187,29 @@ class Store:
             "CREATE TABLE IF NOT EXISTS came (job INTEGER, subject TEXT, at REAL, said TEXT,"
             " PRIMARY KEY (job, subject))"
         )
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS runs (name TEXT PRIMARY KEY, library INTEGER, at REAL,"
+            " said TEXT)"
+        )
+
+    def keep_run(self, name: str, library: int, said: Mapping[str, Any]) -> None:
+        """A refresh: what of, and its jobs by what each looks for."""
+        self.conn.execute(
+            "INSERT INTO runs VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET"
+            " said = excluded.said",
+            (name, library, time.time(), json.dumps(said)),
+        )
+
+    def run(self, name: str) -> tuple[int, dict[str, Any]] | None:
+        row = self.conn.execute("SELECT library, said FROM runs WHERE name = ?", (name,)).fetchone()
+        return (int(row[0]), json.loads(row[1])) if row else None
+
+    def last(self, library: int) -> str | None:
+        """A library's latest refresh."""
+        row = self.conn.execute(
+            "SELECT name FROM runs WHERE library = ? ORDER BY at DESC LIMIT 1", (library,)
+        ).fetchone()
+        return str(row[0]) if row else None
 
     def note(self, job: int, subject: str, said: Mapping[str, Any]) -> None:
         self.conn.execute(
@@ -203,6 +226,7 @@ class Store:
         """What is older than a refresh is shown for goes, and its pictures with it."""
         old = (now or time.time()) - KEPT_FOR
         self.conn.execute("DELETE FROM came WHERE at < ?", (old,))
+        self.conn.execute("DELETE FROM runs WHERE at < ?", (old,))
         with contextlib.suppress(OSError):
             for path in _files(self.pictures):
                 if path.stat().st_mtime < old:

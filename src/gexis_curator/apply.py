@@ -2183,15 +2183,23 @@ async def undo_job(request: web.Request) -> web.Response:
     of = service.jobs.get(int(request.match_info["job"]))
     if of is None or of["kind"] != "apply":
         return refuse("not found", NO_JOB, 404)
+    return await put_back(request, of, body.get("folder"))
+
+
+async def put_back(
+    request: web.Request, of: dict[str, Any], folder: str | None = None
+) -> web.Response:
+    """What an apply job changed put back by a job of its own, or why it can't be."""
+    service = request.app[APPLY_KEY]
     if of["state"] in ("queued", "running", "paused"):
         return refuse(
             "running", "that apply hasn’t finished yet. Put it back once it has finished.", 409
         )
     folders = service.undo.folders(of["id"])
-    if body.get("folder") is not None:
-        folders = [f for f in folders if f == body["folder"]]
+    if folder is not None:
+        folders = [f for f in folders if f == folder]
     if not folders:
-        one = body.get("folder") is not None
+        one = folder is not None
         return refuse(
             "nothing",
             (
@@ -2209,11 +2217,11 @@ async def undo_job(request: web.Request) -> web.Response:
         isn't deleted."""
         later: dict[str, str] = {}
         # Of one album alone, another of the same run may have been written on top of it.
-        if body.get("folder") is not None or service.undo.written_since(of["id"]):
+        if folder is not None or service.undo.written_since(of["id"]):
             after = since(service, of, folders)
             later = {f: _first(service, after[f]) for f in folders if not after[f].apart}
         why = ""
-        if body.get("folder") is not None and not later:
+        if folder is not None and not later:
             # Looked at whole as its turn comes; here only as far as a click can wait for.
             records = service.undo.records(of["id"], folders[0])[0]
             library = service.libraries.found(int(of["params"]["library"]))

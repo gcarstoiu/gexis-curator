@@ -1300,6 +1300,20 @@ class Scheduler:
                     self.jobs.pause_for(number, why)
                 del self.halted[number]
 
+    async def change(self, number: int, action: str) -> None:
+        """A job paused, resumed or cancelled. The unit in progress always finishes."""
+        state = {"pause": "paused", "resume": "queued", "cancel": "cancelled"}[action]
+        self.jobs.set_state(number, state)
+        self.halted.pop(number, None)
+        said = {"pause": "paused", "resume": "resumed", "cancel": "cancelled"}[action]
+        changed = self.jobs.get(number)
+        name = job_names.said(changed["name"]) if changed else "a job"
+        log.info("Job %d %s: %s", number, said, name, extra={"job": number})
+        if action == "cancel" and number not in self.under_way:
+            await self.has_stopped(number)
+        self.poke()
+        self.repace()  # its lanes that wait end now, and what it held is let go of
+
     def poke(self) -> None:
         """Look for work now: a job was added or resumed."""
         self.wake.set()
@@ -2169,19 +2183,8 @@ async def change_job(request: web.Request) -> web.Response:
         return refuse(
             "state", f"that job {now}, so it can’t be {verb}. Reload the page.", 409, state=state
         )
-    scheduler.jobs.set_state(
-        number, {"pause": "paused", "resume": "queued", "cancel": "cancelled"}[action]
-    )
-    scheduler.halted.pop(number, None)
-    said = {"pause": "paused", "resume": "resumed", "cancel": "cancelled"}[action]
-    changed = scheduler.jobs.get(number)
-    name = job_names.said(changed["name"]) if changed else "a job"
-    log.info("Job %d %s: %s", number, said, name, extra={"job": number})
-    if action == "cancel" and number not in scheduler.under_way:
-        await scheduler.has_stopped(number)
-    scheduler.poke()
-    scheduler.repace()  # its lanes that wait end now, and what it held is let go of
-    return web.json_response({"job": changed})
+    await scheduler.change(number, action)
+    return web.json_response({"job": scheduler.jobs.get(number)})
 
 
 # What a unit came to, as the sheet of the action it is of counts it (decision 0107).
