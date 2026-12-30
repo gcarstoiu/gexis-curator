@@ -168,7 +168,7 @@ export function betterFor(a, b) {
   return a.kbps > b.kbps ? quality(a) : '';
 }
 
-const WROTE = /** @type {Record<string, string>} */ ({ identify: 'tags', rename: 'names', covers: 'cover', lyrics: 'lyrics', sound: 'tempo, key and moods', edit: 'edits', clean: 'old tags removed' });
+const WROTE = /** @type {Record<string, string>} */ ({ identify: 'tags', tags: 'tags', rename: 'names', covers: 'cover', lyrics: 'lyrics', sound: 'tempo, key and moods', edit: 'edits', clean: 'old tags removed' });
 /** What the curator wrote to a copy that can still be undone. @param {Copy} c */
 export function writtenLine(c) {
   const words = [...new Set((c.wrote ?? []).map((w) => WROTE[w] ?? 'changes'))];

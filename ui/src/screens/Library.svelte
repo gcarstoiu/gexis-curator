@@ -566,7 +566,7 @@
       return { id, label, says, done: (!miss || go === null) && !(id === 'health' && a.wrong) && !(id === 'rename' && a.stays), btn, go, off: busy || coming };
     });
   });
-  const NAMES = /** @type {Record<string, string>} */ ({ ...Object.fromEntries(ACTIONS.map(([id, label]) => [id, label])), edit: 'Edit together', names: 'One name' });
+  const NAMES = /** @type {Record<string, string>} */ ({ ...Object.fromEntries(ACTIONS.map(([id, label]) => [id, label])), edit: 'Edit together', names: 'One name', tags: 'Titles, credits and dates' });
 
   /** The artist's page: the album's, or one of those it is credited to (decision 0080). @param {string} [name] */
   function byArtist(name) {
