@@ -69,13 +69,6 @@ _ACTS = {
     "sound": "Analyse the sound of",
     "tags": "Look up release tags for",
 }
-# What a refresh asks for again of artists (decision 0131), by what a source gives.
-_OF_ARTISTS = {"picture": "pictures", "background": "pictures", "bio": "biographies"}
-
-
-def _refreshed(topics: Iterable[str]) -> str:
-    asked = dict.fromkeys(_OF_ARTISTS[t] for t in _OF_ARTISTS if t in set(topics))
-    return _listed(list(asked) or ["pictures", "biographies"])
 
 
 def _rows(params: Mapping[str, Any]) -> str:
@@ -189,8 +182,6 @@ def named(kind: str, params: Mapping[str, Any], total: int) -> dict[str, str]:
         act, what = "Download", "the mood and style models"
     elif kind == "release-tags":
         act, what = "Look up release tags for", n
-    elif kind == "artists" and (again := params.get("refresh")):
-        act, what = f"Refresh {_refreshed(again.get('topics') or ())} of", n
     elif kind == "artists":
         act, what = "Look up pictures and biographies for", n
         if params.get("refresh"):

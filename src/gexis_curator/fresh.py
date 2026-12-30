@@ -129,7 +129,7 @@ def pixels(data: bytes) -> int:
 def _print(data: bytes) -> list[bool]:
     """How a picture's brightness goes from left to right, in 8 rows of 8 steps."""
     image = _opened(data).convert("L").resize((9, 8))
-    each = list(image.getdata())
+    each = image.tobytes()
     return [each[9 * y + x] < each[9 * y + x + 1] for y in range(8) for x in range(8)]
 
 
