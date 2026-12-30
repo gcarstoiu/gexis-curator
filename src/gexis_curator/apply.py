@@ -18,7 +18,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import standing, trail, twice, undoing
+from . import fresh, standing, trail, twice, undoing
 from .along import artists_folder
 from .answers import worked_out
 from .body import (
@@ -50,6 +50,7 @@ from .players import ID3_DEFAULT
 from .proposals import (
     IN_PREVIEW,
     MATCH_KEY,
+    PICKED,
     PREVIEWED,
     TEMPLATE,
     USABLE,
@@ -150,6 +151,27 @@ class ApplyService:
         ).fetchall()
         return any(folder in self.undo.folders(int(row[0])) for row in rows)
 
+    def picked(self, library: int, folder: str) -> bool:
+        """Whether the cover an album has is one chosen or uploaded by hand: as was noted when
+        it was written, else by the last cover written that can be undone (decision 0131)."""
+        found = self.proposals.find(library, folder)
+        if found is not None and found["detail"].get(PICKED):
+            return True
+        last = next((w for w in written_to(self, library, folder) if _wrote_cover(w.result)), None)
+        return last is not None and self._by_hand(last, found)
+
+    def _by_hand(self, write: Write, found: Mapping[str, Any] | None) -> bool:
+        """Whether a cover written was the user's: written by itself, or with an edit."""
+        if write.result.get("cover_only"):
+            return True
+        detail = (found or {}).get("detail") or {}
+        now = {"applied_by": detail.get("applied_by"), "chosen": (found or {}).get("chosen")}
+        levels = [now, *(detail.get(standing.BEFORE) or {}).get("each", [])]
+        return any(
+            level and level.get("applied_by") == write.job and _chosen_cover(level)
+            for level in levels
+        )
+
     def poke(self, request: web.Request) -> None:
         if SCHEDULER_KEY in request.app:
             request.app[SCHEDULER_KEY].poke()
@@ -181,6 +203,19 @@ class ApplyService:
         go, waited for all of them (George's log of 25 December 2026)."""
         own = str(library["id"])
         return own if self._waits([own, f"{own}:you"], folders) else f"{own}:copy"
+
+
+def _wrote_cover(result: Mapping[str, Any]) -> bool:
+    return "covers" in (result.get("wrote") or [result.get("what")])
+
+
+def _chosen_cover(level: Mapping[str, Any]) -> bool:
+    return bool((level.get("chosen") or {}).get("cover_path"))
+
+
+def _noted(detail: Mapping[str, Any], picked: bool) -> dict[str, Any]:
+    """An album's detail that says whether its cover was chosen by hand."""
+    return {k: v for k, v in detail.items() if k != PICKED} | ({PICKED: True} if picked else {})
 
 
 def _cover(cover: dict[str, Any] | None, caa_on: bool) -> dict[str, Any] | None:
@@ -292,6 +327,10 @@ def _cover_written(
             service.undo.marked(detail.get("results", []))
         why = detail.get("reason") if isinstance(detail, dict) else str(detail)
         return {"state": "not applied", "reason": why}
+    before = service.picked(library, folder)
+    if found:
+        found = {**found, "detail": _noted(found["detail"], True)}
+        service.proposals.set_state(found["id"], found["state"], found["detail"])
     if "files" in detail:
         service.libraries.moved(
             library, folder, detail["to"], detail["files"], cover_file(detail["names"])
@@ -310,6 +349,7 @@ def _cover_written(
         "what": "covers",
         "wrote": ["covers"],
         **{k: detail.get(k) for k in keep},
+        **({PICKED: True} if before else {}),
     }
 
 
@@ -335,6 +375,7 @@ def written_all(chosen: Mapping[str, Any], tags_only: bool) -> list[str]:
     if chosen.get("together") is not None:
         return ["together"]
     found = [
+        ("tags", chosen.get("tags")),
         ("sound", chosen.get("sound")),
         ("lyrics", chosen.get("lyrics")),
         ("edit", chosen.get("by_hand")),
@@ -610,9 +651,12 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         )
         album = service.libraries.album(library["id"], folder) or {}
         # A cover chosen by hand and written stays: no other is fetched over it (0064). One
-        # that identifying found, as it did before decision 0098, is Covers' to look for.
-        kept = found["detail"].get("was") in ("sure", "picked") or (
-            not found["chosen"].get("cover_path") and service.hand_cover(library["id"], folder)
+        # that identifying found, as it did before decision 0098, is Covers' to look for. A
+        # refresh has minded that already (decision 0131).
+        again = fresh.asked(job["params"]) is not None
+        kept = not again and (
+            found["detail"].get("was") in ("sure", "picked")
+            or (not found["chosen"].get("cover_path") and service.hand_cover(library["id"], folder))
         )
         if job["params"].get("tags_only") and not (copy or move):
             # Use (decision 0079): the release's tags only, each file where it is. A clean
@@ -672,6 +716,8 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             "cover_path": found["chosen"].get("cover_path"),
             "by_hand": bool(found["chosen"].get("by_hand")),
             "moves_only": found["chosen"].get("together") is not None,
+            # None is made of what the tracks carry, where only tags are looked up again.
+            "no_cover": again or bool(found["chosen"].get("tags")),
             "id3v23": (landing.get("id3") or ID3_DEFAULT) == "2.3",
             "cover_file": album.get("cover"),
             "user_agent": USER_AGENT,
@@ -810,6 +856,13 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 # Another folder's files put with it change what the album is: the next match
                 # takes it again.
                 seen = ""
+        # Whether the cover it had was the user's, for Undo, and the one it has now is.
+        covered = bool(
+            (detail.get("cover") and not detail.get("cover_of")) or detail.get("covered")
+        )
+        had = bool((found or {}).get("detail", {}).get(PICKED))
+        had = had or (covered and service.picked(library, folder))
+        picked = _chosen_cover({"chosen": chosen}) if covered else had
         used_up = None
         # How many files it has, with those set aside as damaged: the library says of how many
         # it holds the rest (decision 0127).
@@ -819,7 +872,11 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         if found:
             # Fields edited by hand stay edited when the album is matched again (0040).
             by_hand = (found.get("chosen") or {}).get("by_hand") or []
-            hand = sorted(set(found["detail"].get("hand") or []) | set(by_hand))
+            hand = sorted(
+                (set(found["detail"].get("hand") or []) | set(by_hand))
+                # Those a refresh was told to write all the same are the release's again.
+                - set(chosen.get("freed") or [])
+            )
             # What Use left for Rename stays with the album until its files get their names.
             rest = found["detail"].get("for_rename")
             if detail.get("tags_only"):
@@ -831,12 +888,9 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 told = set(chosen["told"])
                 used_up = rest
                 rest = {**rest, "left": [f for f in rest["left"] if f not in told]}
+            gone = ("pre_edit", "before_edit", "was", "at", "for_rename", "hand", HELD_BY)
             kept = {
-                **{
-                    k: v
-                    for k, v in found["detail"].items()
-                    if k not in ("pre_edit", "before_edit", "was", "at", "for_rename", HELD_BY)
-                },
+                **_noted({k: v for k, v in found["detail"].items() if k not in gone}, picked),
                 **({"for_rename": rest} if rest else {}),
                 # What the album was before this was written, for Undo (decision 0082).
                 standing.BEFORE: standing.before_write(found, was),
@@ -914,6 +968,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             **read,
             # What of Use's it has used, for the next Rename once this one is undone.
             **({"for_rename": used_up} if used_up else {}),
+            **({PICKED: True} if covered and had else {}),
         }
 
     return Hooks(prepare=prepare, record=record, found=one.found)
@@ -1601,11 +1656,34 @@ def undo_hooks(service: ApplyService) -> Hooks:
         library, of = job["params"]["library"], job["params"]["of"]
         # Together: a stop in between would leave the album put back and still listed as it was.
         with whole(service.proposals.conn):
+            now = folder
             if "home" in detail:
-                return _taken_out(service, library, of, folder, detail)
-            return _put_back(service, job, folder, detail)
+                came, now = _taken_out(service, library, of, folder, detail), detail["to"]
+            else:
+                came = _put_back(service, job, folder, detail)
+            _cover_as_it_was(service, library, now, service.jobs.result(of, folder) or {}, came)
+            return came
 
     return Hooks(prepare=prepare, record=record, known=known)
+
+
+def _cover_as_it_was(
+    service: ApplyService,
+    library: int,
+    folder: str,
+    applied: Mapping[str, Any],
+    came: Mapping[str, Any],
+) -> None:
+    """Whose the cover is that an album has once one is undone: by the last of its covers that
+    still stands, else as it was before the one undone."""
+    found = service.proposals.find(library, folder)
+    if found is None or came["state"] != "undone" or not _wrote_cover(applied):
+        return
+    detail = _noted(found["detail"], False)
+    service.proposals.set_state(found["id"], found["state"], detail)
+    covers = [w for w in written_to(service, library, folder) if _wrote_cover(w.result)]
+    if service.picked(library, folder) if covers else applied.get(PICKED):
+        service.proposals.set_state(found["id"], found["state"], _noted(detail, True))
 
 
 def _has_it(service: ApplyService, library: int, folder: str, at: str) -> bool:

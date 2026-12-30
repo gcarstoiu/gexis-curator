@@ -89,6 +89,8 @@ KINDS: Mapping[str, str] = {
     "models": "gexis_curator.analysis:download_models",
     # Phase 17: an album's lyrics, from LRCLIB.
     "lyrics": "gexis_curator.lyrics:look_up",
+    # Decision 0131: what the release an album's files name says now.
+    "release-tags": "gexis_curator.releases:look_up",
     # Decision 0087: one copy of a release that is there twice, deleted from the disk.
     "delete-copies": "gexis_curator.deleting:delete_copy",
     # Decision 0113: an album's files played from beginning to end; nothing is written.
@@ -1022,6 +1024,8 @@ FINDS: Mapping[str, str] = {
     # Rows of a folder of loose tracks (decision 0129): what a release changes in its songs is
     # looked up where it isn't known, and written.
     "sort": "song-tags",
+    # The tags of the release the files name, asked for again (decision 0131).
+    "tags": "release-tags",
 }
 # How many albums an action writes at once (decision 0110), but for those with a pace of their
 # own: old tags are cleared where they are, so albums on different disks don't wait for one
@@ -1033,7 +1037,17 @@ LANES: Mapping[str, int] = {"clean": 3, "health": 2}
 GENTLE = 10
 # The kinds whose units are albums of a library: two never work on one at once.
 ALBUMS = frozenset(
-    {"apply", "undo", "edit", "sound", "lyrics", "song-tags", "delete-copies", "album-artist"}
+    {
+        "apply",
+        "undo",
+        "edit",
+        "sound",
+        "lyrics",
+        "song-tags",
+        "release-tags",
+        "delete-copies",
+        "album-artist",
+    }
 )
 # The kinds that write into a library's files: one unit at a time, whatever the job.
 WRITING = frozenset({"apply", "artist-files", "album-artist"})

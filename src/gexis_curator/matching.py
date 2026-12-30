@@ -519,15 +519,25 @@ FANART_ALBUMS = "https://webservice.fanart.tv/v3/music/albums/{}"
 AUDIODB_ALBUM = "https://www.theaudiodb.com/api/v2/json/lookup/album_mb/{}"
 
 
-def _cover_elsewhere(source: str, group: str, keys: Mapping[str, Any]) -> dict[str, str] | None:
+# What a service answers that has nothing: any other than this and 200 is one that failed.
+_NOTHING = 404
+
+
+def _cover_elsewhere(
+    source: str, group: str, keys: Mapping[str, Any], strict: bool = False
+) -> dict[str, str] | None:
     """fanart.tv's best-liked cover or TheAudioDB's, for a release group; None when it has
-    none or couldn't be asked (the next source in the order is tried)."""
+    none or couldn't be asked (the next source in the order is tried). strict: one that
+    couldn't be asked fails the album, so that no later source's takes the place of its."""
+    name = "fanart.tv" if source == "fanart" else "TheAudioDB"
     try:
         if source == "fanart":
             response = _session().get(
                 FANART_ALBUMS.format(group), timeout=30, headers={"api-key": keys["fanart"]}
             )
             if response.status_code != 200:
+                if strict and response.status_code != _NOTHING:
+                    raise Failed(f"{name} answered HTTP {response.status_code}")
                 return None
             album = ((response.json() or {}).get("albums") or {}).get(group) or {}
             covers = sorted(album.get("albumcover") or [], key=lambda c: -int(c.get("likes") or 0))
@@ -537,6 +547,8 @@ def _cover_elsewhere(source: str, group: str, keys: Mapping[str, Any]) -> dict[s
                 AUDIODB_ALBUM.format(group), timeout=30, headers={"X-API-KEY": keys["theaudiodb"]}
             )
             if response.status_code != 200:
+                if strict and response.status_code != _NOTHING:
+                    raise Failed(f"{name} answered HTTP {response.status_code}")
                 return None
             found = (response.json() or {}).get("lookup") or []
             url = (
@@ -544,7 +556,9 @@ def _cover_elsewhere(source: str, group: str, keys: Mapping[str, Any]) -> dict[s
                 if found and isinstance(found[0], dict)
                 else ""
             )
-    except ValueError, OSError, AttributeError, TypeError:
+    except (ValueError, OSError, AttributeError, TypeError) as error:
+        if strict:
+            raise Failed(f"{name} couldn’t be asked ({type(error).__name__})") from error
         return None
     return {"source": source, "url": url, "thumbnail": url} if url.startswith("https://") else None
 
@@ -566,7 +580,8 @@ def choose_cover(candidate: Mapping[str, Any], params: Mapping[str, Any]) -> dic
             and keys.get(source)
             and candidate.get("release_group")
         ):
-            found = _cover_elsewhere(source, str(candidate["release_group"]), keys)
+            strict = bool(params.get("refresh"))
+            found = _cover_elsewhere(source, str(candidate["release_group"]), keys, strict)
             if found:
                 return found
     return None
