@@ -112,7 +112,7 @@
     return field || (own ? NAME[e.kind] : '');
   };
   const sections = $derived(KINDS.map(([kind, name]) => ({ kind, name, all: (run?.changes ?? []).filter((e) => e.kind === kind) })).filter((s) => s.all.length));
-  const standing = $derived([...(run?.changes ?? []), ...(run?.kept ?? [])].filter((e) => e.stands).length + (run?.more ?? 0));
+  const standing = $derived(run?.standing ?? 0);
   const undoing = $derived(Object.keys(refresh.waits).length > 0);
 
   // How many of a list show, and which long texts show whole.
@@ -163,7 +163,7 @@
 {#snippet button(/** @type {Entry} */ e, /** @type {boolean} */ own)}
   {@const waits = e.id in refresh.waits}
   {@const label = waits ? (refresh.waits[e.id] ? 'Writing…' : 'Undoing…') : e.stands ? 'Undo' : own ? 'Use this instead' : 'Use it again'}
-  <button type="button" class="cq-btn cq-btn--quiet rf-act" aria-disabled={waits ? 'true' : undefined} aria-label="{label}: {e.title}" onclick={() => !waits && (e.stands ? undoOne(e) : useOne(e))}>{label}</button>
+  {#if e.stands && !e.can && !waits}<span class="cq-hint rf-act">Can’t be undone any more</span>{:else}<button type="button" class="cq-btn cq-btn--quiet rf-act" aria-disabled={waits ? 'true' : undefined} aria-label="{label}: {e.title}" onclick={() => !waits && (e.stands ? undoOne(e) : useOne(e))}>{label}</button>{/if}
 {/snippet}
 
 {#snippet named(/** @type {Entry} */ e)}

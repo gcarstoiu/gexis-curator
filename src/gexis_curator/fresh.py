@@ -227,6 +227,12 @@ class Store:
             (job, subject, time.time(), json.dumps(said)),
         )
 
+    def rehoused(self, job: int, old: str, new: str) -> None:
+        """An album a finished job wrote is known by another folder now (Jobs.rehoused)."""
+        self.conn.execute(
+            "UPDATE OR REPLACE came SET subject = ? WHERE job = ? AND subject = ?", (new, job, old)
+        )
+
     def of(self, job: int) -> dict[str, dict[str, Any]]:
         """What a job found, by the subject, in the order it did."""
         rows = self.conn.execute("SELECT subject, said FROM came WHERE job = ? ORDER BY at", (job,))

@@ -71,6 +71,10 @@ from .undo import AGAIN, UndoStore
 log = logging.getLogger(__name__)
 
 
+def _untold(_job: int, _old: str, _new: str) -> None:
+    """No one keeps anything by the folders of a job's albums."""
+
+
 def _always() -> bool:
     return True
 
@@ -104,6 +108,9 @@ class ApplyService:
     limits: Callable[[int], Limits] = _limits
     # What is kept of folders of loose tracks (decision 0129). Set the same way.
     book: LooseBook = field(default=None)  # type: ignore[assignment]
+    # Told of an album a finished job wrote that is known by another folder now: what a refresh
+    # found is kept by it (fresh.Store). Set the same way.
+    rehoused: Callable[[int, str, str], None] = _untold
 
     def free(self, library: int, chosen: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Those of these albums that aren't held back as damaged."""
@@ -1494,6 +1501,7 @@ def _taken_out(
             if (at, new) != (theirs, to):
                 service.undo.rehoused(number, theirs, at)
                 service.jobs.rehoused(number, theirs, at, new)
+                service.rehoused(number, theirs, at)
                 moved[number] = at
             at = new
     if now != home:

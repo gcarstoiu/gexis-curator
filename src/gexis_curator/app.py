@@ -411,6 +411,7 @@ def create_app(
         limits=app[MATCH_KEY].limits,
     )
     app[MATCH_KEY].picked = app[APPLY_KEY].picked
+    app[APPLY_KEY].rehoused = store.rehoused
     # The rows of folders of loose tracks, and the jobs that write them (decision 0129).
     book = loose_rows.LooseBook(
         app[MATCH_KEY].proposals,

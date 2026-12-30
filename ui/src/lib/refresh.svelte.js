@@ -17,9 +17,9 @@ import { fail, failed, takeBack } from './toast.svelte.js';
  * @typedef {{ kind: Kind, state: 'waiting' | 'going' | 'done' | 'stopped', done: number, total: number, new: number, same: number,
  *   kept: number, failed: { why: string, n: number }[] }} Came
  * @typedef {{ id: string, kind: Kind, title: string, artist: string, source: string, rows: { field: string, was: string, to: string }[],
- *   before: string | null, after: string | null, stands: boolean, n: number }} Entry stands: whether the source's is in place now.
+ *   before: string | null, after: string | null, stands: boolean, can: boolean, n: number }} Entry stands: whether the source's is in place now; can: whether that can be undone still.
  * @typedef {{ group: string, state: 'going' | 'done' | 'stopped', mine: boolean, of: Scope['of'], name: string, done: number, total: number,
- *   kinds: Came[], changes: Entry[], kept: Entry[], more: number }} Refresh
+ *   kinds: Came[], changes: Entry[], kept: Entry[], more: number, standing: number }} Refresh more: not listed; standing: how many can be undone, listed or not.
  */
 
 /** What each kind is called, in the order they are asked for and shown. */
@@ -181,7 +181,7 @@ export const undoOne = (e) => change('undo', { id: e.id }, { [e.id]: false }, `$
 /** The source's in place of the user's own, or of one undone. @param {Entry} e */
 export const useOne = (e) => change('use', { id: e.id }, { [e.id]: true }, `${e.title} stays as it is`);
 /** All of it. */
-export const undoAll = () => change('undo', {}, Object.fromEntries([...(run?.changes ?? []), ...(run?.kept ?? [])].filter((e) => e.stands).map((e) => [e.id, false])), 'It wasn’t undone');
+export const undoAll = () => change('undo', {}, Object.fromEntries([...(run?.changes ?? []), ...(run?.kept ?? [])].filter((e) => e.can).map((e) => [e.id, false])), 'It wasn’t undone');
 
 export async function stopRefresh() {
   refresh.stopping = true;

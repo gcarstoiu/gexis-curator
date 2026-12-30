@@ -765,6 +765,30 @@ class Jobs:
         ).fetchall()
         return {int(row[0]) for row in rows}
 
+    def taken_back(self, job: int) -> set[str]:
+        """The albums of a finished job that were put back since, wherever that was asked for."""
+        rows = self.conn.execute(
+            "SELECT u.subject FROM jobs j JOIN units u ON u.job_id = j.id WHERE j.kind = 'undo'"
+            " AND json_extract(j.params, '$.of') = ? AND u.state = 'done'"
+            " AND json_extract(u.result, '$.state') IN ('undone', 'partly undone')",
+            (job,),
+        ).fetchall()
+        return {str(row[0]) for row in rows}
+
+    def renamed_since(self, library: int, job: int) -> dict[str, str]:
+        """The folders albums of a library went to after a job, by those they had."""
+        out: dict[str, str] = {}
+        for old, new in self.conn.execute(
+            "SELECT u.subject, json_extract(u.result, '$.to') AS new FROM units u JOIN jobs j"
+            " ON j.id = u.job_id WHERE j.id > ? AND j.kind = 'apply'"
+            " AND json_extract(j.params, '$.library') = ? AND json_type(u.result) = 'object'"
+            " AND json_extract(u.result, '$.state') = 'applied' AND new IS NOT NULL"
+            " AND new != u.subject ORDER BY j.id",
+            (job, library),
+        ).fetchall():
+            out[str(old)] = str(new)
+        return out
+
     def results(self, job: int) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             "SELECT seq, subject, state, result, error FROM units WHERE job_id = ? ORDER BY seq",
