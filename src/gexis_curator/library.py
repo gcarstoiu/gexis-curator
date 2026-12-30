@@ -2317,7 +2317,7 @@ def queue_check(
 _WROTE = {
     "apply": ("applied",),
     "undo": ("undone", "partly undone"),
-    "artist-files": ("written", "removed"),
+    "artist-files": ("written", "removed", "undone"),
     "album-artist": ("written", "removed"),
     "delete-copies": ("deleted", "partly deleted"),
 }

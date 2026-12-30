@@ -62,6 +62,7 @@ from .artists import (
     album_artists,
     bio_written,
     files_of,
+    given_way,
     keep_own,
     keep_picture,
     listed_in,
@@ -1122,11 +1123,7 @@ async def _keep_artist(
     detail["by_hand"] = sorted({*(detail.get("by_hand") or []), topic})
     detail["write_error"] = None
     if given:
-        # In place of what gave way there under that name before: not in another folder.
-        now_kept = {(g["folder"], g["name"]) for g in given}
-        earlier = detail.get("replaced") or []
-        before = [g for g in earlier if (g["folder"], g["name"]) not in now_kept]
-        detail["replaced"] = [*before, *given]
+        detail["replaced"] = given_way(detail.get("replaced"), given)
     # Nothing is written beside them either, nor over one the curator wrote there before.
     stays = [] if replace else own
     if stays:

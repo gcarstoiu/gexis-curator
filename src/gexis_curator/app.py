@@ -390,7 +390,7 @@ def create_app(
         "pick": pick_hooks(app[MATCH_KEY]),
         "edit": edit_hooks(app[MATCH_KEY], one, store),
         "release-tags": releases.tag_hooks(app[MATCH_KEY], one, store),
-        "artists": artists.artist_hooks(app[artists.ARTISTS_KEY]),
+        "artists": artists.artist_hooks(app[artists.ARTISTS_KEY], store),
         "artist-files": artists.file_hooks(app[artists.ARTISTS_KEY]),
         "album-artist": artists.album_hooks(app[artists.ARTISTS_KEY]),
     }
