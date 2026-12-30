@@ -530,9 +530,12 @@ def fake_sound(subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
         "keys": {p: ["A", "minor", 0.9] for p in analysis.PROFILES},
         "moods": {"mood_happy": 0.95, "mood_sad": 0.1},
     }
+    # Other values than those, for a refresh (test_sound.py).
+    other = marks.parent / "heard.json"
+    heard = json.loads(other.read_text()) if other.exists() else {}
     stored = {
-        "tracks": dict.fromkeys(names, track),
-        "styles": [["Rock---Indie Rock", 0.5]],
+        "tracks": {name: {**track, **heard.get("track", {})} for name in names},
+        "styles": heard.get("styles", [["Rock---Indie Rock", 0.5]]),
         "models": True,
     }
     result = analysis.analyse_album(subject, {**params, "stored": stored}, slots)

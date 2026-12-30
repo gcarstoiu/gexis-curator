@@ -18,14 +18,14 @@ import shutil
 import subprocess
 import sys
 import wave
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import mutagen
 from mediafile import MediaFile
 
-from . import mend, several
+from . import fresh, mend, several
 from .editing import edit_album, tracks_of
 from .proposals import TEMPLATE
 from .slots import SlotClient
@@ -444,6 +444,124 @@ def wanted(path: Path, found: Mapping[str, Any], styles: list[str], level: str) 
     return out
 
 
+# What a refresh calls each field, and another value of it.
+FIELDS = {
+    "bpm": ("Tempo", "Another tempo"),
+    "initial_key": ("Key", "Another key"),
+    "mood": ("Moods", "Other moods"),
+    "genre": ("Styles", "Other styles"),
+}
+# What the curator wrote to a file, by the field: every value of its own so far. "unsure": the
+# fields where that is only worked out from an analysis kept before it was noted.
+Wrote = Mapping[str, list[Any]]
+
+
+def wrote_before(
+    found: Mapping[str, Any],
+    styles: list[list[Any]],
+    level: str,
+    added: Mapping[str, list[str]] | None,
+) -> dict[str, list[Any]]:
+    """What an analysis from before that was noted wrote to one file. added: the styles and
+    moods, where what was written says them."""
+    out: dict[str, list[Any]] = {
+        "bpm": [round(float(found["bpm"]))],
+        "mood": moods_sure(found, level) if added is None else added["mood"],
+        "genre": styles_sure(styles, level) if added is None else added["genre"],
+        "unsure": ["genre", "mood"] if added is None else [],
+    }
+    if "bgate" in (found.get("keys") or {}):
+        out["initial_key"] = [notation(found["keys"]["bgate"])]
+    return out
+
+
+def _with(wrote: Wrote, more: Mapping[str, list[Any]]) -> dict[str, list[Any]]:
+    return {**wrote, **{f: list(dict.fromkeys([*wrote.get(f, []), *more[f]])) for f in more}}
+
+
+def _added_to(path: Path, want: Mapping[str, Any]) -> dict[str, list[Any]]:
+    """The curator's own of what is to be written to a file (wanted)."""
+    listed = several.read(path) if want else {}
+    return {
+        f: [v for v in to if v not in (listed.get(f) or [])] if isinstance(to, list) else [to]
+        for f, to in want.items()
+    }
+
+
+def _own(now: list[str], wrote: Wrote, field: str) -> list[str]:
+    """What of a file's moods or genres isn't the curator's. Its styles come after those the
+    file had: where it isn't sure, only those at the end are taken for its own, and never all."""
+    theirs = wrote.get(field) or []
+    if field not in wrote.get("unsure", []):
+        return [v for v in now if v not in theirs]
+    at = len(now)
+    while at > 1 and now[at - 1] in theirs:
+        at -= 1
+    return now[:at]
+
+
+class _Afresh:
+    """One file in a refresh: what is written to it (want), with what it has now (changes); what
+    stays though the analysis says otherwise (kept): edited by hand, or a tempo or key that
+    isn't the curator's; and what the curator wrote to it by then (wrote)."""
+
+    def __init__(
+        self,
+        path: Path,
+        found: Mapping[str, Any],
+        styles: list[str],
+        level: str,
+        wrote: Wrote,
+        hand: Sequence[str],
+        mine: bool,
+    ) -> None:
+        media = MediaFile(str(path))
+        listed = several.read(path)
+        self.want: dict[str, Any] = {}
+        self.changes: dict[str, tuple[Any, Any]] = {}
+        self.kept: dict[str, tuple[Any, Any]] = {}
+        ours: dict[str, list[Any]] = {}
+        single = {
+            "bpm": round(float(found["bpm"])) if tempo_sure(found, level) else None,
+            "initial_key": notation(found["keys"]["bgate"]) if key_sure(found, level) else None,
+        }
+        for field, value in single.items():
+            now = getattr(media, field) or None
+            if value is None or value == now:
+                continue
+            if mine or now is None or (now in wrote.get(field, []) and field not in hand):
+                self.want[field], self.changes[field] = value, (now, value)
+                ours[field] = [value]
+            else:
+                self.kept[field] = (now, value)
+        for field, new in (("mood", moods_sure(found, level)), ("genre", styles)):
+            has = [str(v) for v in listed.get(field) or []]
+            own = _own(has, wrote, field)
+            ours[field] = [v for v in has if v not in own]
+            to = _added(own, new)
+            if not new or sorted(v.lower() for v in to) == sorted(v.lower() for v in has):
+                continue
+            if mine or not has or field not in hand:
+                self.want[field], self.changes[field] = to, (has, to)
+                ours[field] += [v for v in to if v not in own]
+            else:
+                self.kept[field] = (has, to)
+        unsure = ("unsure", *wrote.get("unsure", []))
+        self.wrote = _with({f: v for f, v in wrote.items() if f not in unsure}, ours)
+
+
+def _entries(tracks: Sequence[Mapping[str, tuple[Any, Any]]]) -> list[dict[str, Any]]:
+    """What a refresh says of an album: each field that is another, and in how many tracks."""
+    rows = []
+    for field, (called, other) in FIELDS.items():
+        each = [t[field] for t in tracks if field in t]
+        if each and all(pair == each[0] for pair in each):
+            rows.append(fresh.row(called, *each[0]))
+        elif each:
+            rows.append(fresh.row(called, f"{len(each):,} tracks", other))
+    return [fresh.entry("sound", rows, n=sum(map(bool, tracks)))] if rows else []
+
+
 def _why_none(part: Mapping[str, Any]) -> str:
     """Why no track of an album could be analysed."""
     said = next((t["disk"] for t in part["tracks"].values() if t.get("disk")), "")
@@ -454,7 +572,7 @@ def _why_none(part: Mapping[str, Any]) -> str:
 def analyse_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """A sound unit: one album analysed, or a piece of it, unless its analysis is kept already,
     then what it would write worked out as an edit on top of what waits in the preview
-    (editing.py)."""
+    (editing.py). In a refresh that takes the place of what the curator wrote before."""
     here = Path(params["root"]) / subject
     names = tracks_of(here, params)
     if not names:
@@ -483,16 +601,40 @@ def analyse_album(subject: str, params: Mapping[str, Any], slots: SlotClient) ->
     level = str(params.get("sure") or "sure")
     styles = styles_sure(sound.get("styles") or [], level)
     tracks: dict[str, Any] = {}
+    again = fresh.asked(params)
+    looked: list[_Afresh] = []
+    heard = dict(sound.get("tracks") or {})
     for name in names:
-        found = (sound.get("tracks") or {}).get(name) or {}
+        found = heard.get(name) or {}
         if "bpm" not in found:
             continue
-        want = wanted(here / name, found, styles, level)
+        wrote = (params.get("wrote") or {}).get(name) or {}
+        if again:
+            hand = params.get("hand") or ()
+            it = _Afresh(here / name, found, styles, level, wrote, hand, again.mine)
+            looked.append(it)
+            want, wrote = it.want, it.wrote
+        else:
+            want = wanted(here / name, found, styles, level)
+            wrote = _with(wrote, _added_to(here / name, want))
+        heard[name] = {**found, "wrote": wrote}
         if want:
             tracks[name] = want
+    sound = {**sound, "tracks": heard}
     token = params.get("token")
+
+    def analysed(edit: dict[str, Any] | None) -> dict[str, Any]:
+        out = {"state": "analysed", "sound": sound, "edit": edit, "token": token}
+        if again:
+            went = (edit or {}).get("state") == "edited"
+            new = _entries([it.changes for it in looked]) if went else []
+            same = sum(1 for it in looked if not it.changes and not it.kept)
+            kept = _entries([it.kept for it in looked])
+            out["fresh"] = fresh.came(new, kept, {"sound": same})
+        return out
+
     if not tracks:
-        return {"state": "analysed", "sound": sound, "edit": None, "token": token}
+        return analysed(None)
     edit = edit_album(
         subject,
         {
@@ -506,7 +648,7 @@ def analyse_album(subject: str, params: Mapping[str, Any], slots: SlotClient) ->
         },
         slots,
     )
-    return {"state": "analysed", "sound": sound, "edit": edit, "token": token}
+    return analysed(edit)
 
 
 def download_models(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:

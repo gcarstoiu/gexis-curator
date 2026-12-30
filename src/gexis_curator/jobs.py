@@ -89,6 +89,8 @@ KINDS: Mapping[str, str] = {
     "models": "gexis_curator.analysis:download_models",
     # Phase 17: an album's lyrics, from LRCLIB.
     "lyrics": "gexis_curator.lyrics:look_up",
+    # Decision 0131: what the release an album's files name says now.
+    "release-tags": "gexis_curator.releases:look_up",
     # Decision 0087: one copy of a release that is there twice, deleted from the disk.
     "delete-copies": "gexis_curator.deleting:delete_copy",
     # Decision 0113: an album's files played from beginning to end; nothing is written.
@@ -754,6 +756,39 @@ class Jobs:
         ).fetchone()
         return json.loads(row[0]) if row and row[0] is not None else None
 
+    def afresh(self, jobs: Sequence[int]) -> set[int]:
+        """Those of these jobs that are a refresh's (decision 0131)."""
+        rows = self.conn.execute(
+            "SELECT id FROM jobs WHERE id IN (SELECT value FROM json_each(?))"
+            " AND json_extract(params, '$.refresh') IS NOT NULL",
+            (json.dumps(list(jobs)),),
+        ).fetchall()
+        return {int(row[0]) for row in rows}
+
+    def taken_back(self, job: int) -> set[str]:
+        """The albums of a finished job that were put back since, wherever that was asked for."""
+        rows = self.conn.execute(
+            "SELECT u.subject FROM jobs j JOIN units u ON u.job_id = j.id WHERE j.kind = 'undo'"
+            " AND json_extract(j.params, '$.of') = ? AND u.state = 'done'"
+            " AND json_extract(u.result, '$.state') IN ('undone', 'partly undone')",
+            (job,),
+        ).fetchall()
+        return {str(row[0]) for row in rows}
+
+    def renamed_since(self, library: int, job: int) -> dict[str, str]:
+        """The folders albums of a library went to after a job, by those they had."""
+        out: dict[str, str] = {}
+        for old, new in self.conn.execute(
+            "SELECT u.subject, json_extract(u.result, '$.to') AS new FROM units u JOIN jobs j"
+            " ON j.id = u.job_id WHERE j.id > ? AND j.kind = 'apply'"
+            " AND json_extract(j.params, '$.library') = ? AND json_type(u.result) = 'object'"
+            " AND json_extract(u.result, '$.state') = 'applied' AND new IS NOT NULL"
+            " AND new != u.subject ORDER BY j.id",
+            (job, library),
+        ).fetchall():
+            out[str(old)] = str(new)
+        return out
+
     def results(self, job: int) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             "SELECT seq, subject, state, result, error FROM units WHERE job_id = ? ORDER BY seq",
@@ -1022,6 +1057,8 @@ FINDS: Mapping[str, str] = {
     # Rows of a folder of loose tracks (decision 0129): what a release changes in its songs is
     # looked up where it isn't known, and written.
     "sort": "song-tags",
+    # The tags of the release the files name, asked for again (decision 0131).
+    "tags": "release-tags",
 }
 # How many albums an action writes at once (decision 0110), but for those with a pace of their
 # own: old tags are cleared where they are, so albums on different disks don't wait for one
@@ -1033,7 +1070,17 @@ LANES: Mapping[str, int] = {"clean": 3, "health": 2}
 GENTLE = 10
 # The kinds whose units are albums of a library: two never work on one at once.
 ALBUMS = frozenset(
-    {"apply", "undo", "edit", "sound", "lyrics", "song-tags", "delete-copies", "album-artist"}
+    {
+        "apply",
+        "undo",
+        "edit",
+        "sound",
+        "lyrics",
+        "song-tags",
+        "release-tags",
+        "delete-copies",
+        "album-artist",
+    }
 )
 # The kinds that write into a library's files: one unit at a time, whatever the job.
 WRITING = frozenset({"apply", "artist-files", "album-artist"})
@@ -1299,6 +1346,20 @@ class Scheduler:
                 if self.jobs.state(number) in RUNNABLE:
                     self.jobs.pause_for(number, why)
                 del self.halted[number]
+
+    async def change(self, number: int, action: str) -> None:
+        """A job paused, resumed or cancelled. The unit in progress always finishes."""
+        state = {"pause": "paused", "resume": "queued", "cancel": "cancelled"}[action]
+        self.jobs.set_state(number, state)
+        self.halted.pop(number, None)
+        said = {"pause": "paused", "resume": "resumed", "cancel": "cancelled"}[action]
+        changed = self.jobs.get(number)
+        name = job_names.said(changed["name"]) if changed else "a job"
+        log.info("Job %d %s: %s", number, said, name, extra={"job": number})
+        if action == "cancel" and number not in self.under_way:
+            await self.has_stopped(number)
+        self.poke()
+        self.repace()  # its lanes that wait end now, and what it held is let go of
 
     def poke(self) -> None:
         """Look for work now: a job was added or resumed."""
@@ -2169,19 +2230,8 @@ async def change_job(request: web.Request) -> web.Response:
         return refuse(
             "state", f"that job {now}, so it can’t be {verb}. Reload the page.", 409, state=state
         )
-    scheduler.jobs.set_state(
-        number, {"pause": "paused", "resume": "queued", "cancel": "cancelled"}[action]
-    )
-    scheduler.halted.pop(number, None)
-    said = {"pause": "paused", "resume": "resumed", "cancel": "cancelled"}[action]
-    changed = scheduler.jobs.get(number)
-    name = job_names.said(changed["name"]) if changed else "a job"
-    log.info("Job %d %s: %s", number, said, name, extra={"job": number})
-    if action == "cancel" and number not in scheduler.under_way:
-        await scheduler.has_stopped(number)
-    scheduler.poke()
-    scheduler.repace()  # its lanes that wait end now, and what it held is let go of
-    return web.json_response({"job": changed})
+    await scheduler.change(number, action)
+    return web.json_response({"job": scheduler.jobs.get(number)})
 
 
 # What a unit came to, as the sheet of the action it is of counts it (decision 0107).

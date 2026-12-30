@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import hashlib
+import itertools
 import logging
 import os
 import re
@@ -665,7 +666,8 @@ def _edit(
                 # MP4 doesn't say what a picture is of: the first is the cover, as players
                 # take it, and one like the new cover needn't be there again.
                 others = [i for i in others[1:] if i.data != cover]
-            media.images = [Image(cover, type=ImageType.front), *others]
+            said = _words_of_its_own(others) if hasattr(id3_tags, "delall") else ""
+            media.images = [Image(cover, desc=said, type=ImageType.front), *others]
         if media.id3v23:
             several.save_v23(media.mgfile, had)  # mediafile's own drops the sort names
         else:
@@ -680,6 +682,14 @@ def _edit(
             raise writing.NotKept("the tags written aren’t found in it")
 
     return edit
+
+
+def _words_of_its_own(others: Sequence[Image]) -> str:
+    """A description for a new front cover that none of a file's other pictures has: ID3 holds
+    one picture by each, and a back cover without one took the new front's place."""
+    taken = {i.desc or "" for i in others}
+    each = itertools.chain(("", "Front cover"), (f"Front cover {n}" for n in itertools.count(2)))
+    return next(said for said in each if said not in taken)
 
 
 def _embedded(plan: list[dict[str, Any]]) -> bytes | None:
@@ -983,7 +993,9 @@ def _applied(
     # With a cover file there already, none is made of the one the tracks carry.
     held = str(params.get("cover_file") or "")
     has_cover = goes.takes(held) if goes is not None else bool(held)
-    keep_cover = None if cover or has_cover or params.get("moves_only") else _embedded(plan)
+    # Nor does a refresh make one of what they had already.
+    alone = params.get("moves_only") or params.get("no_cover")
+    keep_cover = None if cover or has_cover or alone else _embedded(plan)
     album = Album(subject, params, slots, around)
     # Nothing renamed, in place (decision 0079: an edit written at once): the album stays in
     # its folder, its disc folders and its tracks in other folders where they are.
@@ -1857,7 +1869,30 @@ def _one(
 def _new_lyrics(album: Album, p: dict[str, Any]) -> None:
     for side in p.get("sidecars") or []:
         path = p["dest"].with_suffix(str(side["ext"]))
-        _new_file(album, path, str(side["text"]).encode("utf-8"))
+        data = None if side["text"] is None else str(side["text"]).encode("utf-8")
+        if side.get("over") and path.is_file():
+            _other_lyrics(album, path, data)
+        elif data is not None:
+            _new_file(album, path, data)
+
+
+def _other_lyrics(album: Album, path: Path, data: bytes | None) -> None:
+    """A lyrics file replaced by a refresh, or taken away (None) where one of the other ending
+    has its place; what it held is kept for Undo."""
+    held = path.read_bytes()
+    if path.is_symlink() or held == data:
+        return
+    old = hashlib.sha256(held).hexdigest()
+    if data is None:
+        detail = {"replaced": old, "rights": writing.rights(path)}
+        record = album.keep("file", path, path, detail, pieces={old: held})
+        path.unlink()
+        album.written(record, path, {"sha_after": None})
+        return
+    record = album.keep("file", path, path, {"replaced": old}, pieces={old: held})
+    with album.written_anew(path, path):
+        writing.write_new(path, data, path, over=True)
+    album.written(record, path, {"sha_after": hashlib.sha256(data).hexdigest()})
 
 
 def _file(p: dict[str, Any], album: Album, cover: bytes | None, v23: bool) -> None:

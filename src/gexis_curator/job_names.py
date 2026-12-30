@@ -14,6 +14,7 @@ from typing import Any
 # order a job writing several names them.
 WRITES: dict[str, str] = {
     "identify": "release tags",
+    "tags": "release tags",
     "sort": "mixed folders",
     "edit": "edits",
     "names": "one name for an artist",
@@ -66,6 +67,7 @@ _ACTS = {
     "names": "Write one name for an artist in",
     "lyrics": "Look up lyrics for",
     "sound": "Analyse the sound of",
+    "tags": "Look up release tags for",
 }
 
 
@@ -82,6 +84,8 @@ def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
             act = "Copy" if params.get("copies") else "Move"
             return act, f"{_rows(params)} into the library"
         return "Write tags to", _rows(params)
+    if params.get("refresh") and params.get("find") in _ACTS:
+        return f"Refresh {WRITES[str(params['find'])]} of", albums
     if params.get("find") in _ACTS:
         return _ACTS[str(params["find"])], albums
     if params.get("cover_only"):
@@ -136,6 +140,15 @@ def _edit(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     return "Edit", albums
 
 
+def _topics(topics: Iterable[str] | None) -> str:
+    """What of artists a refresh is of: "pictures and biographies"."""
+    of = {"picture", "bio"} if topics is None else set(topics)
+    if "picture" in of:
+        of.discard("background")
+    words = {"picture": "pictures", "background": "backgrounds", "bio": "biographies"}
+    return _listed([word for topic, word in words.items() if topic in of] or ["pictures"])
+
+
 def named(kind: str, params: Mapping[str, Any], total: int) -> dict[str, str]:
     """A job's name: its act, and on what and how many, which the screens set apart."""
     n = _count(total, _UNITS.get(kind, "album"))
@@ -167,8 +180,15 @@ def named(kind: str, params: Mapping[str, Any], total: int) -> dict[str, str]:
         act, what = "Delete", f"{n} from disk"
     elif kind == "models":
         act, what = "Download", "the mood and style models"
+    elif kind == "release-tags":
+        act, what = "Look up release tags for", n
     elif kind == "artists":
         act, what = "Look up pictures and biographies for", n
+        if params.get("refresh"):
+            act = f"Refresh {_topics(params['refresh'].get('topics'))} of"
+    elif kind == "artist-files" and params.get("action") == "undo":
+        # What a refresh brought.
+        act, what = f"Undo {_topics(params.get('topics'))} of", n
     elif kind == "artist-files":
         back = params.get("action") == "remove"
         act = "Put back" if back else "Write pictures and biographies for"

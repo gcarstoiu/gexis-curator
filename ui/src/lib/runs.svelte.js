@@ -6,7 +6,7 @@ import { lib, current } from './library.svelte.js';
 
 /**
  * @typedef {{ key: string, job: number, action: string, state: 'going' | 'done', done: number, total: number,
- *   paused: boolean, written: number, without: number, failed: number, hurt?: number }} Run
+ *   paused: boolean, written: number, without: number, failed: number, hurt?: number, refresh: boolean }} Run
  */
 
 const LIVE = ['running', 'queued', 'paused'];
@@ -24,6 +24,12 @@ export function sawRun(job) {
 
 /** Which of Library's actions a job is, or '' for any other. @param {any} job */
 export const actionOf = (job) => (job?.kind === 'artists' || job?.kind === 'health' ? job.kind : job?.kind === 'apply' ? String(job.params?.find ?? '') : '');
+
+/** Whether a job is part of a refresh, which has a sheet of its own (refresh.svelte.js). @param {any} j */
+export const ofRefresh = (j) => !!j?.params?.refresh;
+
+/** Whether an action runs or waits, other than as part of a refresh. @param {string} action */
+export const goesOn = (action) => lib.jobs.some((j) => LIVE.includes(j.state) && actionOf(j) === action && !ofRefresh(j));
 
 /** What a run's albums or artists came to, by the state each unit names. @param {any} j */
 function counts(j) {
@@ -46,15 +52,17 @@ export const runOfJob = (j) => ({
   done: (j.units?.done ?? 0) + (j.units?.failed ?? 0),
   total: j.units?.total ?? 0,
   paused: j.state === 'paused',
+  refresh: ofRefresh(j),
   ...counts(j),
 });
 
 /** The library's runs: those going, then those done and not looked at yet, the newest of each
- * action. One album's own, from its panel, are its sheet's. @returns {Run[]} */
+ * action. One album's own, from its panel, are its sheet's, and a refresh's are its own.
+ * @returns {Run[]} */
 export function runs() {
   const library = current();
   if (!library) return [];
-  const mine = lib.jobs.filter((j) => String(j.library).split(':')[0] === String(library.id) && actionOf(j) && !j.params?.now);
+  const mine = lib.jobs.filter((j) => String(j.library).split(':')[0] === String(library.id) && actionOf(j) && !j.params?.now && !ofRefresh(j));
   const going = mine.filter((j) => LIVE.includes(j.state)).map(runOfJob);
   /** @type {Set<string>} */
   const had = new Set(going.map((r) => r.action));

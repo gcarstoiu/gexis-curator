@@ -33,6 +33,7 @@ from . import (
     filters,
     finding,
     first_start,
+    fresh,
     jobs,
     keys,
     letting_go,
@@ -51,6 +52,8 @@ from . import (
     playing,
     plugins,
     proposals,
+    refreshing,
+    releases,
     removing,
     sorting,
     sound,
@@ -376,6 +379,8 @@ def create_app(
     app[MATCH_KEY].forms = app[PLAYERS_KEY].forms
     # What Library's actions find is written album by album (decision 0107).
     one = app[ONE_KEY] = one_go.OneGo(app[MATCH_KEY])
+    # What refreshes came to (decision 0131).
+    store = app[fresh.FRESH_KEY] = fresh.Store(config.config_dir / "refresh")
     hooks = {
         "scan": scan_hooks(libraries),
         "report": report_hooks(
@@ -383,8 +388,9 @@ def create_app(
         ),
         "match": match_hooks(app[MATCH_KEY]),
         "pick": pick_hooks(app[MATCH_KEY]),
-        "edit": edit_hooks(app[MATCH_KEY], one),
-        "artists": artists.artist_hooks(app[artists.ARTISTS_KEY]),
+        "edit": edit_hooks(app[MATCH_KEY], one, store),
+        "release-tags": releases.tag_hooks(app[MATCH_KEY], one, store),
+        "artists": artists.artist_hooks(app[artists.ARTISTS_KEY], store),
         "artist-files": artists.file_hooks(app[artists.ARTISTS_KEY]),
         "album-artist": artists.album_hooks(app[artists.ARTISTS_KEY]),
     }
@@ -404,6 +410,8 @@ def create_app(
         marks=app[damage.DAMAGE_KEY].marks,
         limits=app[MATCH_KEY].limits,
     )
+    app[MATCH_KEY].picked = app[APPLY_KEY].picked
+    app[APPLY_KEY].rehoused = store.rehoused
     # The rows of folders of loose tracks, and the jobs that write them (decision 0129).
     book = loose_rows.LooseBook(
         app[MATCH_KEY].proposals,
@@ -435,7 +443,7 @@ def create_app(
         settings,
         config.config_dir / "models" / "essentia",
     )
-    hooks["sound"] = sound.sound_hooks(app[sound.SOUND_KEY], one)
+    hooks["sound"] = sound.sound_hooks(app[sound.SOUND_KEY], one, store)
     # The health check (decision 0113), which plays every file and writes nothing.
     app[playing.HEALTH_KEY] = playing.HealthService(libraries, app[JOBS_KEY], app[MATCH_KEY])
     hooks[playing.KIND] = playing.health_hooks(app[playing.HEALTH_KEY])
@@ -443,7 +451,8 @@ def create_app(
     app[lyrics.LYRICS_KEY] = lyrics.LyricsService(
         lyrics.Lyrics(conn), app[MATCH_KEY], libraries, app[JOBS_KEY], settings, lyrics_api
     )
-    hooks["lyrics"] = lyrics.lyrics_hooks(app[lyrics.LYRICS_KEY], one)
+    hooks["lyrics"] = lyrics.lyrics_hooks(app[lyrics.LYRICS_KEY], one, store)
+    app[refreshing.REFRESH_KEY] = refreshing.service_of(app, store)
     # The folder a library's music comes from (decision 0092).
     app[moving.MOVING_KEY] = moving.MovingService(
         libraries, app[JOBS_KEY], app[MATCH_KEY], app[damage.DAMAGE_KEY]
@@ -567,6 +576,7 @@ def create_app(
     finding.add_routes(app)
     apply.add_routes(app)
     sorting.add_routes(app)
+    refreshing.add_routes(app)
     unread.add_routes(app)
     damage.add_routes(app)
     playing.add_routes(app)

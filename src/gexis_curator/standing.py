@@ -166,13 +166,15 @@ def _without(levels: list[Level | None], at: int, rest: Any) -> list[Level | Non
     above = [dict(level or {}) for level in levels[:at]]
     chosen = gone.get("chosen") or {}
     still, fields = set((before or {}).get("hand") or []), set(chosen.get("by_hand") or [])
+    # Those a refresh wrote over (decision 0131) are by hand again.
+    freed = set(chosen.get("freed") or [])
     had = (before or {}).get("chosen") or {} if _written(before) else {}
     release = chosen.get("release")
     for level in reversed(above):
         # The fields edited by hand have their old values again, but for those edited before it
         # or up to this write too; and the release is no more than what the album had without it.
         still |= set((level.get("chosen") or {}).get("by_hand") or [])
-        if hand := sorted(set(level.pop("hand", None) or []) - (fields - still)):
+        if hand := sorted(set(level.pop("hand", None) or []) - (fields - still) | freed):
             level["hand"] = hand
         theirs = level.get("chosen") or {}
         if release and theirs.get("release") == release != had.get("release"):

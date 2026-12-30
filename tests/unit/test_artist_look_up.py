@@ -476,3 +476,44 @@ def test_an_album_with_several_artists_is_listed_under_each() -> None:
     assert artists.shown_of([("a", "Roof"), ("k", "Kite")], None) == "a"
     assert artists.shown_of([("a", "Roof"), ("k", "Kite")], "k") == "k"
     assert artists.shown_of([("a", "Roof"), ("k", "Kite")], "gone") == "a"
+
+
+def test_a_refresh_asks_only_for_what_it_is_of(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Decision 0131: the biography alone, held against the one there is."""
+    services = Services(
+        {
+            f"https://musicbrainz.org/ws/2/artist/{MBID}": musicbrainz(),
+            "https://www.wikidata.org/": WIKIDATA,
+            "https://en.wikipedia.org/": WIKIPEDIA,
+        }
+    )
+    monkeypatch.setattr(matching, "_session", lambda: services)
+    monkeypatch.setattr(matching, "install_hook", lambda *_: None)
+    there: dict[str, Any] = {
+        **{"root": str(tmp_path), "folder": "", "tracks": False, "topics": ["bio"]},
+        **{"written": [], "files": [], "albums": [], "seen": "x", "chosen": []},
+    }
+    params: dict[str, Any] = {
+        "user_agent": "test",
+        "staging": str(tmp_path / "staging"),
+        "order": {"picture": [], "background": [], "biography": ["wikipedia"]},
+        "keys": {"fanart": "K"},
+        "refresh": {"group": "g", "mine": False, "topics": ["bio"]},
+    }
+
+    def came(text: str, *chosen: str) -> dict[str, Any]:
+        has = {"bio": {"text": text, "source": "Wikipedia"}}
+        asked = {**params, "there": {**there, "has": has, "chosen": [*chosen]}}
+        return artists.look_up(MBID, asked, None)  # type: ignore[arg-type]
+
+    new = came("They were three.")
+    assert new["takes"] == ["bio"] and new["bio"]["text"] == "The Band were a made-up group."
+    [change] = new["fresh"]["changes"]
+    assert (change["topic"], change["source"]) == ("bio", "Wikipedia")
+    same = came("The Band were a made-up group.")
+    assert (same["takes"], same["fresh"]["same"], "bio" in same) == ([], {"bio": 1}, False)
+    kept = came("They were three.", "bio")
+    assert kept["takes"] == [] and [k["topic"] for k in kept["fresh"]["kept"]] == ["bio"]
+    assert not any("fanart" in url or "commons" in url for url, _, _ in services.asked)

@@ -27,7 +27,7 @@ if [ "$(id -u)" = "0" ]; then
     # what a link leads to, another disk, or a file that has a second name somewhere, which can
     # be music. Where it is refused, the service says what to do.
     for name in curator.db curator.db-wal curator.db-shm password artists catalogue covers \
-        find-art logs models plugins undo-images uploads; do
+        find-art logs models plugins refresh undo-images uploads; do
         if [ -e "$CURATOR_CONFIG/$name" ] && [ ! -L "$CURATOR_CONFIG/$name" ]; then
             # A plugin placed by hand stays its owner's, as long as it can be read; not the
             # folder they are in, or none could be installed.

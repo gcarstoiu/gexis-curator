@@ -27,6 +27,7 @@ OWN = (
     "logs",
     "models",
     PLUGINS,
+    "refresh",
     "undo-images",
     "uploads",
 )

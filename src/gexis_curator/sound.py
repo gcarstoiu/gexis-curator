@@ -25,7 +25,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import analysis
+from . import analysis, fresh
 from .answers import worked_out
 from .body import (
     NO_ALBUM,
@@ -43,6 +43,7 @@ from .outside import USER_AGENT
 from .players import ID3_DEFAULT
 from .proposals import IN_PREVIEW, TEMPLATE, WAITS, MatchService, as_it_waits
 from .settings import Settings, asked
+from .standing import BEFORE
 
 SETTING = "sound"
 # A profile's level (decision 0070); the rest of the sound settings stay the curator's.
@@ -336,6 +337,59 @@ class SoundService:
         return None
 
 
+def _wrote(
+    kept: Mapping[str, Any] | None, found: Mapping[str, Any] | None, level: str
+) -> dict[str, dict[str, list[Any]]]:
+    """What the curator wrote to each file of an album (analysis.Wrote), by its analyses so far:
+    as noted with them, else worked out from the last."""
+    if kept is None:
+        return {}
+    sound = kept["sound"]
+    if kept["state"] == "part":
+        return dict(sound.get("wrote") or {})
+    added = _added_by(found)
+    return {
+        name: track["wrote"]
+        if "wrote" in track
+        else analysis.wrote_before(track, sound.get("styles") or [], level, added.get(name))
+        for name, track in (sound.get("tracks") or {}).items()
+        if "bpm" in track
+    }
+
+
+def _added_by(found: Mapping[str, Any] | None) -> dict[str, dict[str, list[str]]]:
+    """The styles and moods that an album's writes that still stand added to its files' genres
+    and moods, as far as what they changed is kept (standing.py)."""
+
+    def listed(value: Any) -> list[str]:
+        return [str(v) for v in (value if isinstance(value, list) else [value]) if v]
+
+    out: dict[str, dict[str, list[str]]] = {}
+    if found is None:
+        return out
+    under = (found["detail"].get(BEFORE) or {}).get("each") or []
+    for chosen in (found["chosen"], *((level or {}).get("chosen") for level in under)):
+        for change in (chosen or {}).get("changes") or [] if (chosen or {}).get("sound") else []:
+            mine = out.setdefault(str(change["file"]), {"genre": [], "mood": []})
+            for tag in change["tags"]:
+                if tag["field"] in mine:
+                    had = listed(tag["from"])
+                    mine[tag["field"]] += [v for v in listed(tag["to"]) if v not in had]
+    return out
+
+
+# An album's analysis that came to its end, whatever it wrote.
+DONE = ("proposed", "nothing")
+
+
+def _was(kept: Mapping[str, Any] | None) -> str:
+    """How an album's analysis stood before the refresh that is on it."""
+    if kept is None:
+        return ""
+    on_it = kept["state"] in ("part", "waiting")
+    return str((on_it and kept["sound"].get("was")) or kept["state"])
+
+
 def models_finished(service: SoundService) -> Any:
     """Told of each job's end: a models download whose every file came puts them in place."""
 
@@ -346,7 +400,7 @@ def models_finished(service: SoundService) -> Any:
     return told
 
 
-def sound_hooks(service: SoundService, one: OneGo) -> Hooks:
+def sound_hooks(service: SoundService, one: OneGo, store: fresh.Store | None = None) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.found(job["params"]["library"])
         if library is None:
@@ -362,6 +416,16 @@ def sound_hooks(service: SoundService, one: OneGo) -> Hooks:
         seen = service.libraries.signature(library["id"], folder)
         # A large folder analysed in part, whose files are as they were then.
         part = kept["sound"] if kept and kept["state"] == "part" else None
+        stored = (
+            kept["sound"] if kept and (kept["state"] in ("waiting", "again") or again) else None
+        )
+        afresh = fresh.asked(job["params"]) is not None
+        if afresh:
+            # Analysed again, but for what this very job has of it.
+            part = part if part and part.get("of") == job["id"] else None
+            waits = bool(kept and kept["state"] == "waiting")
+            stored = stored if waits and stored and stored.get("of") == job["id"] else None
+        level = service.sure(library["id"])
         return {
             **job["params"],
             "part": part["part"] if part and part["seen"] == seen else None,
@@ -373,29 +437,41 @@ def sound_hooks(service: SoundService, one: OneGo) -> Hooks:
             "id3v23": (landing.get("id3") or ID3_DEFAULT) == "2.3",
             "base": waiting["changes"] if waiting else None,
             "token": _token(found),
-            "sure": service.sure(library["id"]),
+            "sure": level,
+            "wrote": _wrote(kept, found, level),
+            **({"hand": fresh.by_hand(found)} if afresh else {}),
             "models": str(service.models) if analysis.models_ready(service.models) else None,
-            "stored": (
-                kept["sound"] if kept and (kept["state"] in ("waiting", "again") or again) else None
-            ),
+            "stored": stored,
         }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
+        detail = fresh.taken_out(store, job, folder, detail)
         library = job["params"]["library"]
         if outcome != "done" or not isinstance(detail, dict):
             return detail
+        afresh = fresh.asked(job["params"]) is not None
+        before = service.sound.get(library, folder)
+        # A refresh goes on from what it has of an album by its number, and leaves the album as
+        # analysed as it was: undone, it isn't offered again for what it had already.
+        its = {"of": job["id"], "was": _was(before)} if afresh else {}
+        stood = afresh and _was(before) in DONE
         if detail.get("state") == "part":
+            proposal = service.matches.proposals.find(library, folder)
             part = {
                 "part": detail["part"],
                 # As they were when it began: one replaced meanwhile was perhaps heard before.
                 "seen": detail["seen"],
-                "failed": _failed_before(service.sound.get(library, folder)),
+                "failed": _failed_before(before),
+                "wrote": _wrote(before, proposal, service.sure(library)),
+                **its,
             }
             service.sound.keep(library, folder, "part", part)
             return {"state": "waiting", "part": True}
         if detail.get("state") == "failed":
+            if stood and before and before["state"] in DONE:
+                return {"state": "not analysed", "reason": detail["reason"]}
             # What the disk didn't give may come the next time; not every time, for ever.
-            once = _failed_before(service.sound.get(library, folder))
+            once = _failed_before(before)
             service.sound.keep(library, folder, "unheard" if once else "failed", detail["sound"])
             last = " It isn’t offered again. Start Sound from its page to try once more."
             return {"state": "not analysed", "reason": detail["reason"] + (last if once else "")}
@@ -410,12 +486,12 @@ def sound_hooks(service: SoundService, one: OneGo) -> Hooks:
             or edit.get("state") != "edited"
             or not any(c["tags"] or c["path"] for c in changes)
         ):
-            service.sound.keep(library, folder, "nothing", sound)
+            service.sound.keep(library, folder, _was(before) if stood else "nothing", sound)
             return {"state": "nothing", "reason": (edit or {}).get("reason")}
         if (found and found["state"] in HELD) or _token(found) != detail.get("token"):
             # Busy, or changed while it was analysed: taken up again by the same job once
             # it is free (Hooks.again), else by a run of its own.
-            service.sound.keep(library, folder, "waiting", sound)
+            service.sound.keep(library, folder, "waiting", {**sound, **its})
             return {"state": "waiting"}
         waiting = found["chosen"] if found and found["state"] in IN_PREVIEW else None
         # The release Use wrote stays the album's, which keeps it in Library (0079).
@@ -430,10 +506,9 @@ def sound_hooks(service: SoundService, one: OneGo) -> Hooks:
             # Lyrics found meanwhile wait with it, and are written with it.
             **({"lyrics": True} if (waiting or {}).get("lyrics") else {}),
         }
-        before = as_it_waits(found)
         extra = {
             **(found["detail"] if found else {}),
-            "pre_edit": before,
+            "pre_edit": as_it_waits(found),
             "edit_error": None,
             "seen": service.libraries.signature(library, folder),
         }
@@ -447,7 +522,7 @@ def sound_hooks(service: SoundService, one: OneGo) -> Hooks:
             # What a run of its own proposes belongs to the run that analysed it.
             job["params"].get("group") or job["id"] if job["params"].get("held") else job["id"],
         )
-        service.sound.keep(library, folder, "proposed", sound)
+        service.sound.keep(library, folder, "nothing" if stood else "proposed", sound)
         return {"state": "proposed", "files": sum(1 for c in changes if c["tags"])}
 
     def again(job: dict[str, Any], folder: str) -> bool:

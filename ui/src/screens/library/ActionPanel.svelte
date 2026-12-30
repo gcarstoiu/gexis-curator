@@ -5,7 +5,8 @@
      albums that need it, and its sheet says first what it does; what it finds is written album
      by album (decision 0107). Until albums are selected it is one row, each action
      with how many albums need it; its sheet says the rest (0095). While selecting, the panel stays
-     in view: under the bars on a computer, above Waiting for you on a phone. -->
+     in view: under the bars on a computer, above Waiting for you on a phone. Refresh (decision
+     0131) is for the whole library, or for all of the selected albums, whatever they lack. -->
 <script>
   import { ACTIONS, COLOR, icon, standing } from '../../lib/actions.js';
   import { runs } from '../../lib/runs.svelte.js';
@@ -14,8 +15,8 @@
   /** @type {{ albums: Album[], selecting: boolean, filtered: boolean, shown: number, allShown: boolean,
    *   ctx: import('../../lib/actions.js').Need,
    *   open: (id: string, albums: Album[], run: string) => void, toggleAll: () => void, together: () => void, done: () => void,
-   *   duplicates: { says: string, short: string, off: boolean, n: number }, openDuplicates: () => void }} */
-  let { albums, selecting, filtered, shown, allShown, ctx, open, toggleAll, together, done, duplicates, openDuplicates } = $props();
+   *   duplicates: { says: string, short: string, off: boolean, n: number }, openDuplicates: () => void, refresh: () => void }} */
+  let { albums, selecting, filtered, shown, allShown, ctx, open, toggleAll, together, done, duplicates, openDuplicates, refresh } = $props();
 
   /** @param {number} n @param {string} one @param {string} [many] */
   const count = (n, one, many) => `${n} ${n === 1 ? one : (many ?? one + 's')}`;
@@ -55,6 +56,9 @@
     <button type="button" class="lp-chip" disabled={duplicates.off} title={duplicates.says} aria-label="Duplicates: {duplicates.says}" onclick={openDuplicates}>
       <span class="lp-ico" style="background: {COLOR.dupes}26;">{@html icon('dupes')}</span>Duplicates<b>{duplicates.n ? n(duplicates.n) : duplicates.short}</b>
     </button>
+    <button type="button" class="lp-chip" title="Asks your sources again for what is already there" onclick={refresh}>
+      <span class="lp-ico" style="background: {COLOR.refresh}26;">{@html icon('refresh')}</span>Refresh all
+    </button>
   </div>
 {:else}
 <section class="lp-panel is-sel" aria-label={head}>
@@ -80,6 +84,10 @@
       <span class="lp-ico" style="background: {COLOR.dupes}26;">{@html icon('dupes')}</span>
       <span class="lp-tt"><strong>Duplicates</strong><small>{none ? 'Select albums first' : duplicates.says}</small></span>
       {#if selecting && !none && duplicates.n}<b class="lp-n" aria-hidden="true">{duplicates.n}</b>{/if}
+    </button>
+    <button type="button" class="lp-tile" disabled={none} aria-label="Refresh: {none ? 'Select albums first' : 'asks again for what is already there'}" onclick={refresh}>
+      <span class="lp-ico" style="background: {COLOR.refresh}26;">{@html icon('refresh')}</span>
+      <span class="lp-tt"><strong>Refresh</strong><small>{none ? 'Select albums first' : 'Asks again for what is there'}</small></span>
     </button>
   </div>
 </section>
@@ -117,13 +125,13 @@
   .lp-tt strong { font-size: 15px; }
   .lp-tt small { font-size: 13px; color: var(--ink-quiet); }
   .lp-n { display: none; }
-  .lp-panel.is-sel .lp-tiles { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+  .lp-panel.is-sel .lp-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
   .lp-panel.is-sel .lp-tile { flex-direction: row; align-items: center; gap: 8px; padding: 8px 10px; }
   .lp-panel.is-sel .lp-tt strong { font-size: 14px; }
   .lp-panel.is-sel .lp-tt small { font-size: 12px; }
-  /* Seven beside each other leave no room for "Duplicates" on a narrower window. */
-  @media (max-width: 1500px) {
-    .lp-panel.is-sel .lp-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* Five beside each other leave no room for "Duplicates" on a narrower window. */
+  @media (max-width: 820px) {
+    .lp-panel.is-sel .lp-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   @media (max-width: 999px) {
     .lp-panel.is-sel { top: 136px; }
