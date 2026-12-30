@@ -68,6 +68,10 @@ def test_a_file_without_known_ids_goes_by_its_number_unless_its_title_is_another
     assert paired(file("a", "Regatta", 2, 2, mb_trackid="old")) == {}
     assert paired(file("a", "Ebb", 1, 7)) == {}
     assert paired(merged, file("b", "Regatta", 1, 1)) == {"a": "2-2"}
+    # Nor where another file names that track, or the title is only like it.
+    named = file("b", "Slack Water", 1, 4, mb_releasetrackid="2-2")
+    assert paired(merged, named) == paired(named, merged) == {"b": "2-2"}
+    assert paired(file("a", "Slack Water 2", 2, 2)) == {}
 
 
 def test_what_changes_is_shown_once_for_all_and_else_by_the_track() -> None:

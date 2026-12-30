@@ -151,8 +151,6 @@ def is_stuck(found: Mapping[str, Any] | None) -> bool:
     )
 
 
-# In an album's detail: its cover was chosen or uploaded by hand (decision 0131).
-PICKED = "picked_cover"
 # States in which an album is being looked up, edited or written.
 _UNDER_WAY = ("working", "editing", "applying")
 # The newest match that is to leave an album alone, in its detail: the user picked a release
@@ -1742,8 +1740,6 @@ def match_hooks(service: MatchService) -> Hooks:
             if late := sorted({*back} & {*unseen}):
                 extra |= {"seen": "", "changed": late, "told": late}
         chosen, hand = detail.get("chosen"), _hand(service, library, folder)
-        if service.proposals.known(library, folder).get(PICKED):
-            extra[PICKED] = True
         if hand:
             extra["hand"] = hand
             chosen = service.kept(library, folder, chosen, hand)

@@ -347,15 +347,18 @@ def _each_ones(found: Sequence[tuple[Mapping[str, Any], Any]]) -> list[dict[str,
 
 
 def _cover_there(here: Path, pieces: Sequence[str], files: Sequence[str], whole: bool) -> Any:
-    """The cover an album has: its cover file, else the one in its files; None without one.
-    whole: whether the folder is that album's alone, and so its cover file."""
+    """The cover an album has: of its cover file and those in its files, the largest, as writing
+    another replaces them all; None without one. whole: whether the folder is that album's
+    alone, and so its cover file."""
+    each: dict[bytes, None] = {}
     for folder in (here, *(here / p for p in pieces)) if whole else ():
         if name := cover_file(os.listdir(folder)):
-            return (folder / name).read_bytes()
+            each[(folder / name).read_bytes()] = None
     for name in files:
         if images := MediaFile(str(here / name)).images:
-            return next((i for i in images if i.type == ImageType.front), images[0]).data
-    return None
+            front = next((i for i in images if i.type == ImageType.front), images[0])
+            each[front.data] = None
+    return max(each, key=fresh.pixels, default=None)
 
 
 def _covers_again(
