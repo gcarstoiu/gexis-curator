@@ -62,6 +62,8 @@ LEAVING = "libraries.leaving"
 # which its last albums don't say any more.
 ARTISTS = "artist "
 MIXED = "several artists"
+# That its album's cover was chosen or uploaded by hand (decision 0131).
+PICKED = "picked cover"
 # What the folder a library's music comes from is called; the screens name it by its path.
 _OLD = " (old folder)"
 # Mount points that are the system's, not the user's.
@@ -1135,6 +1137,11 @@ class Libraries:
                 f"DELETE FROM {table} WHERE library_id = ? AND folder = ?",  # noqa: S608
                 (library, folder),
             )
+        if not files:
+            self.conn.execute(
+                "DELETE FROM folder_hints WHERE library_id = ? AND folder = ? AND hint = ?",
+                (library, folder, PICKED),
+            )
         self.touched(library)
         if files:
             self.keep(library, folder, files, was)
@@ -1524,6 +1531,11 @@ class Libraries:
                 " WHERE library_id = ? AND folder = ?",
                 (into, folder, library, gone),
             )
+        self.conn.execute(
+            "UPDATE OR REPLACE folder_hints SET library_id = ?, folder = ?"
+            " WHERE library_id = ? AND folder = ? AND hint = ?",
+            (into, folder, library, gone, PICKED),
+        )
         self.conn.executemany(
             "UPDATE OR REPLACE ignored SET library_id = ?, folder = ?"
             " WHERE library_id = ? AND folder = ? AND name = ?",

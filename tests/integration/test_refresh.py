@@ -24,6 +24,7 @@ from gexis_curator.config import Config
 from gexis_curator.fresh import FRESH_KEY
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.keys import KEYS_KEY
+from gexis_curator.library import PICKED
 from gexis_curator.proposals import MATCH_KEY
 
 Client = TestClient[web.Request, web.Application]
@@ -319,6 +320,72 @@ async def test_a_chosen_cover_is_known_without_its_undo_records(made: Made, tmp_
     assert curator.apply.picked(1, "Tide")
 
 
+async def test_a_chosen_cover_is_known_without_a_proposal(made: Made, tmp_path: Path) -> None:
+    """By its folder, which it follows through a rename and back."""
+    album(tmp_path / "music", "Tide", "Tide", TIDE)
+    tell(covers={ident("Tide"): [2, 900]})
+    curator = await made()
+    await curator.pick(picture(1, 400))
+    assert curator.proposals.find(1, "Tide") is None
+    await curator.post("/api/undo/clear", {})
+    job = await curator.run("covers", "Tide")
+    assert len(curator.came(job)["kept"]) == 1
+    assert (curator.root / "Tide" / "cover.jpg").read_bytes() == picture(1, 400)
+    find = {"album": {}, "tracks": {}, "rename": True}
+    renamed = one_go.start(curator.jobs, 1, "rename", ["Tide"], find)
+    curator.client.app[SCHEDULER_KEY].poke()
+    await curator.idle()
+    now = curator.result(renamed)["to"]
+    assert now != "Tide"
+    assert curator.apply.picked(1, now) and not curator.apply.picked(1, "Tide")
+    mine = await curator.run("covers", now, mine=True)
+    assert curator.result(mine, now)["state"] == "applied"
+    assert not curator.apply.picked(1, now)
+    await curator.undo(mine)
+    assert curator.apply.picked(1, now)
+    await curator.undo(renamed)
+    assert curator.apply.picked(1, "Tide") and not curator.apply.picked(1, now)
+
+
+async def test_a_larger_cover_in_the_tracks_stays(made: Made, tmp_path: Path) -> None:
+    album(tmp_path / "music", "Tide", "Tide", TIDE, cover=picture(1, 1400))
+    (tmp_path / "music" / "Tide" / "cover.jpg").write_bytes(picture(1, 300))
+    tell(covers={ident("Tide"): [1, 600]})
+    curator = await made()
+    before = curator.snapshot()
+    job = await curator.run("covers", "Tide")
+    assert curator.came(job)["same"] == {"cover": 1}
+    assert curator.snapshot() == before
+
+
+@pytest.mark.parametrize("refresh", [True, False])
+async def test_a_tracks_other_pictures_stay_beside_a_new_front(
+    made: Made, tmp_path: Path, refresh: bool
+) -> None:
+    """ID3 holds one picture by each description: a back without one was the front's place."""
+    album(tmp_path / "music", "Tide", "Tide", TIDE, kinds=("mp3", "aiff"))
+    others = [
+        Image(picture(7, 200), desc="", type=ImageType.back),
+        Image(picture(8, 200), desc="Front cover", type=ImageType.artist),
+    ]
+    for path in (tmp_path / "music" / "Tide").glob("0*"):
+        media = MediaFile(str(path))
+        media.images = [Image(picture(1, 300), desc="Cover", type=ImageType.front), *others]
+        media.save()
+    tell(covers={ident("Tide"): [1, 900]})
+    curator = await made()
+    before = curator.snapshot()
+    job = await curator.run("covers", "Tide", refresh=refresh)
+    for images in curator.tag("images"):
+        held = {i.type: i.data for i in images}
+        assert held == {
+            ImageType.front: picture(1, 900),
+            **{i.type: i.data for i in others},
+        }
+    await curator.undo(job)
+    assert curator.snapshot() == before
+
+
 async def test_a_cover_chosen_in_edit_is_the_users_too(made: Made, tmp_path: Path) -> None:
     album(tmp_path / "music", "Tide", "Tide", TIDE)
     (tmp_path / "music" / "own.jpg").write_bytes(picture(1, 400))
@@ -328,11 +395,10 @@ async def test_a_cover_chosen_in_edit_is_the_users_too(made: Made, tmp_path: Pat
     body = {"folders": ["Tide"], "album": {}, "cover": cover, "write": True}
     await curator.post("/api/libraries/1/edit", body)
     await curator.idle()
-    assert curator.found()["detail"]["picked_cover"]
+    libraries = curator.apply.libraries
+    assert libraries.hinted(1, PICKED) == {"Tide"}
     # One written by a version that noted nothing is known by its undo record.
-    found = curator.found()
-    detail = {k: v for k, v in found["detail"].items() if k != "picked_cover"}
-    curator.proposals.set_state(found["id"], found["state"], detail)
+    libraries.hint(1, "Tide", PICKED, False)
     assert curator.apply.picked(1, "Tide")
     job = await curator.run("covers", "Tide")
     assert len(curator.came(job)["kept"]) == 1
@@ -443,6 +509,60 @@ async def test_what_was_typed_stays_unless_told_otherwise(made: Made, tmp_path: 
     assert set(curator.found()["detail"]["hand"]) == {"label", "original_year", "title"}
     await curator.undo(job)
     assert curator.snapshot() == before
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("composer", "Me"), ("lyricist", "Me"), ("arranger", "Me"), ("albumtype", "live")],
+)
+async def test_what_was_typed_for_one_of_several_stays(
+    made: Made, tmp_path: Path, field: str, value: str
+) -> None:
+    """Edit has one composer, a release a list of them, in the same tag."""
+    album(tmp_path / "music", "Tide", "Tide", TIDE)
+    credited = release("Tide", TIDE, composer="Cyd")
+    for track in credited["media"][0]["tracks"]:
+        of = track["recording"]["relations"]
+        for kind, among in (("lyricist", of[0]["work"]["relations"]), ("arranger", of)):
+            who = {"id": ident(kind), "name": kind.title(), "sort-name": kind.title()}
+            among.append({"target-type": "artist", "type": kind, "artist": who})
+    tell(releases={ident("Tide"): credited})
+    curator = await made()
+    await curator.identified("Tide")
+    first = curator.tag(field)
+    typed = {field: value}
+    body = {"folders": ["Tide"], "write": True, "album": {}}
+    if field == "albumtype":
+        body["album"] = typed
+    else:
+        body["tracks"] = {"01 Song.flac": typed}
+    await curator.post("/api/libraries/1/edit", body)
+    await curator.idle()
+    before, had = curator.snapshot(), curator.tag(field)
+    assert had[0] == value != first[0]
+    job = await curator.run("tags", "Tide")
+    assert curator.came(job)["changes"] == [] and len(curator.came(job)["kept"]) == 1
+    assert curator.snapshot() == before
+    mine = await curator.run("tags", "Tide", mine=True)
+    assert curator.tag(field) == first
+    assert not curator.found()["detail"].get("hand")
+    await curator.undo(mine)
+    assert curator.snapshot() == before
+    assert curator.found()["detail"]["hand"] == [field]
+
+
+async def test_a_track_taken_off_the_release_is_left_alone(made: Made, tmp_path: Path) -> None:
+    parts = ["Sonata Part 1", "Sonata Part 2", "Sonata Part 3"]
+    album(tmp_path / "music", "Tide", "Tide", parts)
+    tell(releases={ident("Tide"): release("Tide", parts)})
+    curator = await made()
+    await curator.identified("Tide")
+    second = (curator.root / "Tide" / "02 Song.mp3").read_bytes()
+    left = [parts[0], parts[2]]
+    tell(releases={ident("Tide"): release("Tide", left, ids=[left])})
+    await curator.run("tags", "Tide")
+    assert curator.tag("title") == parts and curator.tag("track") == [1, 2, 2]
+    assert (curator.root / "Tide" / "02 Song.mp3").read_bytes() == second
 
 
 async def test_undone_under_what_was_written_since(made: Made, tmp_path: Path) -> None:

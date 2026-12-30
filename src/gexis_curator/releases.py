@@ -15,7 +15,7 @@ from typing import Any
 from . import credits, fresh, matching
 from .editing import restore
 from .jobs import Hooks
-from .loose import number_of
+from .loose import number_of, plain
 from .one_go import OneGo
 from .proposals import IN_PREVIEW, MatchService
 from .slots import SlotClient
@@ -76,6 +76,15 @@ _AGAIN = {
     "albumtypes": "albumtype",
     "composer_sort": "composers",
 }
+# What a release gives as a list, by the field that Edit has for it in the same tag.
+_LISTS = {
+    "artists": "artist",
+    "albumartists": "albumartist",
+    "albumtypes": "albumtype",
+    "composers": "composer",
+    "lyricists": "lyricist",
+    "arrangers": "arranger",
+}
 # The fields an artist's name is in.
 _NAMED = frozenset({"artist", "artists", "albumartist", "albumartists"})
 
@@ -86,7 +95,8 @@ _NAMED = frozenset({"artist", "artists", "albumartist", "albumartists"})
 def _paired(match: Any, items: Sequence[Any]) -> dict[Any, Any]:
     """Which track of the release each file is, by the IDs it names: the track's, else the
     recording's. Where MusicBrainz has given those others since, by the disc and the number it
-    has, unless the title there is clearly another's. Any other file is on none."""
+    has, if the title there is its own and no other file names that track: where one was taken
+    off the release, the numbers after it are other songs'. Any other file is on none."""
     every = [*match.mapping.values(), *match.extra_tracks]
     spots = {(int(t.medium or 1), number_of(t)): t for t in every}
     out: dict[Any, Any] = {}
@@ -102,16 +112,19 @@ def _paired(match: Any, items: Sequence[Any]) -> dict[Any, Any]:
             out[item] = named[0]
         elif not named and at is not None:
             guessed[item] = at
-    match.mapping, match.extra_items = guessed, []
-    others = set(matching._others(match, {})) if guessed else set()
-    return out | {i: t for i, t in guessed.items() if matching._name(i) not in others}
+    taken = {id(t) for t in out.values()}
+    for item, at in guessed.items():
+        title = plain(item.get("title"))
+        if title and title == plain(at.title) and id(at) not in taken:
+            out[item] = at
+    return out
 
 
 def _typed(hand: Sequence[str]) -> set[str]:
-    """The fields edited by hand, with those that say the same: the artists one by one, and
-    the other parts of a date."""
+    """The fields edited by hand, with those that say the same: what a release gives as a list,
+    and the other parts of a date."""
     out = set(hand)
-    out |= {f for f, of in _AGAIN.items() if of in out and f.endswith("artists")}
+    out |= {f for f, of in _LISTS.items() if of in out}
     for parts in matching._DATES.values():
         if out.intersection(parts):
             out.update(parts)
@@ -263,7 +276,7 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
         "changes": changes,
         # The release each names now: one MusicBrainz has merged into another is that one.
         "now": now,
-        "freed": sorted(written.intersection(params["hand"])) if mine else [],
+        "freed": [f for f in params["hand"] if written & _typed([f])] if mine else [],
         "fresh": fresh.came([fresh.entry("tags", new, source=SOURCE)], kept_ones),
     }
 

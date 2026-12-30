@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import hashlib
+import itertools
 import logging
 import os
 import re
@@ -665,7 +666,8 @@ def _edit(
                 # MP4 doesn't say what a picture is of: the first is the cover, as players
                 # take it, and one like the new cover needn't be there again.
                 others = [i for i in others[1:] if i.data != cover]
-            media.images = [Image(cover, type=ImageType.front), *others]
+            said = _words_of_its_own(others) if hasattr(id3_tags, "delall") else ""
+            media.images = [Image(cover, desc=said, type=ImageType.front), *others]
         if media.id3v23:
             several.save_v23(media.mgfile, had)  # mediafile's own drops the sort names
         else:
@@ -680,6 +682,14 @@ def _edit(
             raise writing.NotKept("the tags written aren’t found in it")
 
     return edit
+
+
+def _words_of_its_own(others: Sequence[Image]) -> str:
+    """A description for a new front cover that none of a file's other pictures has: ID3 holds
+    one picture by each, and a back cover without one took the new front's place."""
+    taken = {i.desc or "" for i in others}
+    each = itertools.chain(("", "Front cover"), (f"Front cover {n}" for n in itertools.count(2)))
+    return next(said for said in each if said not in taken)
 
 
 def _embedded(plan: list[dict[str, Any]]) -> bytes | None:
