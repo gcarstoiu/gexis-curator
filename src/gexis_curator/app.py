@@ -52,6 +52,7 @@ from . import (
     playing,
     plugins,
     proposals,
+    refreshing,
     releases,
     removing,
     sorting,
@@ -119,7 +120,6 @@ from .undo import UndoStore
 log = logging.getLogger(__name__)
 
 CONFIG_KEY = web.AppKey("config", Config)
-FRESH_KEY = web.AppKey("fresh", fresh.Store)
 
 # Sent with every response, errors included. Svelte sets inline styles, hence
 # 'unsafe-inline' for styles only; no script comes from anywhere but the service.
@@ -380,7 +380,7 @@ def create_app(
     # What Library's actions find is written album by album (decision 0107).
     one = app[ONE_KEY] = one_go.OneGo(app[MATCH_KEY])
     # What refreshes came to (decision 0131).
-    store = app[FRESH_KEY] = fresh.Store(config.config_dir / "refresh")
+    store = app[fresh.FRESH_KEY] = fresh.Store(config.config_dir / "refresh")
     hooks = {
         "scan": scan_hooks(libraries),
         "report": report_hooks(
@@ -442,7 +442,7 @@ def create_app(
         settings,
         config.config_dir / "models" / "essentia",
     )
-    hooks["sound"] = sound.sound_hooks(app[sound.SOUND_KEY], one)
+    hooks["sound"] = sound.sound_hooks(app[sound.SOUND_KEY], one, store)
     # The health check (decision 0113), which plays every file and writes nothing.
     app[playing.HEALTH_KEY] = playing.HealthService(libraries, app[JOBS_KEY], app[MATCH_KEY])
     hooks[playing.KIND] = playing.health_hooks(app[playing.HEALTH_KEY])
@@ -450,7 +450,8 @@ def create_app(
     app[lyrics.LYRICS_KEY] = lyrics.LyricsService(
         lyrics.Lyrics(conn), app[MATCH_KEY], libraries, app[JOBS_KEY], settings, lyrics_api
     )
-    hooks["lyrics"] = lyrics.lyrics_hooks(app[lyrics.LYRICS_KEY], one)
+    hooks["lyrics"] = lyrics.lyrics_hooks(app[lyrics.LYRICS_KEY], one, store)
+    app[refreshing.REFRESH_KEY] = refreshing.service_of(app, store)
     # The folder a library's music comes from (decision 0092).
     app[moving.MOVING_KEY] = moving.MovingService(
         libraries, app[JOBS_KEY], app[MATCH_KEY], app[damage.DAMAGE_KEY]
@@ -574,6 +575,7 @@ def create_app(
     finding.add_routes(app)
     apply.add_routes(app)
     sorting.add_routes(app)
+    refreshing.add_routes(app)
     unread.add_routes(app)
     damage.add_routes(app)
     playing.add_routes(app)

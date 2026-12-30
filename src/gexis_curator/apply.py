@@ -435,8 +435,9 @@ def written_to(service: ApplyService, library: int, folder: str) -> list[Write]:
 def album_history(service: ApplyService, library: int, folder: str) -> list[dict[str, Any]]:
     """An album's Changes (decision 0081), newest first: each write's job, what it wrote,
     when, and the folder its undo records name."""
-    out = []
-    for write in written_to(service, library, folder):
+    out, writes = [], written_to(service, library, folder)
+    afresh = service.jobs.afresh([write.job for write in writes])
+    for write in writes:
         result = write.result
         when, tried = service.undo.about(write.job, write.folder)
         # One that didn't end as it should says nothing of what it wrote; its job does.
@@ -453,6 +454,8 @@ def album_history(service: ApplyService, library: int, folder: str) -> list[dict
             **({"files": result.get("written")} if result.get("loose") else {}),
             # An Undo that got only so far: when, and what kept it from the rest.
             **({"tried": tried} if tried else {}),
+            # Asked for again, though it was there (decision 0131).
+            **({"refresh": True} if write.job in afresh else {}),
         }
         source = service.libraries.found(write.library) or {}
         at = f"{str(source.get('folder') or '').rstrip('/')}/{write.folder}".rstrip("/")

@@ -756,6 +756,15 @@ class Jobs:
         ).fetchone()
         return json.loads(row[0]) if row and row[0] is not None else None
 
+    def afresh(self, jobs: Sequence[int]) -> set[int]:
+        """Those of these jobs that are a refresh's (decision 0131)."""
+        rows = self.conn.execute(
+            "SELECT id FROM jobs WHERE id IN (SELECT value FROM json_each(?))"
+            " AND json_extract(params, '$.refresh') IS NOT NULL",
+            (json.dumps(list(jobs)),),
+        ).fetchall()
+        return {int(row[0]) for row in rows}
+
     def results(self, job: int) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             "SELECT seq, subject, state, result, error FROM units WHERE job_id = ? ORDER BY seq",

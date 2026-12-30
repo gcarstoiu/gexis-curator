@@ -19,6 +19,7 @@ from aiohttp import web
 
 from .artists import ARTISTS_KEY, ArtistService, _same, album_artists, small_key
 from .covers import COVERS_KEY
+from .fresh import FRESH_KEY
 
 log = logging.getLogger(__name__)
 
@@ -107,6 +108,7 @@ async def once(app: web.Application) -> None:
         return out
 
     small = await covers.prune(await asyncio.to_thread(there))
+    await asyncio.to_thread(app[FRESH_KEY].tidy)
     if went or small:
         log.info("%d replaced artist pictures and %d former small covers cleared", went, small)
 

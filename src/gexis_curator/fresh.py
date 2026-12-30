@@ -22,6 +22,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from aiohttp import web
+
 log = logging.getLogger(__name__)
 
 # What a refresh kept is there this long (seconds), and its pictures.
@@ -239,6 +241,9 @@ class Store:
             for path in _files(self.pictures):
                 if path.stat().st_mtime < old:
                     path.unlink(missing_ok=True)
+
+
+FRESH_KEY = web.AppKey("fresh", Store)
 
 
 def _files(folder: Path) -> Iterable[Path]:

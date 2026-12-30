@@ -18,9 +18,10 @@ from world_for_tests import WORLD, ident
 
 from gexis_curator import one_go
 from gexis_curator.access import Scrypt
-from gexis_curator.app import FRESH_KEY, JOBS_KEY, create_app
+from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.apply import APPLY_KEY, album_history, queue_cover
 from gexis_curator.config import Config
+from gexis_curator.fresh import FRESH_KEY
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.keys import KEYS_KEY
 from gexis_curator.proposals import MATCH_KEY
