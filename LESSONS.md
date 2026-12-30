@@ -4,6 +4,8 @@ An entry is added when George corrects Claude, when an approach fails, or when a
 
 | Date | What happened | Do instead |
 | --- | --- | --- |
+| 2026-12-30 | “Undo all gives back every file byte for byte” was said of a trial that had written to another folder than the one compared: the copied settings still named the old place. | Before saying that nothing changed, see the same comparison say that something did: with the refresh in place 15 files had to differ. |
+| 2026-12-30 | A fix was pushed in the same command as its test, which failed; the checks began anew. | Push in a step of its own, once the result was read. |
 | 2026-12-30 | Release candidate 36 replaced a sheet George found too complicated with rows that had everything decided. He could no longer choose another album, a compilation or another file, which the sheet had let him. | When a screen is made simpler, list what the user could do before and say where each of these is now, or that it is gone. In a mock-up, try to correct a wrong suggestion, not only to accept a right one. |
 | 2026-12-29 | Sort out was drawn, approved and built for a folder of 40 single songs. On George's server most such folders are whole albums side by side: 3,621 of 4,163 “loose” files. The sheet was no help with those, and too much for the rest. | Before a screen is drawn for something the curator finds in his library, count what it finds there, with a script that prints numbers only. |
 | 2026-12-29 | The browser and the service worked out the same choices, 30,000 random folders agreed, and both said that an album of 18 tracks had 22. | That two agree says nothing about what must never be: test the rule itself, such as never more songs than tracks. And work a thing out in one place. |

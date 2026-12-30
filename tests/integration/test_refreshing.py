@@ -11,6 +11,7 @@ from refreshed_for_tests import picture, release, tell
 from test_refresh import TIDE, Curator, Made, album, made
 from world_for_tests import ident
 
+from gexis_curator import refreshing
 from gexis_curator.apply import album_history
 from gexis_curator.fresh import FRESH_KEY
 from gexis_curator.jobs import SCHEDULER_KEY
@@ -314,3 +315,26 @@ async def test_several_used_at_once_are_all_kept(
     found = service.store.run(group)
     assert found is not None
     assert sorted(u["id"] for u in found[1]["uses"]) == ids
+
+
+async def test_each_kind_is_listed_however_many_there_are(
+    made: Made, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first of each, and how many can be undone, listed or not."""
+    for n in ("Tide", "Neap"):
+        album(tmp_path / "music", n, n, TIDE)
+    tell(releases={ident(n): release(n, TIDE) for n in ("Tide", "Neap")})
+    curator = await made()
+    await curator.identified("Tide", "Neap")
+    before = curator.snapshot()
+    tell(
+        releases={ident(n): release(n, TIDE, date="2005-06-07") for n in ("Tide", "Neap")},
+        covers={ident("Tide"): [1, 900], ident("Neap"): [2, 900]},
+    )
+    monkeypatch.setattr(refreshing, "MOST", 1)
+    group, run = await refresh(curator)
+    assert [c["kind"] for c in run["changes"]] == ["covers", "tags"]
+    assert (run["more"], run["standing"]) == (2, 4)
+    await curator.post(f"{AT}/{group}/undo", {})
+    await curator.idle()
+    assert (await shown(curator, group))["standing"] == 0 and curator.snapshot() == before
