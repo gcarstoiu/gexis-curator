@@ -8,6 +8,7 @@ from gexis_curator import job_names, jobs
 # Units outside any job: a job that isn't there has no name.
 OUTSIDE = {"notify", "listing", "find", "editions", "versions", "heard", "unread"}
 OUTSIDE |= {"songs", "song", "song-tags"}
+REFRESH = {"group": "g", "mine": False}
 
 
 @pytest.mark.parametrize("kind", sorted(set(jobs.KINDS) - OUTSIDE))
@@ -51,6 +52,24 @@ def test_every_kind_of_job_has_a_name_of_its_own(kind: str) -> None:
         ),
         ("apply", {"cover_only": "/x"}, 1, "Write a cover to 1 album"),
         ("apply", {}, 4, "Write changes to 4 albums"),
+        ("apply", {"find": "tags"}, 3, "Look up release tags for 3 albums"),
+        ("apply", {"find": "covers", "refresh": REFRESH}, 3, "Refresh covers of 3 albums"),
+        ("apply", {"find": "tags", "refresh": REFRESH}, 1, "Refresh release tags of 1 album"),
+        ("apply", {"find": "lyrics", "refresh": REFRESH}, 2, "Refresh lyrics of 2 albums"),
+        ("apply", {"find": "sound", "refresh": REFRESH}, 2, "Refresh sound analysis of 2 albums"),
+        (
+            "artists",
+            {"refresh": {**REFRESH, "topics": ["picture", "background", "bio"]}},
+            3,
+            "Refresh pictures and biographies of 3 artists",
+        ),
+        (
+            "artists",
+            {"refresh": {**REFRESH, "topics": ["bio"]}},
+            1,
+            "Refresh biographies of 1 artist",
+        ),
+        ("undo", {"what": ["tags"]}, 2, "Undo release tags in 2 albums"),
         ("undo", {"what": ["lyrics"]}, 2, "Undo lyrics in 2 albums"),
         ("undo", {"what": ["rename"]}, 1, "Undo new names in 1 album"),
         ("scan", {}, 17, "Check 17 folders"),
@@ -87,6 +106,7 @@ def test_a_job_says_the_act_on_what_and_how_many(
         ("report", {}, "write the health report"),
         ("artist-files", {"action": "remove"}, "put back the files"),
         ("match", {}, "identify"),
+        ("apply", {"find": "covers", "refresh": REFRESH}, "refresh covers"),
     ],
 )
 def test_an_entry_about_one_album_names_the_act_alone(
