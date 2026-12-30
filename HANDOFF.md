@@ -225,6 +225,12 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
   - Files on no track as their group goes are noted by its job (`after`): single songs until an Undo.
   - The screens are `MixedRow`, `MixedScreen`, `MixedAlbum` and `MixedSongs.svelte`, in `ui/src/screens/identify`.
   - Known and left: a search shows how many tracks an album has, not how many of the files are on it, which is known once it is chosen.
+- Also for it: **Refresh** ([0131](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0131-everything-found-can-be-refreshed)), at George's request and from a clickable mock-up approved the same day. Everything the curator finds is asked for again, for the library, chosen albums, one album or one artist.
+  - It is Library's own jobs with `params["refresh"]` (a group, and whether the user's own gives way), one for each sort; without it they do as before. Release tags are a new one, "tags" (`releases.py`): the same release looked up again, no file renamed.
+  - `fresh.py` says when a picture takes another's place, and keeps what a refresh came to in `refresh/` beside the database, for 30 days. `refreshing.py` puts the jobs together for the screen, and undoes or takes one change at a time.
+  - What an artist had before is kept in the artist's detail (`refreshed`), as artist files have no undo record.
+  - What the user chose is known by the proposal's `hand`, the artist's `by_hand` and `bio_picked`, the user's own files in the artist's folder, and for covers by a note on the album or the last standing write.
+  - Known and left: a tempo or key that came with the files and differs from the analysis counts as the user's own; synced lyrics in an MP3's SYLT frame aren't rewritten; after a refresh that replaced what was typed, those fields still count as typed.
 - The probes are on the branch `probe/marked-files` (`tools/marked_files.py`, `damaged_flac.py`, `damaged_bits.py`, `damaged_where.py`), not in main: delete it once they are of no more use.
 - Open: how likely damage is heard is a judgement, not tried with listeners.
 
