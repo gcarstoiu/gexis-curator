@@ -14,6 +14,7 @@ from typing import Any
 # order a job writing several names them.
 WRITES: dict[str, str] = {
     "identify": "release tags",
+    "tags": "release tags",
     "sort": "mixed folders",
     "edit": "edits",
     "names": "one name for an artist",
@@ -66,7 +67,15 @@ _ACTS = {
     "names": "Write one name for an artist in",
     "lyrics": "Look up lyrics for",
     "sound": "Analyse the sound of",
+    "tags": "Look up release tags for",
 }
+# What a refresh asks for again of artists (decision 0131), by what a source gives.
+_OF_ARTISTS = {"picture": "pictures", "background": "pictures", "bio": "biographies"}
+
+
+def _refreshed(topics: Iterable[str]) -> str:
+    asked = dict.fromkeys(_OF_ARTISTS[t] for t in _OF_ARTISTS if t in set(topics))
+    return _listed(list(asked) or ["pictures", "biographies"])
 
 
 def _rows(params: Mapping[str, Any]) -> str:
@@ -82,6 +91,8 @@ def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
             act = "Copy" if params.get("copies") else "Move"
             return act, f"{_rows(params)} into the library"
         return "Write tags to", _rows(params)
+    if params.get("refresh") and params.get("find") in _ACTS:
+        return f"Refresh {WRITES[str(params['find'])]} of", albums
     if params.get("find") in _ACTS:
         return _ACTS[str(params["find"])], albums
     if params.get("cover_only"):
@@ -167,6 +178,10 @@ def named(kind: str, params: Mapping[str, Any], total: int) -> dict[str, str]:
         act, what = "Delete", f"{n} from disk"
     elif kind == "models":
         act, what = "Download", "the mood and style models"
+    elif kind == "release-tags":
+        act, what = "Look up release tags for", n
+    elif kind == "artists" and (again := params.get("refresh")):
+        act, what = f"Refresh {_refreshed(again.get('topics') or ())} of", n
     elif kind == "artists":
         act, what = "Look up pictures and biographies for", n
     elif kind == "artist-files":

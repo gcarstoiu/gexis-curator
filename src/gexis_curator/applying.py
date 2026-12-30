@@ -983,7 +983,9 @@ def _applied(
     # With a cover file there already, none is made of the one the tracks carry.
     held = str(params.get("cover_file") or "")
     has_cover = goes.takes(held) if goes is not None else bool(held)
-    keep_cover = None if cover or has_cover or params.get("moves_only") else _embedded(plan)
+    # Nor does a refresh make one of what they had already.
+    alone = params.get("moves_only") or params.get("no_cover")
+    keep_cover = None if cover or has_cover or alone else _embedded(plan)
     album = Album(subject, params, slots, around)
     # Nothing renamed, in place (decision 0079: an edit written at once): the album stays in
     # its folder, its disc folders and its tracks in other folders where they are.

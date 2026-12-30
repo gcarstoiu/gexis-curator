@@ -151,6 +151,8 @@ def is_stuck(found: Mapping[str, Any] | None) -> bool:
     )
 
 
+# In an album's detail: its cover was chosen or uploaded by hand (decision 0131).
+PICKED = "picked_cover"
 # States in which an album is being looked up, edited or written.
 _UNDER_WAY = ("working", "editing", "applying")
 # The newest match that is to leave an album alone, in its detail: the user picked a release
@@ -931,6 +933,8 @@ class MatchService:
     # The folders in Identify the user keeps beside a copy in Library, which are no longer to
     # do (duplicates.py, decision 0087); set when the app is made.
     keeps: Callable[[int], set[str]] = lambda _library: set()
+    # Whether the cover an album has was chosen or uploaded by hand (apply.py); set the same way.
+    picked: Callable[[int, str], bool] = lambda _library, _folder: False
     # The albums with damaged files, and what happens to them (damage.py, decision 0127).
     damaged: Callable[[int], Mapping[str, Any]] = lambda _library: {}
     # What is kept of folders of loose tracks (loose_rows.py); set the same way.
@@ -1735,6 +1739,8 @@ def match_hooks(service: MatchService) -> Hooks:
             if late := sorted({*back} & {*unseen}):
                 extra |= {"seen": "", "changed": late, "told": late}
         chosen, hand = detail.get("chosen"), _hand(service, library, folder)
+        if service.proposals.known(library, folder).get(PICKED):
+            extra[PICKED] = True
         if hand:
             extra["hand"] = hand
             chosen = service.kept(library, folder, chosen, hand)

@@ -40,6 +40,12 @@ _WHAT: dict[str, tuple[str, str, str, str]] = {
         "now has its release’s tags",
         "now have their releases’ tags",
     ),
+    "tags": (
+        "Release tags written",
+        "Release tags undone",
+        "now has its release’s tags",
+        "now have their releases’ tags",
+    ),
     "rename": ("Albums renamed", "Rename undone", "has its new names", "have their new names"),
     "move": (
         "Albums moved",
