@@ -241,3 +241,14 @@ def test_what_essentia_says_by_itself_stays_out_of_the_containers_log(
     print("the curator's own")
     said = capfd.readouterr()
     assert said.out == "the curator's own\n" and said.err == ""
+
+
+def test_which_genres_are_the_curators() -> None:
+    """Noted, by name; else only those at the end that it may have added, and never all."""
+    noted = {"genre": ["Ambient", "Drone"]}
+    assert analysis._own(["Jazz", "Ambient", "Dub", "Drone"], noted, "genre") == ["Jazz", "Dub"]
+    assert analysis._own(["Ambient"], noted, "genre") == []
+    unsure = {**noted, "unsure": ["genre"]}
+    assert analysis._own(["Drone", "Jazz", "Ambient"], unsure, "genre") == ["Drone", "Jazz"]
+    assert analysis._own(["Ambient", "Drone"], unsure, "genre") == ["Ambient"]
+    assert analysis._own([], unsure, "genre") == []

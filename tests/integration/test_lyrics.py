@@ -7,6 +7,7 @@ import os
 import shutil
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from aiohttp import web
@@ -14,10 +15,11 @@ from aiohttp.test_utils import TestClient, TestServer
 from answers_for_tests import in_library
 from mediafile import MediaFile
 
-from gexis_curator import lyrics
+from gexis_curator import fresh, lyrics, one_go
 from gexis_curator.access import Scrypt
-from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.app import JOBS_KEY, ONE_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.jobs import SCHEDULER_KEY, Hooks
 from gexis_curator.proposals import MATCH_KEY
 
 Client = TestClient[web.Request, web.Application]
@@ -37,11 +39,15 @@ class Lrclib:
 
     def __init__(self) -> None:
         self.asked: list[dict[str, str]] = []
+        # Other answers, by the title.
+        self.now: dict[str, dict[str, object]] = {}
 
     async def get(self, request: web.Request) -> web.Response:
         query = dict(request.query)
         self.asked.append(query)
         title = query.get("track_name")
+        if title in self.now:
+            return web.json_response({"id": 9, **self.now[title]})
         if title == "Sung":
             return web.json_response({"id": 1, "syncedLyrics": SYNCED, "plainLyrics": "la la"})
         if title == "Spoken" and "album_name" not in query:
@@ -272,3 +278,159 @@ def test_a_look_up_kept_from_before_is_asked_again_once_its_files_lack_it() -> N
     assert not lyrics.asked_again("proposed", {"state": "edited"}, summary, tracks)
     assert not lyrics.asked_again("proposed", None, {"unlyriced": ["02 b.mp3"]}, tracks)
     assert not lyrics.asked_again("nothing", None, summary, tracks)
+
+
+OTHER = "[00:00.20] lo lo\n[00:00.70] lo lo lo"
+
+
+async def refreshed(client: Client, store: fresh.Store, mine: bool = False) -> dict[str, Any]:
+    """The album's lyrics refreshed: the job, and what it said of the album."""
+    hooks = lyrics.lyrics_hooks(client.app[lyrics.LYRICS_KEY], client.app[ONE_KEY], store)
+    cast("dict[str, Hooks]", client.app[SCHEDULER_KEY].hooks)["lyrics"] = hooks
+    params = {"refresh": {"group": "g", "mine": mine}}
+    job = one_go.start(client.app[JOBS_KEY], 1, "lyrics", ["Album"], params)
+    client.app[SCHEDULER_KEY].poke()
+    await idle(client)
+    return {"job": job, **store.of(job)["Album"]}
+
+
+def held(album: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in sorted(album.iterdir())}
+
+
+async def undone(client: Client, job: int) -> None:
+    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
+    await idle(client)
+
+
+def says(rows: list[tuple[str, str, str]], n: int) -> dict[str, Any]:
+    made = [{"field": f, "was": was, "to": to} for f, was, to in rows]
+    of = {"topic": "lyrics", "source": "LRCLIB", "before": None, "after": None}
+    return {**of, "rows": made, "n": n}
+
+
+async def test_a_refresh_replaces_synced_and_plain_lyrics_and_is_undone(
+    setup: tuple[Client, Lrclib], tmp_path: Path
+) -> None:
+    client, lrclib = setup
+    store, album = fresh.Store(tmp_path / "fresh"), tmp_path / "music" / "Album"
+    await client.post("/api/lyrics?profile=1", json={"on": True})
+    first = (await (await client.post("/api/libraries/1/lyrics", json={})).json())["job"]["id"]
+    await idle(client)
+    # The user's own .lrc, as another program wrote it, and one it keeps by the whole name.
+    kept = album / "04 Kept.lrc"
+    kept.write_bytes(b"\xef\xbb\xbf[ar:Band]\r\n" + SYNCED.replace("\n", "\r\n").encode())
+    (album / "04 Kept.m4a.lrc").write_text(SYNCED)
+    before = held(album)
+    # Nothing new: every track is asked about, and nothing is written.
+    lrclib.asked.clear()
+    lrclib.now["Kept"] = {"syncedLyrics": SYNCED.replace("] ", "]  ") + "\n\n"}
+    came = await refreshed(client, store)
+    assert {q["track_name"] for q in lrclib.asked} == {"Sung", "Spoken", "Hummed", "Kept"}
+    assert came["changes"] == [] and came["same"] == {"lyrics": 4} and held(album) == before
+    # Synced for the plain one, others for the synced ones; plain never over synced.
+    lrclib.now |= {"Kept": {"syncedLyrics": OTHER}, "Spoken": {"syncedLyrics": OTHER}}
+    lrclib.now["Sung"] = {"plainLyrics": "la la"}
+    came = await refreshed(client, store)
+    rows = [("Spoken", "Plain lyrics", "Synced lyrics")]
+    rows += [("Kept", "Synced lyrics", "Other synced lyrics")]
+    assert came["changes"] == [says(rows, 2)] and came["same"] == {"lyrics": 2}
+    for name in ("02 Spoken.mp3", "04 Kept.m4a"):
+        assert MediaFile(str(album / name)).lyrics == OTHER
+        assert (album / name).with_suffix(".lrc").read_text() == OTHER + "\n"
+    assert (album / "04 Kept.m4a.lrc").read_text() == OTHER + "\n"
+    assert not (album / "02 Spoken.txt").exists()
+    assert (album / "01 Sung.flac").read_bytes() == before["01 Sung.flac"]
+    # The look-up before it undone from under it, then the refresh: each gives back its own.
+    after = held(album)
+    await undone(client, came["job"])
+    assert held(album) == before
+    came = await refreshed(client, store)
+    assert held(album) == after
+    await undone(client, first)
+    assert not (album / "01 Sung.lrc").exists()
+    assert (album / "02 Spoken.lrc").read_text() == OTHER + "\n"
+    await undone(client, came["job"])
+    assert set(held(album)) == set(before) - {"01 Sung.lrc", "02 Spoken.txt"}
+    assert (album / "04 Kept.lrc").read_bytes() == before["04 Kept.lrc"]
+    assert MediaFile(str(album / "02 Spoken.mp3")).lyrics is None
+
+
+async def test_a_refresh_replaces_plain_lyrics_by_other_plain_ones(
+    setup: tuple[Client, Lrclib], tmp_path: Path
+) -> None:
+    client, lrclib = setup
+    store, album = fresh.Store(tmp_path / "fresh"), tmp_path / "music" / "Album"
+    (album / "02 Spoken.txt").write_bytes(b"old\r\nwords\r\n\r\n")
+    before = held(album)
+    lrclib.now = {"Sung": {}, "Spoken": {"plainLyrics": "old\nwords"}}
+    assert (await refreshed(client, store))["changes"] == [] and held(album) == before
+    lrclib.now["Spoken"] = {"plainLyrics": "new\nwords"}
+    came = await refreshed(client, store)
+    assert came["changes"] == [says([("Spoken", "Plain lyrics", "Other plain lyrics")], 1)]
+    assert MediaFile(str(album / "02 Spoken.mp3")).lyrics == "new\nwords"
+    assert (album / "02 Spoken.txt").read_text() == "new\nwords\n"
+    await undone(client, came["job"])
+    assert held(album) == before
+
+
+async def test_a_refresh_leaves_what_lrclib_has_nothing_for(
+    setup: tuple[Client, Lrclib], tmp_path: Path
+) -> None:
+    client, lrclib = setup
+    store, album = fresh.Store(tmp_path / "fresh"), tmp_path / "music" / "Album"
+    media = MediaFile(str(album / "02 Spoken.mp3"))
+    media.lyrics = "my words"
+    media.save()
+    lrclib.now |= {t: {} for t in ("Sung", "Spoken")} | {"Kept": {"instrumental": True}}
+    before = held(album)
+    came = await refreshed(client, store)
+    assert came["changes"] == [] and came["kept"] == [] and came["same"] == {"lyrics": 4}
+    assert held(album) == before
+
+
+async def test_lyrics_typed_by_hand_stay_in_a_refresh_unless_they_are_to_go(
+    setup: tuple[Client, Lrclib], tmp_path: Path
+) -> None:
+    client, lrclib = setup
+    store, album = fresh.Store(tmp_path / "fresh"), tmp_path / "music" / "Album"
+    tracks = {"02 Spoken.mp3": {"lyrics": "typed by me"}}
+    body = {"folders": ["Album"], "album": {}, "tracks": tracks, "write": True}
+    assert (await client.post("/api/libraries/1/edit", json=body)).status == 202
+    await idle(client)
+    before = held(album)
+    assert before["02 Spoken.txt"] == b"typed by me\n"
+    lrclib.now["Spoken"] = {"syncedLyrics": OTHER}
+    came = await refreshed(client, store)
+    # The track without any gets them all the same.
+    assert came["changes"] == [says([("Sung", "No lyrics", "Synced lyrics")], 1)]
+    assert came["kept"] == [says([("Spoken", "Plain lyrics", "Synced lyrics")], 1)]
+    assert came["same"] == {"lyrics": 2}
+    assert held(album)["02 Spoken.mp3"] == before["02 Spoken.mp3"]
+    assert MediaFile(str(album / "01 Sung.flac")).lyrics == SYNCED
+    came = await refreshed(client, store, mine=True)
+    assert came["kept"] == [] and came["changes"][0]["n"] == 1
+    assert MediaFile(str(album / "02 Spoken.mp3")).lyrics == OTHER
+    assert not (album / "02 Spoken.txt").exists()
+    await undone(client, came["job"])
+    assert held(album)["02 Spoken.mp3"] == before["02 Spoken.mp3"]
+    assert (album / "02 Spoken.txt").read_bytes() == b"typed by me\n"
+
+
+async def test_a_refresh_taken_up_again_still_says_what_it_found(
+    setup: tuple[Client, Lrclib], tmp_path: Path
+) -> None:
+    client, _lrclib = setup
+    service, store = client.app[lyrics.LYRICS_KEY], fresh.Store(tmp_path / "fresh")
+    hooks = lyrics.lyrics_hooks(service, client.app[ONE_KEY], store)
+    assert hooks.record is not None and hooks.again is not None
+    job = {"id": 7, "params": {"library": 1, "refresh": {"group": "g"}}}
+    change: dict[str, Any] = {"file": "01 Sung.flac", "tags": [{}], "path": None}
+    edit = {"state": "edited", "changes": [change]}
+    for n, token in ((1, "changed meanwhile"), (2, "")):
+        said = fresh.came([fresh.entry("lyrics", n=n)])
+        detail = {"state": "looked", "tracks": {}, "edit": edit, "token": token, "fresh": said}
+        came = hooks.record(job, "Album", "done", detail)
+        assert came["state"] == ("waiting" if n == 1 else "proposed")
+        assert store.of(7)["Album"]["changes"][0]["n"] == n
+        assert hooks.again(job, "Album") is (n == 1)

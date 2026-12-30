@@ -6,7 +6,8 @@ LRCLIB for each track without synced lyrics, by title, artist, album and length,
 without the album. What it finds becomes an edit of the album (editing.py), waiting in the
 preview: synced lyrics in the track's lyrics tag and in a .lrc file beside it, plain ones in
 the tag and a .txt file. Synced lyrics already there are never touched; plain ones are
-replaced only by synced ones.
+replaced only by synced ones. But for a refresh (fresh.py), which asks for every track and
+replaces what LRCLIB has otherwise.
 """
 
 from __future__ import annotations
@@ -25,13 +26,14 @@ import mutagen
 from aiohttp import web
 from mediafile import MediaFile
 
-from . import lrc
+from . import fresh, lrc
 from .answers import worked_out
+from .applying import _sidecars_of
 from .body import NO_ALBUM, NO_LIBRARY, NO_PROFILE, read_json, refuse, why_held
 from .editing import edit_album, tracks_of
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
-from .lrc import LINE
+from .lrc import LINE, _of_frame, _read, is_synced
 from .one_go import OneGo, start
 from .outside import USER_AGENT
 from .proposals import IN_PREVIEW, TEMPLATE, WAITS, MatchService, as_it_waits
@@ -145,9 +147,84 @@ def find(session: Any, path: Path, api: str = API) -> dict[str, Any]:
     return {"state": "none", "id": found.get("id")}
 
 
+class _Track:
+    """A track as a refresh finds it: its title, and its words in every place they are in, each
+    by the ending of the file beside it, "" for its tag."""
+
+    def __init__(self, path: Path) -> None:
+        media = MediaFile(str(path))
+        self.title = str(media.title or path.stem)
+        self.beside = [(ext, _read(side)) for side, ext in _sidecars_of(path)]
+        self.words = [(e, w) for e, w in [("", media.lyrics or ""), *self.beside] if w.strip()]
+        tags = getattr(media.mgfile, "tags", None)
+        frames = tags.getall("SYLT") if hasattr(tags, "getall") else []  # type: ignore[union-attr]
+        if frames and not self.words:
+            self.words = [("", _of_frame(frames[0]))]
+        synced = bool(frames) or any(is_synced(w) for _, w in self.words)
+        self.has = "synced" if synced else "plain" if self.words else ""
+
+    def others(self, text: str, state: str) -> list[str]:
+        """What it has that isn't these words. Plain ones in a .txt file beside synced ones
+        don't count."""
+        return [
+            words
+            for ext, words in self.words
+            if not _alike(words, text, state)
+            and not (
+                state == "synced"
+                and ext.endswith(".txt")
+                and len(self.words) > 1
+                and not is_synced(words)
+            )
+        ]
+
+    def sides(self, text: str, state: str) -> list[dict[str, Any]]:
+        """What becomes of the files beside it: each says the new words, but for a .txt whose
+        place a .lrc takes; made where there is none."""
+        gone = [ext for ext, _ in self.beside if state == "synced" and ext.endswith(".txt")]
+        stay = [(ext, words) for ext, words in self.beside if ext not in gone]
+        out: list[dict[str, Any]] = [
+            {"ext": ext, "text": text + "\n", "over": True}
+            for ext, words in stay
+            if not _alike(words, text, state)
+        ]
+        if not stay:
+            out.append({"ext": ".lrc" if state == "synced" else ".txt", "text": text + "\n"})
+        return out + [{"ext": ext, "text": None, "over": True} for ext in gone]
+
+
+def _alike(one: str, other: str, state: str) -> bool:
+    """Whether two texts are the same words, and the same times for synced ones; white space
+    is no difference."""
+
+    def bare(text: str) -> str:
+        return "".join((lines_only(text) if state == "synced" else text).split())
+
+    return bare(one) == bare(other)
+
+
+_CALLED = {"": "No lyrics", "synced": "Synced lyrics", "plain": "Plain lyrics"}
+
+
+def _entries(tracks: Mapping[tuple[str, str], list[str]]) -> list[dict[str, Any]]:
+    """What a refresh says of an album: of the tracks that had one sort of lyrics and get
+    another."""
+    rows = [
+        fresh.row(
+            titles[0] if len(titles) == 1 else f"{len(titles):,} tracks",
+            _CALLED[was],
+            f"Other {_CALLED[to].lower()}" if was == to else _CALLED[to],
+        )
+        for (was, to), titles in tracks.items()
+    ]
+    n = sum(map(len, tracks.values()))
+    return [fresh.entry("lyrics", rows, source="LRCLIB", n=n)] if rows else []
+
+
 def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """A lyrics unit: each track of an album without synced lyrics looked up, then what
-    would be written worked out as an edit on top of what waits in the preview."""
+    would be written worked out as an edit on top of what waits in the preview. In a refresh,
+    every track."""
     from .matching import _session, install_hook
 
     install_hook(slots, str(params["user_agent"]))
@@ -156,15 +233,21 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
     names = tracks_of(here, params)
     tracks: dict[str, Any] = {}
     wanted: dict[str, Any] = {}
-    sides: dict[str, dict[str, str]] = {}
+    sides: dict[str, list[dict[str, Any]]] = {}
+    again = fresh.asked(params)
+    stays = again is not None and not again.mine and "lyrics" in (params.get("hand") or ())
+    changes: dict[tuple[str, str], list[str]] = {}
+    kept: dict[tuple[str, str], list[str]] = {}
+    same = 0
     for name in names:
         path = here / name
         try:
-            has = _has(path)
+            there = _Track(path) if again else None
+            has = there.has if there else _has(path)
         except Exception as error:
             tracks[name] = {"state": "unreadable", "why": type(error).__name__}
             continue
-        if has == "synced":
+        if has == "synced" and there is None:
             tracks[name] = {"state": "kept"}
             continue
         found = find(session, path, str(params.get("api") or API))
@@ -172,18 +255,42 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
         if text and len(text) > LONGEST:
             found = {"state": "long", "id": found.get("id")}
             text = None
-        if text and has == "plain" and found["state"] != "synced":
+        if text and has == "plain" and found["state"] != "synced" and there is None:
             found = {"state": "plain kept", "id": found.get("id")}
             text = None
+        if there is not None:
+            state = str(found["state"])
+            others = there.others(text, state) if text else []
+            if not text or (has == "synced" and state != "synced") or (there.words and not others):
+                same += 1
+                if has == "synced" or (has and text):
+                    found["state"] = "kept" if has == "synced" else "plain kept"
+                tracks[name] = found
+                continue
+            was = "synced" if any(map(is_synced, others)) else "plain" if others else ""
+            of = kept if stays and has else changes
+            of.setdefault((was, state), []).append(there.title)
+            if of is kept:
+                tracks[name] = {**found, "state": "kept" if has == "synced" else "plain kept"}
+                continue
+            sides[name] = there.sides(text, state)
         tracks[name] = found
         if text:
             wanted[name] = {"lyrics": text}
             ext = ".lrc" if found["state"] == "synced" else ".txt"
-            if not (here / name).with_suffix(ext).exists():
-                sides[name] = {"ext": ext, "text": text + "\n"}
+            if there is None and not (here / name).with_suffix(ext).exists():
+                sides[name] = [{"ext": ext, "text": text + "\n"}]
     token = params.get("token")
+
+    def looked(edit: dict[str, Any] | None) -> dict[str, Any]:
+        out = {"state": "looked", "tracks": tracks, "edit": edit, "token": token}
+        if again:
+            new = _entries(changes) if (edit or {}).get("state") == "edited" else []
+            out["fresh"] = fresh.came(new, _entries(kept), {"lyrics": same})
+        return out
+
     if not wanted:
-        return {"state": "looked", "tracks": tracks, "edit": None, "token": token}
+        return looked(None)
     edit = edit_album(
         subject,
         {
@@ -199,8 +306,9 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
     )
     for change in edit.get("changes") or []:
         if change["file"] in sides:
-            change["sidecars"] = [*(change.get("sidecars") or []), sides[change["file"]]]
-    return {"state": "looked", "tracks": tracks, "edit": edit, "token": token}
+            waiting = [] if again else change.get("sidecars") or []
+            change["sidecars"] = [*waiting, *sides[change["file"]]]
+    return looked(edit)
 
 
 # The service's side -----------------------------------------------------------------
@@ -358,7 +466,7 @@ def _none_new(tracks: Mapping[str, Mapping[str, Any]]) -> str:
     return "Its files can’t be read." if states == {"unreadable"} else "LRCLIB has nothing to add."
 
 
-def lyrics_hooks(service: LyricsService, one: OneGo) -> Hooks:
+def lyrics_hooks(service: LyricsService, one: OneGo, store: fresh.Store | None = None) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.found(job["params"]["library"])
         if library is None:
@@ -376,9 +484,11 @@ def lyrics_hooks(service: LyricsService, one: OneGo) -> Hooks:
             "token": _token(found),
             "user_agent": USER_AGENT,
             "api": service.api,
+            **({"hand": fresh.by_hand(found)} if fresh.asked(job["params"]) else {}),
         }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
+        detail = fresh.taken_out(store, job, folder, detail)
         library = job["params"]["library"]
         if outcome != "done" or not isinstance(detail, dict) or detail.get("state") != "looked":
             return detail
@@ -391,7 +501,10 @@ def lyrics_hooks(service: LyricsService, one: OneGo) -> Hooks:
             or edit.get("state") != "edited"
             or not any(c["tags"] or c["path"] or c.get("sidecars") for c in changes)
         ):
-            service.lyrics.keep(library, folder, "nothing", tracks)
+            before = service.lyrics.get(library, folder) if fresh.asked(job["params"]) else None
+            # A refresh that changes nothing leaves what was written before as it was, for Undo.
+            stood = before is not None and before["state"] == "proposed"
+            service.lyrics.keep(library, folder, "proposed" if stood else "nothing", tracks)
             return {"state": "nothing", "reason": _none_new(tracks)}
         if (found and found["state"] in HELD) or _token(found) != detail.get("token"):
             service.lyrics.keep(library, folder, "waiting", tracks)

@@ -3,20 +3,22 @@
 decision 0047), with Essentia's part stood in for by fixed values."""
 
 import asyncio
+import json
 import shutil
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
 from mediafile import MediaFile
 
-from gexis_curator import jobs, several, sound
+from gexis_curator import fresh, jobs, one_go, several, sound
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, ONE_KEY, create_app
 from gexis_curator.config import Config
-from gexis_curator.jobs import SCHEDULER_KEY
+from gexis_curator.jobs import SCHEDULER_KEY, Hooks
 from gexis_curator.proposals import MATCH_KEY
 from gexis_curator.sound import SOUND_KEY
 
@@ -477,3 +479,104 @@ def test_an_analysis_kept_from_before_is_proposed_again_once_its_files_lack_it()
     assert not sound.proposed_again("proposed", applied, {**bare, "key": 2})
     assert not sound.proposed_again("nothing", applied, bare)
     assert not sound.proposed_again("waiting", applied, bare)
+
+
+async def refreshed(
+    client: Client, store: fresh.Store, folder: str, mine: bool = False
+) -> dict[str, Any]:
+    """An album's sound refreshed: the job, and what it said of the album."""
+    hooks = sound.sound_hooks(client.app[SOUND_KEY], client.app[ONE_KEY], store)
+    cast("dict[str, Hooks]", client.app[SCHEDULER_KEY].hooks)["sound"] = hooks
+    params = {"refresh": {"group": "g", "mine": mine}}
+    job = one_go.start(client.app[JOBS_KEY], 1, "sound", [folder], params)
+    client.app[SCHEDULER_KEY].poke()
+    await idle(client)
+    return {"job": job, **store.of(job)[folder]}
+
+
+def rows(entries: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+    return [(r["field"], r["was"], r["to"]) for e in entries for r in e["rows"]]
+
+
+HEARD = {
+    "track": {"bpm": 131.6, "moods": {"mood_happy": 0.1, "mood_sad": 0.9}},
+    "styles": [["Electronic---Techno", 0.6]],
+}
+
+
+@pytest.mark.parametrize("noted", [True, False])
+async def test_a_refresh_replaces_what_the_analysis_wrote_and_is_undone(
+    client: Client, tmp_path: Path, noted: bool
+) -> None:
+    """noted: whether what was written is kept with the analysis, as it wasn't before."""
+    store, two = fresh.Store(tmp_path / "fresh"), tmp_path / "music" / "Two"
+    await client.post("/api/libraries/1/sound", json={"folders": ["Two"]})
+    await idle(client)
+    kept = client.app[SOUND_KEY].sound
+    if not noted:
+        found = kept.get(1, "Two")
+        assert found is not None
+        tracks = {
+            n: {k: v for k, v in t.items() if k != "wrote"}
+            for n, t in found["sound"]["tracks"].items()
+        }
+        kept.keep(1, "Two", "proposed", {**found["sound"], "tracks": tracks})
+    before = {p.name: p.read_bytes() for p in two.iterdir()}
+    came = await refreshed(client, store, "Two")
+    assert came["changes"] == [] and came["same"] == {"sound": 2}
+    assert {p.name: p.read_bytes() for p in two.iterdir()} == before
+    (tmp_path / "heard.json").write_text(json.dumps(HEARD))
+    came = await refreshed(client, store, "Two")
+    # The genre that came with the files stays; the style is the new one alone.
+    assert rows(came["changes"]) == [
+        ("Tempo", "120", "132"),
+        ("Moods", "Happy", "Sad"),
+        ("Styles", "Rock, Indie Rock", "Rock, Techno"),
+    ]
+    assert came["changes"][0]["n"] == 2 and came["kept"] == [] and came["same"] == {"sound": 0}
+    for name in ("01 a.flac", "02 b.mp3"):
+        assert MediaFile(str(two / name)).bpm == 132
+        assert several.read(two / name) == {"genre": ["Rock", "Techno"], "mood": ["Sad"]}
+    assert (await client.post(f"/api/jobs/{came['job']}/undo", json={})).status == 202
+    await idle(client)
+    assert {p.name: p.read_bytes() for p in two.iterdir()} == before
+    # As analysed as it was: not offered again for what it has.
+    assert "Two" not in client.app[SOUND_KEY].wanted(1)
+    came = await refreshed(client, store, "Two")
+    assert rows(came["changes"])[2] == ("Styles", "Rock, Indie Rock", "Rock, Techno")
+
+
+async def test_a_refresh_leaves_a_tempo_that_isnt_the_curators(
+    client: Client, tmp_path: Path
+) -> None:
+    """Edited by hand, or in the file when it came: what the analysis says is told."""
+    store, music = fresh.Store(tmp_path / "fresh"), tmp_path / "music"
+    await client.post("/api/libraries/1/sound", json={"folders": ["One", "Two"]})
+    await idle(client)
+    tracks = {"02 b.mp3": {"bpm": 60}}
+    body = {"folders": ["Two"], "album": {}, "tracks": tracks, "write": True}
+    assert (await client.post("/api/libraries/1/edit", json=body)).status == 202
+    await idle(client)
+    came = await refreshed(client, store, "Two")
+    assert came["changes"] == [] and came["same"] == {"sound": 1}
+    assert rows(came["kept"]) == [("Tempo", "60", "120")]
+    assert MediaFile(str(music / "Two" / "02 b.mp3")).bpm == 60
+    came = await refreshed(client, store, "One")
+    assert came["changes"] == [] and rows(came["kept"]) == [("Tempo", "98", "120")]
+    came = await refreshed(client, store, "Two", mine=True)
+    assert rows(came["changes"]) == [("Tempo", "60", "120")] and came["kept"] == []
+    assert MediaFile(str(music / "Two" / "02 b.mp3")).bpm == 120
+
+
+async def test_a_large_folder_is_refreshed_a_piece_at_a_time(large: Client, tmp_path: Path) -> None:
+    store = fresh.Store(tmp_path / "fresh")
+    await large.post("/api/libraries/1/sound", json={})
+    await idle(large)
+    (tmp_path / "analysed").unlink()
+    came = await refreshed(large, store, "Podcast")
+    # Each once more, and what was written before is still known for the curator's.
+    assert (tmp_path / "analysed").read_text().split() == [f"{n:02d}" for n in range(1, 8)]
+    assert came["changes"] == [] and came["kept"] == [] and came["same"] == {"sound": 7}
+    kept = large.app[SOUND_KEY].sound.get(1, "Podcast")
+    assert kept is not None and kept["state"] == "proposed"
+    assert kept["sound"]["tracks"]["01.mp3"]["wrote"]["bpm"] == [120]
