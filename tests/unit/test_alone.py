@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""One item that fails stands aside for the others, and its log entry names nothing of the user's."""
+"""One item that fails stands aside for the others, and its log entry names nobody's music."""
 
 import logging
 import sqlite3

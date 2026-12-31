@@ -1804,10 +1804,11 @@ class Scheduler:
         )
 
     def _at(self, job: dict[str, Any], subject: str) -> list[tuple[str, str]]:
-        """The folders a unit is on, none where that can't be worked out."""
+        """The folders a unit is on; its own, at the least, where that can't be worked out: no
+        two jobs are to write one folder at once."""
         return alone(
             lambda: self.at_now(job, subject),
-            lambda _: [],
+            lambda _: [(_head(job), subject)],
             log,
             "A unit's folders couldn't be told",
             job["id"],
