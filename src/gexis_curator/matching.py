@@ -387,10 +387,30 @@ class _asking:
 
     def __enter__(self) -> list[Any]:
         _active["now"] = self.sources
+        for source in self.sources:
+            if source.data_source == MUSICBRAINZ:
+                _with_tracks(source)
         return self.sources
 
     def __exit__(self, *_: object) -> None:
         _active["now"] = _ready["sources"]
+
+
+def _with_tracks(plugin: Any) -> None:
+    """Once per source: a disc of a release that MusicBrainz leaves without its "tracks" (nobody
+    listed them; the box sets of over 500 tracks have one) is a disc of none, as beets would
+    read a disc whose list is empty, not a release that can't be read."""
+    if getattr(plugin, "_curator_discs", False):
+        return
+    original = plugin.album_info
+
+    def album_info(release: Any, *args: Any, **kwargs: Any) -> Any:
+        for medium in release.get("media") or []:
+            medium.setdefault("tracks", [])
+        return original(release, *args, **kwargs)
+
+    plugin.album_info = album_info
+    plugin._curator_discs = True
 
 
 # What a service answers one that asks it too often.
@@ -1058,8 +1078,15 @@ class _Folder:
         out: dict[Any, Any] = {}
         with _hearing(self.recordings, self.items):
             for release in listed:
-                if wider.readable(release):
-                    _add_candidate(self.source, out, as_listed(release))
+                if not wider.readable(release):
+                    continue
+                try:
+                    match = as_listed(release)
+                except Exception as error:
+                    if not _its_own(error):
+                        raise
+                    continue  # one release beets can't read costs itself, not the album
+                _add_candidate(self.source, out, match)
         for match in out.values():
             match.listed = self
         return list(out.values())
@@ -1068,6 +1095,7 @@ class _Folder:
 def as_listed(release: Mapping[str, Any]) -> Any:
     """A release as beets reads it, from MusicBrainz's list of an album's."""
     plugin = next(s for s in _ready["sources"] if s.data_source == MUSICBRAINZ)
+    _with_tracks(plugin)
     return plugin.album_info(plugin.mb_api._normalize_data(wider.completed(dict(release))))
 
 
@@ -1448,9 +1476,21 @@ def _release_with(some: Sequence[Any], release: str) -> Any:
             with _asking(first=True):
                 found = tag_album(Source.from_items(some), search_ids=[release]).candidates
             return next(iter(found), None)
-        except Exception as error:  # a busy service: asked again, as Asked does
-            why = error
+        except Exception as error:
+            if _its_own(error):
+                raise loose.Unreadable(f"{type(error).__name__}: {error}") from error
+            why = error  # a busy service: asked again, as Asked does
     raise Failed(f"{type(why).__name__}: {why}") from why
+
+
+def _its_own(error: Exception) -> bool:
+    """Whether a release can't be read for what it holds (a key or a kind of value beets
+    doesn't find in it) or because MusicBrainz has none such: asking again changes nothing."""
+    from beetsplug._utils.requests import HTTPNotFoundError
+
+    return isinstance(
+        error, (LookupError, TypeError, AttributeError, AssertionError, HTTPNotFoundError)
+    )
 
 
 def _loose(

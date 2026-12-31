@@ -268,12 +268,31 @@ def release_of(album: Mapping[str, Any], file: str) -> str:
     on = [r for r, row in rows.items() if file in row["files"]]
     if album["first"] in on or not on:
         return str(album["first"])
+    return _earliest(rows, on)
+
+
+def _earliest(rows: Mapping[str, Any], on: Sequence[str]) -> str:
     return str(
         min(on, key=lambda r: (not rows[r]["official"], rows[r]["date"], rows[r]["tracks"], r))
     )
 
 
+def release_but(album: Mapping[str, Any], file: str, but: Collection[str]) -> str | None:
+    """As release_of, but not by one of those that can't be read; None where the song is on no
+    other."""
+    rows = album["releases"]
+    on = [r for r, row in rows.items() if file in row["files"] and r not in but]
+    if not on:
+        return None
+    return str(album["first"]) if album["first"] in on else _earliest(rows, on)
+
+
 # The worker's side ---------------------------------------------------------------------
+
+
+class Unreadable(Exception):
+    """A release that can't be read for a reason of its own (what it holds is not what beets
+    reads): asked again it says the same, unlike a service that is busy."""
 
 
 class Asked:
@@ -433,9 +452,35 @@ def sorted_out(
     first: dict[str, list[str]] = {}
     for name, at in placed.items():
         first.setdefault(release_of(albums[at["of"]], name), []).append(name)
-    for release, names in first.items():
+    todo, broken = list(first.items()), set[str]()
+    while todo:
+        release, names = todo.pop(0)
         mine = {n: by_name[n] for n in names}
-        changes = out["changes"][release] = changed(mine, files, release, lookup, propose)
+        try:
+            changes = out["changes"][release] = changed(mine, files, release, lookup, propose)
+        except Unreadable:
+            # A release that can't be read costs it alone: its songs go by the next release they
+            # are on, or stay as recognised, without that release's tags.
+            out["changes"].pop(release, None)
+            broken.add(release)
+            for name in names:
+                other = release_but(albums[placed[name]["of"]], name, broken)
+                if other is None:
+                    out["files"][name] = {
+                        **{k: files[name][k] for k in ("recordings", "how", "score")},
+                        **placed[name],
+                        "title": tags[name]["title"],
+                        "artist": tags[name]["artist"],
+                        "year": None,
+                        "agrees": False,
+                        "against": "",
+                        "tagged": by_name[name].get("mb_albumid") or None,
+                    }
+                elif (here := next((t for t in todo if t[0] == other), None)) is not None:
+                    here[1].append(name)
+                else:
+                    todo.append((other, [name]))
+            continue
         for change in changes:
             name = change["file"]
             out["files"][name] = {

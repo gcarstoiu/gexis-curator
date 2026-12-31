@@ -223,7 +223,7 @@ def _taken_for(
         if laid.of_release(versions, asked) is None:
             # Of versions made of what identifying read, the release it would suggest.
             first = None
-            if pile.of in found["albums"] and not (found.get("versions") or {}).get(pile.of):
+            if pile.of in found["albums"] and laid.looked(found, pile.of) is None:
                 heard = [n for n in names if n in found["files"]]
                 first = next(iter(editions(found, pile.of, heard)), None)
             asked = (
@@ -547,7 +547,7 @@ def piled(
         few = []
         for key, its in sparse.items():
             its = [n for n in its if n not in skip]
-            listed = not lists.keys().isdisjoint(found["albums"][key]["releases"])
+            listed = any(laid.usable(lists.get(r)) for r in found["albums"][key]["releases"])
             if its and listed and (pile := build(ASK, key, its)):
                 taken(pile)
                 few.append(pile)

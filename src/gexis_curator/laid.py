@@ -116,18 +116,55 @@ def titles(version: Version, release: str) -> list[str]:
     return list(version["titles"][by])
 
 
+# What a list of tracks kept by identifying must say to make versions of it, and what a version
+# kept by a look-up must say. Earlier releases kept less (rc.36: no recording; rc.37: versions
+# without lengths): what lacks any of it is taken as not known, never read as far as it breaks.
+_LISTED = ("disc", "track", "title", "artist", "recording")
+_VERSION = ("id", "tracks", "spots", "titles", "releases")
+_TRACK = ("title", "artist", "recordings")
+
+
+def usable(rows: object) -> bool:
+    """Whether a list of tracks kept for a release says all that versions are made of."""
+    return (
+        isinstance(rows, list)
+        and bool(rows)
+        and all(isinstance(r, Mapping) and all(k in r for k in _LISTED) for r in rows)
+    )
+
+
+def looked(found: Mapping[str, Any], key: str) -> Mapping[str, Any] | None:
+    """What a look-up kept of an album's versions (found["versions"]), where it says all that is
+    read of it; else None, as if it had not been looked up."""
+    one = (found.get("versions") or {}).get(key)
+    if not isinstance(one, Mapping):
+        return None
+    all_ = one.get("versions")
+    if not isinstance(all_, list) or not all_:
+        return None
+    for v in all_:
+        if not (isinstance(v, Mapping) and all(k in v for k in _VERSION)):
+            return None
+        if not isinstance(v["tracks"], list) or not all(
+            isinstance(t, Mapping) and all(k in t for k in _TRACK) for t in v["tracks"]
+        ):
+            return None
+        if not all(isinstance(r, Mapping) and "release" in r for r in v["releases"]):
+            return None
+    return one
+
+
 def known(found: Mapping[str, Any], key: str) -> Sequence[Version] | None:
     """The versions of an album as far as they are known: all of them, once they were looked up
     (songs.versions); else of the releases whose tracks identifying read (found["lists"]); None
     where neither is."""
-    looked = (found.get("versions") or {}).get(key)
-    if looked is not None:
-        return list(looked["versions"])
+    if (kept := looked(found, key)) is not None:
+        return list(kept["versions"])
     lists, its = found.get("lists") or {}, (found["albums"].get(key) or {}).get("releases") or {}
     rows = [
         {"release": r, **{k: its[r][k] for k in _ABOUT}, "tracks": lists[r]}
         for r in its
-        if lists.get(r)
+        if usable(lists.get(r))
     ]
     return versions(rows) if rows else None
 
@@ -139,7 +176,13 @@ def missing_of(
     are), as identifying keeps them, in the order of their numbers; None where the release's
     tracks aren't known."""
     rows = (found.get("lists") or {}).get(release)
-    if not rows:
+    if not (
+        isinstance(rows, list)
+        and rows
+        and all(
+            isinstance(r, Mapping) and all(k in r for k in ("disc", "track", "title")) for r in rows
+        )
+    ):
         version = of_release(known(found, key) or [], release)
         if version is None:
             return None
@@ -182,8 +225,8 @@ def album(found: Mapping[str, Any], key: str) -> Mapping[str, Any] | None:
     """What an album is: one found for the folder's songs, or that the user looked for."""
     if key in found["albums"]:
         return dict(found["albums"][key])
-    looked = (found.get("versions") or {}).get(key)
-    return dict(looked["album"]) if looked else None
+    kept = looked(found, key)
+    return dict(kept["album"]) if kept and isinstance(kept.get("album"), Mapping) else None
 
 
 # Which file is which track -----------------------------------------------------------------
