@@ -5,9 +5,10 @@ from collections import Counter
 from typing import Any
 
 from test_loose_tracks import looked_at, release
-from test_piles import called, listed
+from test_piles import called, listed, on_two_albums
 
 from gexis_curator.loose import Limits
+from gexis_curator.named import Own
 from gexis_curator.piles import Piles, piled, summed
 
 
@@ -44,3 +45,22 @@ def test_the_second_file_of_a_song_on_its_way_that_an_album_in_library_lacks() -
     names = called(found)
     piles = piled(found, Limits(), ["Dawn.mp3"], says, {}, {}, lacking, done, names=names)
     assert places(piles) == {"Dawn.mp3": 1}, summed(found, piles)
+
+
+def test_a_file_of_a_small_group_that_grew_is_offered_to_no_other() -> None:
+    """A song its name brings to two others of an album makes them a group; other files of the
+    folder that the user says are that album too lack those songs, and must not get them."""
+    found, _ = on_two_albums("Duo - 02 - Song 1.mp3", mine=2)
+    also = release("r-more", "g-more", "More", tracks=9)
+    more = {f"More {n}.mp3": {"recordings": [f"more{n}"], "album": None} for n in range(4)}
+    beside = looked_at(more, {f"more{n}": [also] for n in range(4)})
+    found["files"] |= beside["files"]
+    found["albums"] |= beside["albums"]
+    says = {"groups": {"g-more": {"files": sorted(more), "kind": "album", "album": "g-own"}}}
+    for file, title in (("01 Song 0.mp3", "Song 0"), ("03 Song 2.mp3", "Song 2")):
+        found["files"][file]["title"] = title  # what its sound says it is, as its name does
+    by_tags = {f: Own(artist="Duo", album="Own") for f in ("01 Song 0.mp3", "03 Song 2.mp3")}
+    names = called(found, **by_tags)
+    piles = piled(found, Limits(), sorted(found["files"]), says, {}, {}, names=names)
+    assert "g-own" in {row.key for row in piles.rows}
+    assert places(piles) == dict.fromkeys(found["files"], 1)

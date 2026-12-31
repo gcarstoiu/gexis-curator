@@ -282,6 +282,9 @@ def strong(file: str, title: str = "Dawn Chorus", title_tag: str = "", **more: A
         "03 Dawn Chorus (take 2).mp3",
         "03 Dawn Chorus - Radio Edit.mp3",
         "03 Dawn Chorus (A Cappella).mp3",
+        "03 Dawn Chorus (soundtrack version).mp3",
+        "03 Dawn Chorus (7″ Version).mp3",
+        "03 Dawn Chorus (Outtake).mp3",
     ],
 )
 def test_a_file_named_as_another_take_is_not_the_plain_track_by_its_name(file: str) -> None:
@@ -295,6 +298,9 @@ def test_a_file_named_as_another_take_is_not_the_plain_track_by_its_name(file: s
         "03 Dawn Chorus (2011 Remaster).mp3",
         "03 Dawn Chorus (mono).mp3",
         "03 Dawn Chorus (Album Version).mp3",
+        "03 Dawn Chorus (2011 Remastered Version).mp3",
+        "03 Dawn Chorus - 2026 Remastered Edition.mp3",
+        "03 Dawn Chorus (Deluxe Edition).mp3",
         "03 Dawn Chorus (Original Version).mp3",
         "03 Dawn Chorus (Explicit).mp3",
         "03 Dawn Chorus (Bonus Track).mp3",

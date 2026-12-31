@@ -668,6 +668,7 @@ def piled(
             n
             for n in [*out.look, *single]
             if n not in shut
+            and n not in gone  # of a small group that became one just now (between)
             and n not in out.twice
             and not (n in files and files[n]["how"] == "found")
         }

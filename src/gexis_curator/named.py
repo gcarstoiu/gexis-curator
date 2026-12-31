@@ -111,16 +111,19 @@ _TAKE = frozenset(
 
 # What a qualifier in brackets or after " - " says of a take that is another than the plain one: a
 # remix, an instrumental, a demo, a live one. "Remastered", a year, mono or stereo, "album version",
-# "original version", explicit or clean, a bonus track and a guest say the same song again.
+# "original version", explicit or clean, a bonus track and a guest say the same song again; any
+# other "... version" is another.
 _OTHER = re.compile(
     r"\b(?:(re)?mix(?:es|ed)?|rework(?:ed)?|dub|instrumental|karaoke|a\s*cap+ella|demo|live|"
-    r"acoustic|unplugged|alternat(?:e|ive)|take\s*\d+|rehearsal|session|reprise|"
-    r"(?:piano|orchestral|extended|radio|club|stripped)\s+(?:version|edit|mix))\b",
+    r"acoustic|unplugged|alternat(?:e|ive)|take\s*\d+|out-?take|rehearsal|session|reprise|"
+    r"(?:extended|radio|club)\s+edit|\w+[\"”″']*\s+version)\b",
     re.I,
 )
 _SAME_SAYING = re.compile(
-    r"\b(?:(?:re)?master(?:ed)?|mono|stereo|(?:album|original|lp|stereo|mono|explicit|clean)"
-    r"\s+(?:version|mix|edit)|explicit|clean|bonus(?:\s+track)?|(?:19|20)\d\d|"
+    r"\b(?:(?:re)?master(?:ed)?(?:\s+(?:version|edition))?|"
+    r"(?:album|original|lp|cd|digital|deluxe|stereo|mono|explicit|clean|(?:19|20)\d\d)"
+    r"\s+(?:version|mix|edit|edition|remaster(?:ed)?(?:\s+version)?)|"
+    r"mono|stereo|explicit|clean|bonus(?:\s+track)?|(?:19|20)\d\d|"
     r"(?:feat|ft|featuring|with)\b.*)",
     re.I,
 )
