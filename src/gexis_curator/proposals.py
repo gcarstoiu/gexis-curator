@@ -2983,6 +2983,8 @@ class _Ground:
             "in_library": self.twin.get(folder),
             # Its damaged files, what happens to it, and how many of them are set aside
             # (decision 0127); there is nothing to choose where nothing goes anywhere.
+            # Why it couldn't be worked out, if it couldn't (verdict).
+            "couldnt": None,
             "damage": {
                 "files": len(hurt.files),
                 "worst": hurt.worst,
@@ -3018,7 +3020,7 @@ BLANK_ROW: dict[str, Any] = {
     "changed": 0, "changed_all": False, "undo": False, "apart": None, "leave": False,
     "chose": False, "error": COULDNT_SAYS, "proposal": None, "state": "failed",
     "place": "identify", "goes": None, "stuck": None, "copied": None, "loose": None,
-    "release": None, "pair": None, "in_library": None, "damage": None,
+    "release": None, "pair": None, "in_library": None, "damage": None, "couldnt": COULDNT_SAYS,
 }  # fmt: skip
 
 
