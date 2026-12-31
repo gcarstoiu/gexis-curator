@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping
 from multiprocessing.connection import Connection
 from typing import Any
 
-from . import logs
+from . import logs, media
 from .slots import SlotClient
 
 # How many files a worker may have open: a folder of loose tracks that go to hundreds of artists
@@ -79,6 +79,8 @@ def main(
         handler.addFilter(names)
     # `kill -USR1 <worker>` prints every thread's stack to the service's log, for diagnosis.
     faulthandler.register(signal.SIGUSR1, all_threads=True)
+    # The service lets go of a file that has been read for long when its job is paused or cancelled.
+    signal.signal(signal.SIGUSR2, media.give_up)
     _more_files()
     if nice > 0:
         # Lowest priority, for the sound analysis (0047); a process can't raise it again.

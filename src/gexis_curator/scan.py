@@ -18,7 +18,7 @@ from typing import Any
 
 from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 
-from . import faults, mend, plays, several
+from . import faults, media, mend, plays, several
 from .listing import Listing, Passed, Unlisted, walk_one, walking
 from .lrc import held
 from .slots import SlotClient
@@ -125,6 +125,8 @@ class _Parts:
     def read[T](self, part: str, how: Callable[[], T], without: T) -> T:
         try:
             return how()
+        except media.Overlong:
+            raise  # what is read next of this file would stand as long
         except Exception as error:
             self.refused |= isinstance(error, OSError) and error.errno is not None
             if part not in self.unread:
@@ -262,7 +264,8 @@ def read_folder(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
     for name, seen in there.items():
         if known.get(name) != seen or name in stale:
             try:
-                files.append(read_file(root / subject / name, opened))
+                with media.within(seen[0]):
+                    files.append(read_file(root / subject / name, opened))
             except FileNotFoundError:
                 continue  # gone since it was listed
             except OSError as error:
