@@ -1563,7 +1563,7 @@ class Scheduler:
         log.info("Job %d %s: %s", number, said, name, extra={"job": number})
         if action != "resume" and changed:
             for key, busy in list(self.workers.items()):
-                if key.split("#")[0] == changed["library"]:
+                if key.split("#")[0] == str(changed["library"]):
                     busy.give_up()
         if action == "cancel" and number not in self.under_way:
             await self.has_stopped(number)
