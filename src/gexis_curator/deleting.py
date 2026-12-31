@@ -334,13 +334,15 @@ class _Copy:
 
     def _readable(self) -> None:
         """The files only this copy has were read for the plan: one that can't be now isn't
-        known to be anywhere else, so nothing is deleted."""
+        known to be anywhere else, so nothing is deleted. Finished after a stop, those that
+        went already are missing (_own_files)."""
         for path in self.plan.get("readable") or []:
             try:
                 with within(self.here, path) as (inside, name):
                     os.close(os.open(name, _FILE, dir_fd=inside))
             except FileNotFoundError:
-                raise Refused(CHANGED) from None
+                if self.phase != "deleting":
+                    raise Refused(CHANGED) from None
             except OSError as error:
                 raise Refused(
                     f"{path} can’t be read now, so nothing was deleted: it isn’t known to be"
