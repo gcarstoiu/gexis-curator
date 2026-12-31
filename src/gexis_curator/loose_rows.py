@@ -497,9 +497,17 @@ class LooseBook:
             if found is None or not (found["detail"] or {}).get("loose"):
                 return {}
             asked = self.asked(found["detail"])
+            one = found
+
+            def work(one: dict[str, Any] = one) -> dict[str, Any]:
+                return self.summed(one, fresh=fresh, home=home)
+
+            def broken(_: Exception) -> dict[str, Any]:
+                return {"again": True, "broken": BROKEN}
+
             loose = alone(
-                lambda found=found: self.summed(found, fresh=fresh, home=home),
-                lambda _: {"again": True, "broken": BROKEN},
+                work,
+                broken,
                 log,
                 "A mixed folder's rows couldn't be worked out",
                 found["library"],
@@ -574,18 +582,26 @@ class LooseBook:
         """The folders whose rows are to be worked out again: an earlier version kept none, the
         library has others of their songs by now, a damaged one is to go after all, or a job of
         theirs is no more; and those with nothing to do, to be done with."""
-        return [
-            one["id"]
-            for one in self.proposals.loose(int(library["id"]))
+
+        def worked(_: Exception) -> bool:
+            return True  # worked out once more, which keeps it as broken if it still is
+
+        out = []
+        for one in self.proposals.loose(int(library["id"])):
+
+            def work(one: dict[str, Any] = one) -> bool:
+                return self._stale(library, one, home)
+
             if alone(
-                lambda one=one: self._stale(library, one, home),
-                lambda _: True,  # worked out once more, which keeps it as broken if it still is
+                work,
+                worked,
                 log,
                 "A mixed folder couldn't be looked at",
                 library["id"],
                 one["folder"],
-            )
-        ]
+            ):
+                out.append(one["id"])
+        return out
 
     def _stale(
         self, library: Mapping[str, Any], one: Mapping[str, Any], home: _Library | None
@@ -594,7 +610,7 @@ class LooseBook:
         number, loose, asked = one["id"], one["loose"], one["asked"]
         if loose.get("broken"):
             # Not again until the curator is another, or its form of the rows.
-            return loose["broken"] != BROKEN
+            return bool(loose["broken"] != BROKEN)
         if loose.get("again"):
             return False
         old = "piles" not in loose or self.asked({"asked": asked}) != asked
@@ -602,9 +618,9 @@ class LooseBook:
             return True
         heard = self._of(number, one["updated"])
         twinned = loose.get("twinned") or {}
-        return self._by(library, one["folder"], heard, True, home) != loose.get("by") or bool(
-            twinned and self._twinned(int(library["id"]), twinned) != set(twinned)
-        )
+        if self._by(library, one["folder"], heard, True, home) != loose.get("by"):
+            return True
+        return bool(twinned) and self._twinned(int(library["id"]), twinned) != set(twinned)
 
     def keep_up(self, library: Mapping[str, Any]) -> None:
         """Every folder's rows as they are to be now, told once when all are done."""

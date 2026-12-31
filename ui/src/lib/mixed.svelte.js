@@ -17,7 +17,7 @@ import { laterLines, leftLines } from './applying.svelte.js';
  *  lacks; kept, the folder kept together. whole: every track is there, and nothing is left over.
  * @typedef {{ key: string, kind: 'album' | 'ask' | 'own' | 'home' | 'kept', title?: string, artist?: string, year?: number | null, type?: string | null, has: number, of: number, files: number, twice: number, whole: boolean, mark?: number, fault?: string | null }} Pile */
 /** What is kept of a folder (loose_rows.py).
- * @typedef {{ again?: boolean, piles?: Pile[], loose?: { files: number, ready: number, look: number, fault?: string | null } | null, went?: number, going?: Going[], came?: Came[], already?: number, twice?: number, left?: number, aside?: number, on?: number, taken?: number }} Loose */
+ * @typedef {{ again?: boolean, broken?: string, piles?: Pile[], loose?: { files: number, ready: number, look: number, fault?: string | null } | null, went?: number, going?: Going[], came?: Came[], already?: number, twice?: number, left?: number, aside?: number, on?: number, taken?: number }} Loose */
 /** A group a job is to write: kind songs is the single songs, with no title.
  * @typedef {{ job: number, key: string, kind: string, title: string | null, artist: string | null, files: number }} Going */
 /** What became of a group a job was to write: why is said where not all of it went.

@@ -68,3 +68,24 @@ async def test_a_folder_left_by_the_last_version_without_groups_is_worked_out_by
     listed = await away.client.get(f"/api/libraries/{away.source}/matches")
     assert listed.status == 200
     assert brief(await away.row()) == SUMMARY
+
+
+async def test_every_request_for_a_broken_folder_says_so_and_nothing_else(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away = await begun(aiohttp_client, tmp_path)
+    service: Any = away.client.app[MATCH_KEY]
+    number = (await away.row())["proposal"]
+    _break(monkeypatch, [])
+    service.book.refresh(number, fresh=True)
+    at = f"/api/proposals/{number}/sort"
+    for answer in (
+        await away.client.get(at, params={"row": "files"}),
+        await away.client.post(at, json={"rows": [{"key": "Whole"}]}),
+        await away.client.post(at + "/choose", json={"row": "x", "album": "y"}),
+        await away.client.post(at + "/say", json={"files": ["3.mp3"], "as": "left"}),
+        await away.client.post(at + "/songs", json={"file": "3.mp3", "title": "t", "artist": "a"}),
+        await away.client.post(at + "/song", json={"file": "3.mp3", "recording": None}),
+    ):
+        assert answer.status == 409
+        assert (await answer.json())["message"] == counting.BROKEN_SAYS
