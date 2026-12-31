@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import os
 import threading
 import time
 import zlib
@@ -32,7 +34,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from . import came
+from . import __version__, came
+from .alone import alone
 from .choosing import there
 from .damage import Marks
 from .jobs import Jobs
@@ -53,8 +56,13 @@ SLOW, SPARE = 0.1, 10
 # What the groups are said by changed with decision 0130: those of another version are worked
 # out anew, here and by that version, should the user go back to it.
 FORM = 135
+# What a folder's rows say when they couldn't be worked out, with the build that failed: another
+# one tries again (the version alone is the same in every release candidate).
+BROKEN = f"{os.environ.get('CURATOR_BUILD') or __version__}/{FORM}"
 # How many folders' last rows are kept, one per proposal.
 FOLDERS_KEPT = 16
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -447,6 +455,22 @@ class LooseBook:
             "by": self._by(library, str(found["folder"]), heard, fresh, home),
         }
 
+    def kept(self, found: dict[str, Any], detail: Mapping[str, Any]) -> dict[str, Any]:
+        """summed, for after files were written or put back: an error there doesn't make what
+        was done look undone; the folder is kept as one whose groups couldn't be worked out."""
+
+        def broken(_: Exception) -> dict[str, Any]:
+            return {"again": True, "broken": BROKEN}
+
+        return alone(
+            lambda: self.summed(found, detail),
+            broken,
+            log,
+            "A mixed folder's rows couldn't be worked out",
+            found["library"],
+            found["folder"],
+        )
+
     def _stay(self, detail: Mapping[str, Any]) -> set[str]:
         """The second files of what is on its way, which stay where they are."""
         jobs = set(self.asked(detail))
@@ -499,7 +523,23 @@ class LooseBook:
             found = self.proposals.get(number)
             if found is None or not (found["detail"] or {}).get("loose"):
                 return {}
-            loose, asked = self.summed(found, fresh=fresh, home=home), self.asked(found["detail"])
+            asked = self.asked(found["detail"])
+            one = found
+
+            def work(one: dict[str, Any] = one) -> dict[str, Any]:
+                return self.summed(one, fresh=fresh, home=home)
+
+            def broken(_: Exception) -> dict[str, Any]:
+                return {"again": True, "broken": BROKEN}
+
+            loose = alone(
+                work,
+                broken,
+                log,
+                "A mixed folder's rows couldn't be worked out",
+                found["library"],
+                found["folder"],
+            )
             if not loose:
                 return {}  # its library is gone: nothing is kept
             went_to = found["detail"].get("went_to")
@@ -569,22 +609,45 @@ class LooseBook:
         """The folders whose rows are to be worked out again: an earlier version kept none, the
         library has others of their songs by now, a damaged one is to go after all, or a job of
         theirs is no more; and those with nothing to do, to be done with."""
+
+        def worked(_: Exception) -> bool:
+            return True  # worked out once more, which keeps it as broken if it still is
+
         out = []
         for one in self.proposals.loose(int(library["id"])):
-            number, loose, asked = one["id"], one["loose"], one["asked"]
-            if loose.get("again"):
-                continue
-            old = "piles" not in loose or self.asked({"asked": asked}) != asked
-            if old or (one["over"] and not rows_of(loose) and not asked):
-                out.append(number)
-                continue
-            heard = self._of(number, one["updated"])
-            twinned = loose.get("twinned") or {}
-            if self._by(library, one["folder"], heard, True, home) != loose.get("by") or (
-                twinned and self._twinned(int(library["id"]), twinned) != set(twinned)
+
+            def work(one: dict[str, Any] = one) -> bool:
+                return self._stale(library, one, home)
+
+            if alone(
+                work,
+                worked,
+                log,
+                "A mixed folder couldn't be looked at",
+                library["id"],
+                one["folder"],
             ):
-                out.append(number)
+                out.append(one["id"])
         return out
+
+    def _stale(
+        self, library: Mapping[str, Any], one: Mapping[str, Any], home: _Library | None
+    ) -> bool:
+        """Whether one folder's rows are to be worked out again (stale)."""
+        number, loose, asked = one["id"], one["loose"], one["asked"]
+        if loose.get("broken"):
+            # Not again until the curator is another, or its form of the rows.
+            return bool(loose["broken"] != BROKEN)
+        if loose.get("again"):
+            return False
+        old = "piles" not in loose or self.asked({"asked": asked}) != asked
+        if old or (one["over"] and not rows_of(loose) and not asked):
+            return True
+        heard = self._of(number, one["updated"])
+        twinned = loose.get("twinned") or {}
+        if self._by(library, one["folder"], heard, True, home) != loose.get("by"):
+            return True
+        return bool(twinned) and self._twinned(int(library["id"]), twinned) != set(twinned)
 
     def keep_up(self, library: Mapping[str, Any]) -> None:
         """Every folder's rows as they are to be now, told once when all are done."""

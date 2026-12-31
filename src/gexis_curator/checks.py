@@ -11,6 +11,7 @@ findings: {"album": folder, "message": text}.
 from __future__ import annotations
 
 import importlib
+import logging
 import re
 import sys
 from collections import Counter
@@ -25,6 +26,7 @@ from .slots import SlotClient
 from .spelling import alone, apart, best, of_all
 
 Album = Mapping[str, Any]
+log = logging.getLogger(__name__)
 Finding = dict[str, Any]
 CORE = (
     ("title", "a title"),
@@ -820,6 +822,22 @@ def _plugin_check(plugin: Mapping[str, Any]) -> Any:
     return getattr(importlib.import_module(module), name)(dict(plugin["settings"]))
 
 
+def _run(check: Check, albums: Sequence[Album]) -> list[Finding]:
+    """A check over the albums; where it fails, over each on its own, and an album it fails on
+    is listed as one that couldn't be checked, not left out."""
+    try:
+        return check.run(albums)
+    except Exception:
+        log.exception("The check %s failed", check.section)
+    out: list[Finding] = []
+    for album in albums:
+        try:
+            out += check.run([album])
+        except Exception:
+            out.append({"album": str(album["folder"]), "message": "The curator couldn’t check it."})
+    return out
+
+
 def report(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """The report unit: every built-in check, then every switched-on report_check plugin.
     A check that fails is listed with its error; the others still run."""
@@ -829,7 +847,7 @@ def report(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict
     sections: list[dict[str, Any]] = []
     found: dict[str, list[Finding]] = {}
     for check in BUILT_IN:
-        findings = check.run(albums)
+        findings = _run(check, albums)
         found[check.section] = findings
         sections.append(
             {

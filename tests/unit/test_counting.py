@@ -31,6 +31,7 @@ LOOSE: tuple[dict[str, Any] | None, ...] = (
     {"piles": [], "loose": None, "on": 2},
     {"piles": [], "loose": None, "on": 0},
     {"loose": None},
+    {"again": True, "broken": "0.1.0/135"},
 )
 DAMAGE = (None, {"how": "waits"}, {"how": "release"}, {"how": "copy"})
 

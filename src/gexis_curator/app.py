@@ -65,6 +65,7 @@ from . import (
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .albums import add_routes as add_album_routes
 from .albums import covers_ahead
+from .alone import alone
 from .apply import (
     APPLY_KEY,
     ApplyService,
@@ -187,6 +188,10 @@ async def _client(app: web.Application) -> AsyncIterator[None]:
     await app[OPEN_KEY].close()
 
 
+def _nothing(_: Exception) -> None:
+    """What a step that couldn't be taken leaves."""
+
+
 def _describer(app: web.Application) -> Any:
     """How a job's subjects are named in its progress: album titles, artist names, files."""
 
@@ -297,21 +302,46 @@ def _queue(
         app[SCHEDULER_KEY] = scheduler
         if said := getattr(app[JOBS_KEY].conn, "opened", ""):
             log.info(said)
-        duplicates.recover(app[duplicates.DUPLICATES_KEY])
-        moving.adopt(app[SERVICE_KEY], app[MATCH_KEY])
-        together_no_more(app[MATCH_KEY])
-        one_go.adopt_once(
-            app[filters.FILTERS_KEY],
-            partial(one_go.adopt, app[MATCH_KEY], app[JOBS_KEY], write_waiting(app[APPLY_KEY])),
-            partial(artists.adopt, app[artists.ARTISTS_KEY]),
-        )
+        # Nothing kept in the database may stop the service from starting: a step that can't
+        # be taken is told in the log, and the next is taken.
+        for what, step in (
+            (
+                "duplicates left half done",
+                partial(duplicates.recover, app[duplicates.DUPLICATES_KEY]),
+            ),
+            ("moves left half done", partial(moving.adopt, app[SERVICE_KEY], app[MATCH_KEY])),
+            ("loose folders kept by an older version", partial(together_no_more, app[MATCH_KEY])),
+            (
+                "what was asked before it stopped",
+                partial(
+                    one_go.adopt_once,
+                    app[filters.FILTERS_KEY],
+                    partial(
+                        one_go.adopt, app[MATCH_KEY], app[JOBS_KEY], write_waiting(app[APPLY_KEY])
+                    ),
+                    partial(artists.adopt, app[artists.ARTISTS_KEY]),
+                ),
+            ),
+        ):
+            alone(step, _nothing, log, f"Start-up couldn't take up {what}")
         letting.start(scheduler)
         # Undos pressed while a job was under way, begun as what they are for is written.
         asked = partial(_undo_asked, app, letting)
         scheduler.stopped.append(asked)
         scheduler.written.append(asked)
-        for number in app[APPLY_KEY].jobs.undo_kept():
-            asked(scheduler, {"id": number})
+        for number in alone(
+            app[APPLY_KEY].jobs.undo_kept,
+            lambda _: [],
+            log,
+            "Start-up couldn't read the Undos kept",
+        ):
+            alone(
+                partial(asked, scheduler, {"id": number}),
+                _nothing,
+                log,
+                "Start-up couldn't begin an Undo kept",
+                number,
+            )
         scheduler.settling = app[PLAYERS_KEY].settling
         app[PLAYERS_KEY].carry_on()
         task = asyncio.create_task(scheduler.run())

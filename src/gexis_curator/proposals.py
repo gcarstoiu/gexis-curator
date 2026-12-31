@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import itertools
 import json
 import logging
@@ -45,11 +46,13 @@ from collections.abc import (
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
 
 from . import beside, profiles
+from .alone import alone
 from .answers import worked_out
 from .arranging import settled
 from .body import (
@@ -65,7 +68,7 @@ from .body import (
 )
 from .checks import LOSSLESS, describe
 from .choosing import there
-from .counting import tally
+from .counting import BROKEN_SAYS, COULDNT_SAYS, tally
 from .db import whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain, vanished
 from .keys import KeyService
@@ -2892,7 +2895,43 @@ class _Ground:
 
     def verdict(self, folder: str) -> dict[str, Any]:
         """What the screens need of an album to tell what it is (counting.stand), and what it
-        came to."""
+        came to. One that can't be worked out is listed as failed, with its name and why
+        (couldnt), and doesn't take the other albums with it."""
+
+        def stood(_: Exception) -> dict[str, Any]:
+            found = self.briefs.get(folder)
+            return {
+                "proposal": found["id"] if found else None,
+                "state": "failed",
+                "place": "identify",
+                "goes": None,
+                "stuck": None,
+                "copied": None,
+                "copy_gone": False,
+                "copy_waits": False,
+                "hand": False,
+                "loose": None,
+                "named": False,
+                "release": None,
+                "pair": None,
+                "keeps": False,
+                "stays": False,
+                "whole": False,
+                "in_library": None,
+                "damage": None,
+                "couldnt": COULDNT_SAYS,
+            }
+
+        return alone(
+            lambda: self._verdict(folder),
+            stood,
+            log,
+            "An album's state couldn't be worked out",
+            self.library,
+            folder,
+        )
+
+    def _verdict(self, folder: str) -> dict[str, Any]:
         found = self.briefs.get(folder)
         brief = (found or {}).get("brief") or {}
         detail = (found or {}).get("detail") or {}
@@ -2944,6 +2983,8 @@ class _Ground:
             "in_library": self.twin.get(folder),
             # Its damaged files, what happens to it, and how many of them are set aside
             # (decision 0127); there is nothing to choose where nothing goes anywhere.
+            # Why it couldn't be worked out, if it couldn't (verdict).
+            "couldnt": None,
             "damage": {
                 "files": len(hurt.files),
                 "worst": hurt.worst,
@@ -2959,6 +3000,28 @@ def _kept_up(service: MatchService, library: int) -> None:
     """The rows of the library's mixed folders put right, as the list is asked for."""
     if service.book is not None and (here := service.libraries.found(library)) is not None:
         service.book.keep_up(here)
+
+
+# A folder of Library → Folders that couldn't be listed: all its keys, and its state as failed.
+BLANK_ROW: dict[str, Any] = {
+    **dict.fromkeys(("title", "artist", "folder"), ""),
+    **dict.fromkeys(
+        ("titled", "stays", "keeps", "whole", "hand", "copy_gone", "copy_waits", "named"), False
+    ),
+    **{
+        k: []
+        for k in (
+            "unread", "broken", "formats", "after", "to", "extra", "odd", "strangers", "pulls",
+            "gives", "parts", "pieces", "piece_files",
+        )
+    },
+    "year": None, "files": 0, "candidates": False, "mapped": 0, "copies": {},
+    "sound": {"asked": False, "known": 0}, "pick_failed": None, "look_failed": None,
+    "changed": 0, "changed_all": False, "undo": False, "apart": None, "leave": False,
+    "chose": False, "error": COULDNT_SAYS, "proposal": None, "state": "failed",
+    "place": "identify", "goes": None, "stuck": None, "copied": None, "loose": None,
+    "release": None, "pair": None, "in_library": None, "damage": None, "couldnt": COULDNT_SAYS,
+}  # fmt: skip
 
 
 def _matched(
@@ -3000,9 +3063,8 @@ def _matched(
 
     # Music that came into a folder after it was copied.
     came = service.after_copy(library, briefs.values()) if goes else {}
-    rows = []
 
-    for folder in sorted(service.albums(library), key=lambda f: f.casefold()):
+    def row_of(folder: str) -> dict[str, Any]:
         pieces = discs.get(folder) or []
         each = [names.get(p) or {} for p in pieces] if pieces else [names.get(folder) or {}]
         named = {
@@ -3014,67 +3076,89 @@ def _matched(
         brief = (found or {}).get("brief") or {}
         detail = (found or {}).get("detail") or {}
         verdict = ground.verdict(folder)
+        return {
+            "folder": folder,
+            "title": named.get("title") or "",
+            # Whether its files say so: the folder's name stands in where they don't.
+            "titled": bool(named.get("titled", True)),
+            "artist": named.get("artist") or "",
+            "year": named.get("year"),
+            "files": named.get("files", 0),
+            # Those that can't be read, which identifying leaves out, but for any the user
+            # said to leave as they are (rc.27 findings).
+            "unread": listed(pieces or [folder], bool(pieces), unread=True),
+            # And those that can be read, and stop early or are damaged (decision 0113).
+            "broken": listed(pieces or [folder], bool(pieces), unread=False),
+            "formats": named.get("formats") or [],
+            **verdict,
+            # Its files that came into its folder after it was copied.
+            "after": came.get(folder, []),
+            "candidates": bool(brief.get("top")),
+            "to": [folder if w is None else w for w in brief.get("to") or []],
+            "mapped": brief.get("mapped", 0),
+            "extra": brief.get("extra") or [],
+            "odd": brief.get("odd") or [],
+            # Whether AcoustID was asked, and how many of its files it knew.
+            "sound": {
+                "asked": bool(detail.get("acoustid")),
+                "known": detail.get("recordings") or 0,
+            },
+            "strangers": brief.get("strangers") or [],
+            # Of the files on no track, those that are a second copy of one: which.
+            "copies": brief.get("copies") or {},
+            # Why it wasn't found, written or edited, the last time it was tried.
+            "error": detail.get("error")
+            or detail.get("apply_error")
+            or detail.get("edit_error")
+            or (BROKEN_SAYS if (detail.get("loose") or {}).get("broken") else None)
+            or verdict.get("couldnt"),
+            # Why the release picked last wasn't looked up, or the folder not looked at again:
+            # it is as it was before.
+            "pick_failed": _in_words(detail.get("pick_error")),
+            "look_failed": _in_words(detail.get("look_failed")),
+            # How many of its files a check found new or changed since it was identified.
+            "changed": len(detail.get("changed") or []) if _in_doubt(found) else 0,
+            # These are all of them, as which changed can't be told (changed_before.py).
+            "changed_all": bool(detail.get("changed_all")) and _in_doubt(found),
+            "undo": bool(detail.get("before_pick")),
+            # An album of disc folders: its discs; a disc matched on its own: its album's.
+            "pieces": pieces,
+            "piece_files": [n.get("files", 0) for n in each] if pieces else [],
+            "apart": apart.get(folder),
+            # Its tracks in other albums' folders, and the files of other albums it
+            # holds (decision 0078); whether the user chose to leave them.
+            "pulls": brief.get("pulls")
+            or gathered_of(found, (brief.get("top") or {}).get("release")).get("files")
+            or [],
+            "gives": [],
+            "leave": folder in leave,
+            "parts": [
+                {**part, "to": [folder if w is None else w for w in part["to"]]}
+                for part in brief.get("parts") or []
+            ],
+            "chose": bool(detail.get("pair_choice")),
+        }
+
+    def unread(folder: str) -> Callable[[Exception], dict[str, Any]]:
+        """Not left out of the list: the folder is there, and says it couldn't be read."""
+
+        def row(_: Exception) -> dict[str, Any]:
+            blank = copy.deepcopy(BLANK_ROW)
+            return {**blank, "folder": folder, "title": folder}
+
+        return row
+
+    rows = []
+    for folder in sorted(service.albums(library), key=lambda f: f.casefold()):
         rows.append(
-            {
-                "folder": folder,
-                "title": named.get("title") or "",
-                # Whether its files say so: the folder's name stands in where they don't.
-                "titled": bool(named.get("titled", True)),
-                "artist": named.get("artist") or "",
-                "year": named.get("year"),
-                "files": named.get("files", 0),
-                # Those that can't be read, which identifying leaves out, but for any the user
-                # said to leave as they are (rc.27 findings).
-                "unread": listed(pieces or [folder], bool(pieces), unread=True),
-                # And those that can be read, and stop early or are damaged (decision 0113).
-                "broken": listed(pieces or [folder], bool(pieces), unread=False),
-                "formats": named.get("formats") or [],
-                **verdict,
-                # Its files that came into its folder after it was copied.
-                "after": came.get(folder, []),
-                "candidates": bool(brief.get("top")),
-                "to": [folder if w is None else w for w in brief.get("to") or []],
-                "mapped": brief.get("mapped", 0),
-                "extra": brief.get("extra") or [],
-                "odd": brief.get("odd") or [],
-                # Whether AcoustID was asked, and how many of its files it knew.
-                "sound": {
-                    "asked": bool(detail.get("acoustid")),
-                    "known": detail.get("recordings") or 0,
-                },
-                "strangers": brief.get("strangers") or [],
-                # Of the files on no track, those that are a second copy of one: which.
-                "copies": brief.get("copies") or {},
-                # Why it wasn't found, written or edited, the last time it was tried.
-                "error": detail.get("error")
-                or detail.get("apply_error")
-                or detail.get("edit_error"),
-                # Why the release picked last wasn't looked up, or the folder not looked at again:
-                # it is as it was before.
-                "pick_failed": _in_words(detail.get("pick_error")),
-                "look_failed": _in_words(detail.get("look_failed")),
-                # How many of its files a check found new or changed since it was identified.
-                "changed": len(detail.get("changed") or []) if _in_doubt(found) else 0,
-                # These are all of them, as which changed can't be told (changed_before.py).
-                "changed_all": bool(detail.get("changed_all")) and _in_doubt(found),
-                "undo": bool(detail.get("before_pick")),
-                # An album of disc folders: its discs; a disc matched on its own: its album's.
-                "pieces": pieces,
-                "piece_files": [n.get("files", 0) for n in each] if pieces else [],
-                "apart": apart.get(folder),
-                # Its tracks in other albums' folders, and the files of other albums it
-                # holds (decision 0078); whether the user chose to leave them.
-                "pulls": brief.get("pulls")
-                or gathered_of(found, (brief.get("top") or {}).get("release")).get("files")
-                or [],
-                "gives": [],
-                "leave": folder in leave,
-                "parts": [
-                    {**part, "to": [folder if w is None else w for w in part["to"]]}
-                    for part in brief.get("parts") or []
-                ],
-                "chose": bool(detail.get("pair_choice")),
-            }
+            alone(
+                partial(row_of, folder),
+                unread(folder),
+                log,
+                "A folder couldn't be listed",
+                library,
+                folder,
+            )
         )
     at = {r["folder"]: r for r in rows}
     for row in rows:

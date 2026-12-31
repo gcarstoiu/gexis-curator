@@ -722,7 +722,7 @@ def _mended(kept: str) -> str:
             with contextlib.suppress(ValueError):
                 entry = json.loads(line)
                 clean = {k: logs.mended(entry[k]) for k in ("message", "detail") if k in entry}
-                if clean.items() - entry.items():
+                if any(entry.get(k) != v for k, v in clean.items()):
                     lines[n] = json.dumps({**entry, **clean}, ensure_ascii=False)
     return "\n".join(lines)
 

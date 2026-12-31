@@ -938,7 +938,7 @@
     } else if (x.st === 'none' && broken(r)) {
       note = '';
     } else if (x.st === 'none' || x.st === 'failed') {
-      note = x.st === 'failed' ? `The last look-up failed${r.error ? `: ${r.error.replace(/\.$/, '')}` : ''}. Identify tries again.` : `${x.is}. Find the release looks again by the names you type. Or edit its tags yourself, every field; the folder then stays here until you add it to Library.`;
+      note = x.st === 'failed' && r.loose?.broken ? (r.error ?? '') : x.st === 'failed' ? `The last look-up failed${r.error ? `: ${r.error.replace(/\.$/, '')}` : ''}. Identify tries again.` : `${x.is}. Find the release looks again by the names you type. Or edit its tags yourself, every field; the folder then stays here until you add it to Library.`;
       if (x.st === 'failed') acts.push({ label: 'Try again', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) });
       if (x.changed) acts.push(again);
       if (findable(r)) acts.push({ label: 'Find the release…', cls: x.st === 'failed' || x.changed ? 'cq-btn--ghost' : 'cq-btn--primary', go: () => (finding = r) });
@@ -1219,7 +1219,7 @@
   {/if}
 
   {#if !here}
-    <ListWait what="list of folders" failed={folders.failed} again={loadFolders} />
+    <ListWait what="list of folders" path="/matches" failed={folders.failed} again={loadFolders} />
   {:else if unchecked}
     <div class="cq-empty">
       <h2 class="cq-h2" style="margin: 0;">Nothing to identify yet</h2>

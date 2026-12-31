@@ -79,10 +79,13 @@ export function answered(got) {
 // The service's own words when it can't keep or read its records (the disk is full: 507
 // "room", or "records"), which a list that couldn't be read says instead of "didn't answer";
 // gone again once the same call is answered.
-export const refused = $state({ path: '', text: '' });
+// kind: "storage" for those, said by any list; "error" for any other 5xx answer, which has
+// the reference of its entry in the log, said by the list it came for (ListWait's path).
+export const refused = $state({ path: '', text: '', kind: '' });
 
 /** @param {string} path @param {number} status @param {Record<string, any>} data */
 export function refusal(path, status, data) {
-  if (['room', 'records'].includes(data?.error) && typeof data.message === 'string') [refused.path, refused.text] = [path, data.message];
-  else if (status >= 200 && status < 300 && refused.path === path) [refused.path, refused.text] = ['', ''];
+  if (['room', 'records'].includes(data?.error) && typeof data.message === 'string') [refused.path, refused.text, refused.kind] = [path, data.message, 'storage'];
+  else if (status >= 500 && typeof data?.message === 'string' && typeof data.ref === 'string') [refused.path, refused.text, refused.kind] = [path, data.message, 'error'];
+  else if (status >= 200 && status < 300 && refused.path === path) [refused.path, refused.text, refused.kind] = ['', '', ''];
 }

@@ -461,3 +461,27 @@ def test_a_read_only_file_system_is_told_as_the_librarys_folder() -> None:
     assert trouble(OSError(errno.EACCES, "Permission denied")) is None
     assert troubled({"state": "failed", "code": "readonly"}) == READ_ONLY
     assert troubled("[Errno 30] Read-only file system: '/m/a.mp3'") == READ_ONLY
+
+
+@pytest.mark.parametrize(
+    ("kind", "queue", "files"), [("edit", "1", "as they were"), ("apply", "1", "changed")]
+)
+async def test_a_result_that_could_not_be_kept_says_what_is_true_and_names_the_log_entry(
+    bench: Bench, caplog: pytest.LogCaptureFixture, kind: str, queue: str, files: str
+) -> None:
+    """An assertion has no words: the unit said nothing at all."""
+
+    def record(_job: dict[str, Any], subject: str, _outcome: str, detail: Any) -> Any:
+        if subject == "a1":
+            raise AssertionError
+        return detail
+
+    bench.hooks[kind] = Hooks(record=record)
+    job = bench.add(queue, kind, ["a0", "a1", "a2"])
+    await bench.until(job, "finished")
+    units = bench.jobs.results(job)
+    assert [u["state"] for u in units] == ["done", "failed", "done"]
+    said = units[1]["error"]
+    ref = next(str(r.__dict__["ref"]) for r in caplog.records if r.__dict__.get("ref"))
+    assert f"({ref})" in said and files in said
+    assert "couldn't be kept: " not in said

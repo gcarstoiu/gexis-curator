@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import unicodedata
@@ -23,9 +24,11 @@ from urllib.parse import urlsplit
 from aiohttp import ClientError, ClientSession, web
 from mediafile import ImageType, MediaFile, UnreadableFileError
 
+from .alone import alone
 from .answers import worked_out
 from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, band, describe, hurt, shown, told
+from .counting import COULDNT_SAYS
 from .covers import COVERS_KEY, Covers
 from .library import SERVICE_KEY, Libraries, lies_in
 from .listing import AUDIO, cover_file
@@ -46,6 +49,8 @@ from .tags import (
 
 # Loose tracks are of every year and genre: most of them say nothing of the collection.
 _NO_YEAR: dict[str, Any] = {"year": None, "genre": ""}
+
+log = logging.getLogger(__name__)
 
 
 def _service(request: web.Request) -> tuple[MatchService, dict[str, Any] | None]:
@@ -81,11 +86,28 @@ def listed(
     discs = service.libraries.discs(library)
     units = {f: s for f, s in named.items() if f not in album_of}
     whole: dict[str, tuple[Sequence[str], Mapping[str, Any]]] = {}
-    for unit in discs:
+
+    def of_discs(unit: str) -> None:
         album = service.libraries.album(library, unit)
         if album and album["files"]:
             units[unit] = describe(album)
             whole[unit] = (discs[unit], album)
+
+    def of_none(unit: str) -> Callable[[Exception], None]:
+        def stand(_: Exception) -> None:
+            units[unit] = {"title": unit, "files": 0}
+
+        return stand
+
+    for unit in discs:
+        alone(
+            partial(of_discs, unit),
+            of_none(unit),
+            log,
+            "An album of disc folders couldn't be read",
+            library,
+            unit,
+        )
     names = _names(service, library, named, briefs, whole)
     # Files that play though they are damaged (decision 0127).
     hurt = Counter(
@@ -93,11 +115,15 @@ def listed(
         for f in service.libraries.wrong(library)
         if (f["wrong"] or {}).get("small") and not (f["wrong"] or {}).get("left")
     )
-    out = []
-    for folder, summary in sorted(units.items()):
+
+    def album_row(
+        folder: str,
+        summary: Mapping[str, Any],
+        brief: Mapping[str, Any] | None,
+        bad: str | None = None,
+    ) -> dict[str, Any]:
         first = (discs.get(folder) or [folder])[0]
         cover, added = covers.get(first, (None, None))
-        brief = briefs.get(folder)
         # What Use left for Rename, whatever was written since (editing.left_by_use); its own
         # changes say it where Use wrote before that was kept.
         rest = (brief["detail"].get("for_rename") or {}) if brief else {}
@@ -122,55 +148,76 @@ def listed(
             for name in without:
                 kind = unworded(said, name, name in quiet)
                 counts["notlooked" if again and kind == "waiting" else kind] += 1
+        return {
+            "folder": folder,
+            **shown(summary),
+            **(_NO_YEAR if brief and brief["detail"].get("collection") else {}),
+            "words": counts,
+            "cover_file": cover,
+            "added": added,
+            # One whose last look-up failed keeps its place, and says so.
+            "state": ("failed" if _not_again(brief) else brief["state"]) if brief else None,
+            "proposal": brief["id"] if brief else None,
+            # Why an edit of it couldn't be written, which waits for the user (0107).
+            "unwritten": brief["detail"].get("apply_error")
+            if brief and brief["state"] == "edited"
+            else None,
+            "place": place(brief, releases.get(folder, False)),
+            # Loose tracks kept together, or an artist's (decision 0097).
+            "loose": bool(brief and brief["detail"].get("collection")),
+            # How many of its files are damaged; and how many it has with those set aside
+            # as it came into the library.
+            "hurt": hurt[folder],
+            "of": (brief["detail"].get("of") if brief else None) or 0,
+            # Disc folders it is in, which Rename puts in one (decision 0079); and, Use
+            # having written its tags only, its tracks in other albums' folders, which
+            # Rename brings to it, and the other albums its folder holds, which Rename
+            # puts in their own (0077, 0078).
+            "discs": len(discs.get(folder) or []),
+            "strays": len(
+                rest.get("strays")
+                or ((brief or {}).get("brief", {}).get("pulls") if used else None)
+                or []
+            ),
+            "split": len(rest["parts"][1:])
+            if rest.get("parts")
+            else len((brief or {}).get("brief", {}).get("parts") or [])
+            if used
+            else 0,
+            # Whether Rename would change its folder or any file's name (naming.py).
+            **_renames(names.get(folder) or {}, brief),
+            # Whether matching found any release for it: "No release found" if not.
+            "found": bool(brief and brief["brief"].get("top")),
+            "looked": (
+                {"state": look["state"], "instrumental": look["instrumental"]} if look else None
+            ),
+            "analysed": sound.get(folder) or sound.get(first),
+            # The actions under way that have yet to come to it.
+            "asked": asked.get(folder) or [],
+            "written": brief["updated"] if brief and brief["state"] == "applied" else None,
+        }
+
+    def unread(folder: str, summary: Mapping[str, Any]) -> Callable[[Exception], dict[str, Any]]:
+        """Not left out of the list: the album is there, and says it couldn't be read."""
+
+        def row(_: Exception) -> dict[str, Any]:
+            return album_row(
+                folder, {"title": folder, "files": summary.get("files", 0)}, None, COULDNT_SAYS
+            )
+
+        return row
+
+    out = []
+    for folder, summary in sorted(units.items()):
         out.append(
-            {
-                "folder": folder,
-                **shown(summary),
-                **(_NO_YEAR if brief and brief["detail"].get("collection") else {}),
-                "words": counts,
-                "cover_file": cover,
-                "added": added,
-                # One whose last look-up failed keeps its place, and says so.
-                "state": ("failed" if _not_again(brief) else brief["state"]) if brief else None,
-                "proposal": brief["id"] if brief else None,
-                # Why an edit of it couldn't be written, which waits for the user (0107).
-                "unwritten": brief["detail"].get("apply_error")
-                if brief and brief["state"] == "edited"
-                else None,
-                "place": place(brief, releases.get(folder, False)),
-                # Loose tracks kept together, or an artist's (decision 0097).
-                "loose": bool(brief and brief["detail"].get("collection")),
-                # How many of its files are damaged; and how many it has with those set aside
-                # as it came into the library.
-                "hurt": hurt[folder],
-                "of": (brief["detail"].get("of") if brief else None) or 0,
-                # Disc folders it is in, which Rename puts in one (decision 0079); and, Use
-                # having written its tags only, its tracks in other albums' folders, which
-                # Rename brings to it, and the other albums its folder holds, which Rename
-                # puts in their own (0077, 0078).
-                "discs": len(discs.get(folder) or []),
-                "strays": len(
-                    rest.get("strays")
-                    or ((brief or {}).get("brief", {}).get("pulls") if used else None)
-                    or []
-                ),
-                "split": len(rest["parts"][1:])
-                if rest.get("parts")
-                else len((brief or {}).get("brief", {}).get("parts") or [])
-                if used
-                else 0,
-                # Whether Rename would change its folder or any file's name (naming.py).
-                **_renames(names.get(folder) or {}, brief),
-                # Whether matching found any release for it: "No release found" if not.
-                "found": bool(brief and brief["brief"].get("top")),
-                "looked": (
-                    {"state": look["state"], "instrumental": look["instrumental"]} if look else None
-                ),
-                "analysed": sound.get(folder) or sound.get(first),
-                # The actions under way that have yet to come to it.
-                "asked": asked.get(folder) or [],
-                "written": brief["updated"] if brief and brief["state"] == "applied" else None,
-            }
+            alone(
+                partial(album_row, folder, summary, briefs.get(folder)),
+                unread(folder, summary),
+                log,
+                "An album couldn't be listed",
+                library,
+                folder,
+            )
         )
     return out
 

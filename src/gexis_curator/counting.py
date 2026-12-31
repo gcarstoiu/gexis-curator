@@ -44,6 +44,16 @@ CHIP_OF = {
 WAITS, ASIDE = "waits", "release"
 # The chips nothing is asked of the user for.
 QUIET = ("done", "kept", "way")
+# What a mixed folder says whose groups couldn't be worked out (loose_rows.BROKEN).
+BROKEN_SAYS = (
+    "The curator couldn't work out which albums its music is from. Its files are as they "
+    "were. Identify it again; if it says the same, the diagnostics tell why."
+)
+# What an album says whose state couldn't be worked out.
+COULDNT_SAYS = (
+    "The curator couldn't work out what state this folder is in. Its files are as they "
+    "were. The diagnostics tell why."
+)
 # States a mixed folder is still worked on in.
 _WORKED = ("review", "applying")
 
@@ -51,6 +61,8 @@ _WORKED = ("review", "applying")
 def stand(r: Mapping[str, Any]) -> str:
     """What a row of Identify shows, from its proposal's state (stateOf)."""
     loose, state = r.get("loose"), r["state"]
+    if r["place"] == "identify" and loose and loose.get("broken") and state in _WORKED:
+        return "failed"
     if r["place"] == "identify" and loose and loose.get("piles") is not None and state in _WORKED:
         if loose["piles"] or loose.get("loose"):
             return "loose"

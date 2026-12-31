@@ -13,12 +13,14 @@ import os
 import threading
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from . import counting
+from .alone import alone
 from .answers import worked_out
 from .apply import written_all
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
@@ -273,14 +275,19 @@ def _left(folder: str, name: str, why: str, found: Mapping[str, Any] | None) -> 
 MOVING_KEY = web.AppKey("moving", MovingService)
 
 
+def _untaken(_: Exception) -> None:
+    """What is left as it was where one library's could not be taken up."""
+
+
 def adopt(service: LibraryService, matches: MatchService) -> None:
     """As the service starts: a library that built a clean copy (0004) has its copies in the
     library from now on, and its folder as where they come from. No file is touched, and
     albums copied before aren't offered again."""
     libraries = service.libraries
-    for old in libraries.all(counts=False):
+
+    def take(old: dict[str, Any]) -> None:
         if old["mode"] != "copy" or not old["copy_to"] or old["source_for"]:
-            continue
+            return
         to, into = Path(old["copy_to"]), None
         for other in libraries.all(counts=False):
             home = Path(other["folder"])
@@ -289,7 +296,7 @@ def adopt(service: LibraryService, matches: MatchService) -> None:
             into = other
             break
         if into is not None and (into["source_for"] or into["watched_for"]):
-            continue  # another library's old or watched folder: it stays as it is
+            return  # another library's old or watched folder: it stays as it is
         home_id = libraries.bring(
             old["id"], "copy", to, int(into["id"]) if into is not None else None
         )
@@ -303,6 +310,15 @@ def adopt(service: LibraryService, matches: MatchService) -> None:
         home_now = libraries.get(home_id)
         assert home_now is not None
         queue_check(service, home_now, {"load": True} if into is None else None)
+
+    for old in libraries.all(counts=False):
+        alone(
+            partial(take, old),
+            _untaken,
+            log,
+            "A library's copies couldn't be taken up",
+            old["id"],
+        )
 
 
 def _copied_before(matches: MatchService, source: int) -> None:

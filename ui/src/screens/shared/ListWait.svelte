@@ -4,16 +4,19 @@
 <script>
   import { refused } from '../../lib/live.svelte.js';
 
-  /** @type {{ what: string, failed?: boolean, covers?: boolean, line?: boolean, again?: () => void }} */
-  let { what, failed = false, covers = false, line = false, again } = $props();
+  /** @type {{ what: string, failed?: boolean, covers?: boolean, line?: boolean, again?: () => void, path?: string }} */
+  let { what, failed = false, covers = false, line = false, again, path = '' } = $props();
+  // What the service said when it answered with an error: of any kind if it is the disk or the
+  // curator's records, else of the request this list asked.
+  const said = $derived(refused.text && (refused.kind === 'storage' || (path && refused.path.includes(path))) ? refused.text : '');
 </script>
 
 {#if failed && line}
-  <div class="cq-row" role="alert"><span class="cq-hint cq-warn">The {what} couldn’t be read.{#if refused.text}{' '}{refused.text.charAt(0).toUpperCase() + refused.text.slice(1)}{/if}</span><button type="button" class="cq-btn cq-btn--quiet" onclick={again}>Try again</button></div>
+  <div class="cq-row" role="alert"><span class="cq-hint cq-warn">The {what} couldn’t be read.{#if said}{' '}{said.charAt(0).toUpperCase() + said.slice(1)}{/if}</span><button type="button" class="cq-btn cq-btn--quiet" onclick={again}>Try again</button></div>
 {:else if failed}
   <div class="cq-empty" style="margin: 12px auto;">
     <h2 class="cq-h2" style="margin: 0;">The {what} couldn’t be read</h2>
-    <p class="cq-sub" style="margin: 0;">{refused.text ? refused.text.charAt(0).toUpperCase() + refused.text.slice(1) : 'The curator didn’t answer.'} Nothing was changed.</p>
+    <p class="cq-sub" style="margin: 0;">{said ? said.charAt(0).toUpperCase() + said.slice(1) : 'The curator didn’t answer.'} Nothing was changed.</p>
     <button type="button" class="cq-btn cq-btn--quiet" onclick={again}>Try again</button>
   </div>
 {:else}

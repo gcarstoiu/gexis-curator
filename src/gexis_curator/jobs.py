@@ -42,13 +42,14 @@ from typing import Any
 from aiohttp import web
 
 from . import job_names, worker
+from .alone import alone
 from .answers import worked_out
 from .body import NO_JOB, read_json, refuse
 from .db import relaxed, whole
 from .limits import Limiter
 from .limits import named as service_name
 from .listing import Unlisted
-from .logs import parts_of
+from .logs import new_ref, parts_of
 from .slots import SlotServer
 from .trouble import Trouble, trouble, troubled
 from .worker import MORE
@@ -226,6 +227,17 @@ def _in_words(error: Exception) -> str:
     if isinstance(error, OSError) and error.strerror:
         return f"the disk gave an error ({error.strerror})"
     return f"{type(error).__name__}: {error}"
+
+
+def _unkept(job: Mapping[str, Any], ref: str) -> str:
+    """What a unit says whose result the curator made an error keeping (ref, as in the log):
+    where files may have been written or put back, that they may have been changed."""
+    if job["kind"] in ("apply", "undo"):
+        return (
+            f"The curator made an error keeping what came of it ({ref}). Its files may have been "
+            "changed; look at them before trying again."
+        )
+    return f"The curator made an error with it ({ref}); its files are as they were."
 
 
 # What a unit that stopped on the disk's refusal says: "[Errno 13] Permission denied: '<path>'",
@@ -1412,7 +1424,7 @@ class Scheduler:
         """A unit's entry: its subject by number, never by name. also: what else it names."""
         if not log.isEnabledFor(level):
             return
-        what, fields, names = self.about(job, subject)
+        what, fields, names = self._about(job, subject)
         log.log(
             level,
             "Job %d (%s), %s: " + text,
@@ -1465,7 +1477,7 @@ class Scheduler:
         for why, n, subject in self.jobs.failed_for(number) if units["failed"] else ():
             whys.append(f"{n} failed: {why}")
             # What a reason may name of its album is blanked, as in the album's own entry.
-            names += self.about(job, subject)[2]
+            names += self._about(job, subject)[2]
         log.log(
             logging.WARNING if whys or units["failed"] else logging.INFO,
             "Job %d finished: %s, %s%s%s",
@@ -1769,12 +1781,43 @@ class Scheduler:
             return True
         if self._taken(number, job, subject):
             return False
-        return not job["params"].get("find") or not self.held(job, subject)
+        # What can't be told of one album doesn't hold the job: its unit is taken up, and fails
+        # with its own words if it must.
+        return not job["params"].get("find") or not alone(
+            lambda: self.held(job, subject),
+            lambda _: False,
+            log,
+            "A job's album couldn't be asked",
+            job["id"],
+            subject,
+        )
+
+    def _about(self, job: dict[str, Any], subject: str) -> tuple[str, dict[str, int], list[str]]:
+        """What the log says of a unit's album, or of nothing where that can't be worked out."""
+        return alone(
+            lambda: self.about(job, subject),
+            lambda _: ("a unit", {}, []),
+            log,
+            "A unit couldn't be named",
+            job["id"],
+            subject,
+        )
+
+    def _at(self, job: dict[str, Any], subject: str) -> list[tuple[str, str]]:
+        """The folders a unit is on, none where that can't be worked out."""
+        return alone(
+            lambda: self.at_now(job, subject),
+            lambda _: [],
+            log,
+            "A unit's folders couldn't be told",
+            job["id"],
+            subject,
+        )
 
     def _taken(self, number: int, job: dict[str, Any], subject: str) -> bool:
         """Whether a unit of another job is on a unit's album."""
         others = any(who != number for who in self.on.values())
-        return others and any(self.on.get(at, number) != number for at in self.at_now(job, subject))
+        return others and any(self.on.get(at, number) != number for at in self._at(job, subject))
 
     async def _wait_for(self, number: int, job: dict[str, Any], unit: tuple[int, str]) -> None:
         """Every album left is one something else is on: looked at again once one is let go.
@@ -1814,7 +1857,7 @@ class Scheduler:
             self.freed.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.freed.wait(), timeout=2)
-        mine = [at for at in self.at_now(job, subject) if at not in self.on]
+        mine = [at for at in self._at(job, subject) if at not in self.on]
         self.on.update(dict.fromkeys(mine, number))
         try:
             yield
@@ -1876,7 +1919,7 @@ class Scheduler:
         where any would fail by the same, the job's."""
         if (why := trouble(error)) is not None:
             raise Trouble(why) from error
-        extra = {"job": number, **_library_of(job), "names": self.about(job, subject)[2]}
+        extra = {"job": number, **_library_of(job), "names": self._about(job, subject)[2]}
         log.exception("Job %d: a unit couldn't be done", number, extra=extra)
         return _in_words(error)
 
@@ -1955,12 +1998,14 @@ class Scheduler:
         except Exception as error:
             if (why := trouble(error)) is not None and not hooks.once:
                 raise Trouble(why) from error
+            ref = new_ref()
             log.exception(
-                "Job %d: a result couldn't be kept",
+                "Job %d: a result couldn't be kept (%s)",
                 number,
-                extra={"job": number, "names": self.about(job, subject)[2]},
+                ref,
+                extra={"job": number, "ref": ref, "names": self._about(job, subject)[2]},
             )
-            outcome, detail = "failed", f"Its result couldn't be kept: {error}"
+            outcome, detail = "failed", _unkept(job, ref)
         return outcome, detail
 
     def _recorded(
@@ -2446,46 +2491,61 @@ def progress(
     }
 
 
+def _decorated(scheduler: Scheduler, job: dict[str, Any]) -> None:
+    """What a job that is listed says beyond its record: how far it is, what it waits for."""
+    # What a job is to write of folders of loose tracks is its own, and long.
+    job["params"].pop("sort", None)
+    if job["state"] not in ("queued", "running", "paused"):
+        return
+    # What a job that runs needs is asked of what answers for it, or doesn't.
+    wants = scheduler.needs(job) if job["state"] == "running" else ()
+    job.update(progress(scheduler.jobs, scheduler.slots.limiter, job, wants))
+    if job["id"] in scheduler.halted:
+        # Paused by itself, though that couldn't be kept yet.
+        job["state"] = "paused"
+        job["params"]["why"] = scheduler.halted[job["id"]]
+    if scheduler.current.get(job["id"]) and job["state"] == "running":
+        # What it is on now, named as the screens name it.
+        job["now"] = scheduler.describe(job, list(scheduler.current[job["id"]]))
+    if job["id"] in scheduler.found:
+        job["found"] = len(scheduler.found[job["id"]])
+    # How many it runs at once, what it left for later, and how many of its albums
+    # changed under it and are proposed again now (rc.21 findings).
+    if (at := scheduler.at(job)) is not None:
+        job["at"] = at
+    if again := len(scheduler.again.get(job["id"], ())):
+        job["again"] = again
+    if job["id"] in scheduler.waiting:
+        # Held by its schedule: the time it carries on, or "" while paused (0047).
+        job["waiting"] = scheduler.waiting[job["id"]]
+    if job["id"] in scheduler.away:
+        # Its library's folder isn't there: why it waits, in words.
+        job["away"] = scheduler.away[job["id"]]
+    if job["id"] in scheduler.unanswered:
+        # A service it needs doesn't answer: it asks again by itself.
+        job["unanswered"] = scheduler.unanswered[job["id"]].says
+    elif silent := scheduler.slots.limiter.silent_for(job["id"], wants):
+        # Its unit asked a service and has heard nothing for a good while.
+        job["unanswered"] = f"{silent[0]} isn’t answering. It carries on by itself once it does."
+
+
+def _undecorated(_: Exception) -> None:
+    """What a job is left as where its progress couldn't be worked out."""
+
+
 async def list_jobs(request: web.Request) -> web.Response:
     scheduler = request.app[SCHEDULER_KEY]
     shown = [job for job in scheduler.jobs.shown() if not scheduler.gone(job["library"])]
     for job in shown:
-        # What a job is to write of folders of loose tracks is its own, and long.
-        job["params"].pop("sort", None)
-        if job["state"] not in ("queued", "running", "paused"):
-            continue
-        # What a job that runs needs is asked of what answers for it, or doesn't.
-        wants = scheduler.needs(job) if job["state"] == "running" else ()
-        job.update(progress(scheduler.jobs, scheduler.slots.limiter, job, wants))
-        if job["id"] in scheduler.halted:
-            # Paused by itself, though that couldn't be kept yet.
-            job["state"] = "paused"
-            job["params"]["why"] = scheduler.halted[job["id"]]
-        if scheduler.current.get(job["id"]) and job["state"] == "running":
-            # What it is on now, named as the screens name it.
-            job["now"] = scheduler.describe(job, list(scheduler.current[job["id"]]))
-        if job["id"] in scheduler.found:
-            job["found"] = len(scheduler.found[job["id"]])
-        # How many it runs at once, what it left for later, and how many of its albums
-        # changed under it and are proposed again now (rc.21 findings).
-        if (at := scheduler.at(job)) is not None:
-            job["at"] = at
-        if again := len(scheduler.again.get(job["id"], ())):
-            job["again"] = again
-        if job["id"] in scheduler.waiting:
-            # Held by its schedule: the time it carries on, or "" while paused (0047).
-            job["waiting"] = scheduler.waiting[job["id"]]
-        if job["id"] in scheduler.away:
-            # Its library's folder isn't there: why it waits, in words.
-            job["away"] = scheduler.away[job["id"]]
-        if job["id"] in scheduler.unanswered:
-            # A service it needs doesn't answer: it asks again by itself.
-            job["unanswered"] = scheduler.unanswered[job["id"]].says
-        elif silent := scheduler.slots.limiter.silent_for(job["id"], wants):
-            # Its unit asked a service and has heard nothing for a good while.
-            job["unanswered"] = (
-                f"{silent[0]} isn’t answering. It carries on by itself once it does."
-            )
+        # One whose progress can't be worked out is listed as it was kept, and the rest are
+        # as they are.
+        alone(
+            partial(_decorated, scheduler, job),
+            _undecorated,
+            log,
+            "A job's progress couldn't be worked out",
+            job["id"],
+        )
     return web.json_response({"jobs": shown, **scheduler.jobs.facts()})
 
 

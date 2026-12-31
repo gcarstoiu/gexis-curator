@@ -18,15 +18,17 @@ import zlib
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from aiohttp import web
 
 from . import came, laid, wider
+from .alone import alone
 from .apply import APPLY_KEY, ApplyService
 from .arranging import ALBUMS, TOGETHER, VARIOUS, WAYS, arranged, natural
 from .body import NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, album_is, read_json, refuse
 from .choosing import Choices, there, unsure
+from .counting import BROKEN_SAYS
 from .damage import HELD
 from .db import whole
 from .finding import look_up
@@ -673,7 +675,25 @@ def _found(
         done and found["detail"].get("copied")
     ):
         return refuse("state", "that folder is in Library already. Reload the page.", 409)
-    of = service.book.folder(found, fresh=True)
+    if found["detail"]["loose"].get("broken"):
+        return refuse("broken", BROKEN_SAYS, 409)
+
+    def opened() -> Folder | Literal[False] | None:
+        return service.book.folder(found, fresh=True)
+
+    def unopened(_: Exception) -> Folder | Literal[False] | None:
+        return False
+
+    of = alone(
+        opened,
+        unopened,
+        log,
+        "A mixed folder couldn't be opened",
+        found["library"],
+        found["folder"],
+    )
+    if of is False:
+        return refuse("broken", BROKEN_SAYS, 409)
     if of is None:
         return refuse("sorted", NOT_SORTED, 409)
     if found["folder"] in service.apply.marks(library["id"]).whole:

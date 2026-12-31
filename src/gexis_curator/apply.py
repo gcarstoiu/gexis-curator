@@ -1464,7 +1464,7 @@ def _what_is_left(
         return
     # Of one that was copied, whether all of it is done with is the next list's to say, by what
     # the library has then (LooseBook.keep_up).
-    loose = service.book.summed(dict(found), detail)
+    loose = service.book.kept(dict(found), detail)
     if taken:
         loose["taken"] = taken
     signed = _signed(service, library, folder, each, detail)
@@ -1647,7 +1647,7 @@ def _unsorted(
         # Found by an earlier version: each song is looked at again first.
         back.update(loose={"again": True}, seen="")
     else:
-        back["loose"] = service.book.summed({**found, "library": library, "folder": folder}, back)
+        back["loose"] = service.book.kept({**found, "library": library, "folder": folder}, back)
         # What was found is of the files as they are again; unless the folder was identified
         # since, without those that are back in it now: the next match takes it.
         asked = {**back, "changed": now.get("changed")}
@@ -2680,8 +2680,8 @@ async def use_release(request: web.Request) -> web.Response:
     parts = (found["chosen"] or {}).get("parts") or []
     if part and part >= len(parts):
         return refuse("part", UNEXPECTED, 422)
-    in_use = parts[part]["release"] if parts else (found["chosen"] or {}).get("release")
-    candidates = parts[part]["candidates"] if part else found["candidates"]
+    in_use = parts[part].get("release") if parts else (found["chosen"] or {}).get("release")
+    candidates = (parts[part].get("candidates") or []) if part else found["candidates"]
     release = release_id(body["release"], candidates) if "release" in body else in_use
     if (found["detail"].get("pair") or {}).get("how") == "wait" and release == in_use:
         # Written, it would wait for the choice all the same: it said "Started" and did nothing.

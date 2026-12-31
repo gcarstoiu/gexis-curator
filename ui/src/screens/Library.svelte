@@ -670,11 +670,11 @@
         refresh={(mbid) => (refreshing = { of: { scope: { of: 'artist', artist: mbid }, name: artist?.name || (artistOpen ?? '') } })}
       />
     {:else}
-      <ListWait what="list of albums" covers failed={albums.failed} again={loadAlbums} />
+      <ListWait what="list of albums" path="/albums" covers failed={albums.failed} again={loadAlbums} />
     {/if}
   </div>
 {:else if sel !== null && !album}
-  <div class="cq-page" style="max-width: none;"><ListWait what="list of albums" covers failed={albums.failed} again={loadAlbums} /></div>
+  <div class="cq-page" style="max-width: none;"><ListWait what="list of albums" path="/albums" covers failed={albums.failed} again={loadAlbums} /></div>
 {:else if album}
   {@const url = coverShown(album)}
   <div class="cq-page" style="max-width: none;">
@@ -823,7 +823,7 @@
   {/if}
 
   {#if !here}
-    <ListWait what="list of albums" covers failed={albums.failed} again={loadAlbums} />
+    <ListWait what="list of albums" path="/albums" covers failed={albums.failed} again={loadAlbums} />
   {:else if unchecked}
     <div class="cq-empty">
       <h2 class="cq-h2" style="margin: 0;">Nothing to show yet</h2>

@@ -1251,24 +1251,34 @@ async def put_together(request: web.Request) -> web.Response:
     if why:
         return refuse(why, FREE_SAID[why], 409)
     root = Path(library["folder"])
-    taken = set(os.listdir(root / into)) if (root / into).is_dir() else set()
-    for folder in dict.fromkeys(names):
-        if folder == into:
-            continue
-        changes = []
-        for name in _audio(root / folder):
-            new = numbered(name, taken)
-            taken.add(new)
-            changes.append(
-                {
-                    "file": name,
-                    "tags": [],
-                    "path": {"from": f"{folder}/{name}", "to": f"{into}/{new}" if into else new},
-                }
-            )
-        if changes:
-            chosen = {"release": None, "changes": changes, "cover": None, "together": into}
-            _wait(service, library, folder, chosen)
+    try:
+        taken = set(os.listdir(root / into)) if (root / into).is_dir() else set()
+        planned: list[tuple[str, list[dict[str, Any]]]] = []
+        for folder in dict.fromkeys(names):
+            if folder == into:
+                continue
+            changes = []
+            for name in _audio(root / folder):
+                new = numbered(name, taken)
+                taken.add(new)
+                changes.append(
+                    {
+                        "file": name,
+                        "tags": [],
+                        "path": {
+                            "from": f"{folder}/{name}",
+                            "to": f"{into}/{new}" if into else new,
+                        },
+                    }
+                )
+            if changes:
+                planned.append((folder, changes))
+    except OSError:
+        # A folder is gone since the list was shown: nothing is waiting yet.
+        return refuse("changed", "one of those folders isn’t there any more. Reload the page.", 409)
+    for folder, changes in planned:
+        chosen = {"release": None, "changes": changes, "cover": None, "together": into}
+        _wait(service, library, folder, chosen)
     return web.json_response({"into": into}, status=201)
 
 
