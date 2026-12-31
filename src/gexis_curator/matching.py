@@ -224,6 +224,7 @@ def setup(
         for module, source in zip(modules, sources, strict=True):
             config[module].set(dict(source["settings"]))
             config[module]["data_source_mismatch_penalty"] = 0
+        _patient()
         plugins.load_plugins()
         loaded = {type(p).__module__.rpartition(".")[2] for p in plugins.find_plugins()}
         for module, source in zip(modules, sources, strict=True):
@@ -236,7 +237,6 @@ def setup(
         # here it is the sources this call may ask (_asking).
         metadata_plugins.find_metadata_source_plugins = lambda: _active["now"]  # type: ignore[assignment]
         install_hook(slots, user_agent)
-        _patient()
         _weigh_fingerprints()
         _ready["beets"] = True
 
@@ -422,18 +422,27 @@ TOO_OFTEN = 429
 # both are too few for a mirror that reads a big release for the first time: one took 48, and one
 # more than 60 (31 December 2026).
 PATIENCE = (10.0, 60.0)
+# How many times beets asks again for what a service took that long over: as many requests as
+# make it one that isn't answering (limits.SILENT). Its own six would be seven minutes.
+AGAIN = 2
 
 
 def _patient() -> None:
     from beetsplug._utils.requests import TimeoutAndRetrySession
 
-    asked = TimeoutAndRetrySession.request
+    asked, made = TimeoutAndRetrySession.request, TimeoutAndRetrySession.setup_adapter
+
+    def setup_adapter(self: Any) -> None:
+        made(self)
+        for adapter in self.adapters.values():
+            adapter.max_retries = adapter.max_retries.new(read=AGAIN)
 
     def request(self: Any, *args: Any, **kwargs: Any) -> Any:
         kwargs.setdefault("timeout", PATIENCE)
         return asked(self, *args, **kwargs)
 
     TimeoutAndRetrySession.request = request  # type: ignore[method-assign]
+    TimeoutAndRetrySession.setup_adapter = setup_adapter  # type: ignore[method-assign]
 
 
 def install_hook(slots: SlotClient, user_agent: str) -> None:

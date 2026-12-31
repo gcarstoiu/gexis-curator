@@ -1297,7 +1297,7 @@ ANSWER_MOST = 300.0
 # From how many times in a row that a service left a unit unanswered, though it answers others,
 # the unit is given up: a mirror took over a minute for one release, and 1,496 albums waited
 # behind it (31 December 2026).
-UNHEARD = 3
+UNHEARD = 2
 
 
 class Scheduler:
