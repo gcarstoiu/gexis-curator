@@ -6,7 +6,7 @@ Asked outside any job (finding.look_up); nothing is written."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -196,11 +196,10 @@ def versions(_subject: str, params: Mapping[str, Any], slots: SlotClient) -> dic
     kept = [r for r in rows if r["official"] or r["release"] in known]
     if not (kept := kept or rows):
         raise matching.Failed("None of that album’s releases lists its tracks.")
-    year = group["date"][:4]
     return {
         "album": {
             **{k: group[k] for k in ("title", "artist", "kinds", "second")},
-            "year": int(year) if year not in ("", "9999") else None,
+            "year": loose.year_of(group["date"]),
         },
         "versions": laid.versions(kept),
     }
@@ -239,16 +238,21 @@ def tags(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
 
     # What was heard of each file counts before its title does (matching._strangers).
     heard = {n: list(s.get("recordings") or []) for n, s in params["songs"].items()}
+
+    def propose(release: str) -> Callable[[Any], dict[str, Any]]:
+        """The changes a release makes, with the pairs of it: the files the user put on a track
+        stay on it."""
+        return lambda match: matching._proposal(
+            match, heard, {**params, "pairs": pairs.get(release)}, subject
+        )
+
     changes = {
         release: loose.changed(
             _files(params, subject, names),
             params["songs"],
             release,
             look_up,
-            # The pairs of this release, by the file: those the user put on a track stay on it.
-            lambda match: matching._proposal(
-                match, heard, {**params, "pairs": pairs.get(release)}, subject
-            ),
+            propose(release),
             pairs.get(release),
         )
         for release, names in params["wanted"].items()
