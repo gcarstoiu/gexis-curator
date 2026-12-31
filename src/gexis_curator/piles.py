@@ -77,9 +77,6 @@ class Pile:
     own: dict[str, str] = field(default_factory=dict)
     # What the folder's files are called, which finds the files that are tracks by that alone.
     by_name: Names | None = None
-    # Of a group that may become a row: the second files of what went, each with the one it is,
-    # noted (Piles.twice) only once it does.
-    after: dict[str, str] = field(default_factory=dict)
 
     @property
     def names(self) -> list[str]:
@@ -206,7 +203,9 @@ def own_of(found: Mapping[str, Any], name: str, key: str) -> str:
 def album_of(found: Mapping[str, Any], key: str) -> Album:
     """What an album is called, for finding its files by their names."""
     one = laid.album(found, key) or {}
-    return Album(str(one.get("title") or ""), str(one.get("artist") or ""))
+    kinds = one.get("kinds") or ()
+    kinds = (kinds,) if isinstance(kinds, str) else kinds
+    return Album(str(one.get("title") or ""), str(one.get("artist") or ""), tuple(map(str, kinds)))
 
 
 def _taken_for(
@@ -335,18 +334,15 @@ def piled(
         of = [shelf[r] for r in files[name]["recordings"] if r in shelf]
         return any(key in groups for groups in of) if key else bool(of)
 
-    def build(kind: str, key: str, mine: Sequence[str], note: bool = True) -> Pile | None:
+    def build(kind: str, key: str, mine: Sequence[str]) -> Pile | None:
         """An album's files, but for the second files of what went; None where none is left.
-        Those second files are noted as staying at once, or (note) only where the group becomes
-        a row (Pile.after)."""
+        Those second files are noted as staying (out.twice) and join no group nor album."""
         before = [n for n in went if key == (files[n]["of"] if done[n] is None else done[n])]
         pile = Pile(kind, key, [])
         for song in alike(found, key, [*before, *mine]):
             theirs = [n for n in song if n not in before]
             if len(theirs) < len(song):  # another file of it went
-                (out.twice if note else pile.after).update(
-                    {n: next(b for b in song if b in before) for n in theirs}
-                )
+                out.twice.update({n: next(b for b in song if b in before) for n in theirs})
                 continue
             pile.songs.append(theirs)
             pile.rest += theirs
@@ -555,7 +551,7 @@ def piled(
         for key, its in sparse.items():
             its = [n for n in its if n not in skip]
             listed = any(laid.usable(lists.get(r)) for r in found["albums"][key]["releases"])
-            if its and listed and (pile := build(ASK, key, its, note=False)):
+            if its and listed and (pile := build(ASK, key, its)):
                 taken(pile)
                 few.append(pile)
         return few
@@ -653,7 +649,6 @@ def piled(
             move(name, [*real, to], to)
             if name in to.names and len(alike(found, to.key, to.names)) >= limits.files:
                 gone.update(to.names)
-                out.twice.update(to.after)
                 out.rows.append(to)
             else:
                 _restore(here, kept[0])
@@ -670,7 +665,9 @@ def piled(
         pool = {
             n
             for n in [*out.look, *single]
-            if n not in shut and not (n in files and files[n]["how"] == "found")
+            if n not in shut
+            and n not in out.twice
+            and not (n in files and files[n]["how"] == "found")
         }
         rows = [r for r in out.rows if r.kind in (ALBUM, ASK)]
         strays = straying(rows, shut)
@@ -690,7 +687,6 @@ def piled(
             if len(alike(found, pile.key, mine)) + len(its) >= limits.files:
                 join(pile, its)
                 gone.update(mine)
-                out.twice.update(pile.after)
                 out.rows.append(pile)
         out.look = [n for n in out.look if n not in gone]
         single[:] = [n for n in single if n not in gone]
@@ -700,7 +696,7 @@ def piled(
         by_names()
     single += [n for n in known if n in apart]
     # One file of each song for a track that is missing, the best.
-    could = [n for n in single if not has(n) and n not in apart]
+    could = [n for n in single if not has(n) and n not in apart and n not in out.twice]
     candidates = alike(found, "", [*homes, *could])
     better = {best(song, sound): song for song in candidates}
     placed: set[str] = set()

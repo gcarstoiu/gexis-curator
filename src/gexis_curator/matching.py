@@ -400,9 +400,9 @@ def _with_tracks(plugin: Any) -> None:
     """Once per source: a disc of a release that MusicBrainz leaves without its "tracks" (nobody
     listed them; the box sets of over 500 tracks have one) is a disc of none, as beets would
     read a disc whose list is empty, not a release that can't be read."""
-    if getattr(plugin, "_curator_discs", False):
+    original = getattr(plugin, "album_info", None)
+    if original is None or getattr(plugin, "_curator_discs", False):
         return
-    original = plugin.album_info
 
     def album_info(release: Any, *args: Any, **kwargs: Any) -> Any:
         for medium in release.get("media") or []:
