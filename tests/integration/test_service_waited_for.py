@@ -133,7 +133,7 @@ async def test_one_album_the_service_never_answers_for_holds_no_other(
     assert states(bench, job) == ["done", "failed", "done"] and states(bench, behind) == ["done"]
     assert asked == [HOST]  # not before it had waited for it as for any other
     why = str(bench.jobs.results(job)[1])
-    assert "MusicBrainz answers, but gave no answer for this one. Try again later." in why
+    assert "MusicBrainz answers, but gave no answer for this one." in why
     assert bench.scheduler.unanswered == {} and bench.scheduler.unheard == {}
 
 

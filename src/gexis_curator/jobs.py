@@ -2051,7 +2051,7 @@ class Scheduler:
                     self._wait_for_service(number, *silent)
                     raise Silent(silent[0])
                 name = self._called(silent[0])
-                detail = f"{name} answers, but gave no answer for this one. Try again later."
+                detail = f"{name} answers, but gave no answer for this one."
             if not _done_there(job, outcome, detail) and await self._missing(job) is not None:
                 raise Away
         if outcome == "failed":
