@@ -237,13 +237,18 @@ def tags(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
             lists[release] = listed(match)
         return match
 
+    # What was heard of each file counts before its title does (matching._strangers).
+    heard = {n: list(s.get("recordings") or []) for n, s in params["songs"].items()}
     changes = {
         release: loose.changed(
             _files(params, subject, names),
             params["songs"],
             release,
             look_up,
-            lambda match: matching._proposal(match, {}, params, subject),
+            # The pairs of this release, by the file: those the user put on a track stay on it.
+            lambda match: matching._proposal(
+                match, heard, {**params, "pairs": pairs.get(release)}, subject
+            ),
             pairs.get(release),
         )
         for release, names in params["wanted"].items()

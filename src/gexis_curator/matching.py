@@ -1513,7 +1513,9 @@ def _loose(
     as_they_are = {_name(item): item.copy() for item in items}
 
     def propose(match: Any) -> dict[str, Any]:
-        return _proposal(match, {}, params, subject)
+        # What AcoustID heard counts before a title does: a song it knows as the track's
+        # recording is that song, whatever its tags call it.
+        return _proposal(match, recordings, params, subject)
 
     found = loose.sorted_out(
         items,
