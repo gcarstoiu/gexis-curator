@@ -29,6 +29,8 @@ from mutagen.flac import FLAC, Picture
 from mutagen.id3 import ID3
 from mutagen.mp3 import MP3
 
+from . import media
+
 # Frames in a row that make it an MP3 file, not bytes that look like one.
 FRAMES = 6
 # How far into a file its music is looked for: a picture left before it may be large.
@@ -365,6 +367,7 @@ def ending(path: Path) -> str:
 def install() -> None:
     """From here on every file is opened so, by mediafile and beets too: called where the
     service and each worker start."""
+    media.install()
     mutagen.File = _opened
 
 

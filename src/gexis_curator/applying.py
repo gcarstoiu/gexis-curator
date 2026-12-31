@@ -38,7 +38,7 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import Any
+from typing import Any, BinaryIO
 
 import mutagen
 from mediafile import Image, ImageType, MediaFile, UnreadableFileError
@@ -63,6 +63,7 @@ from .came import UNKNOWN
 from .came import missing as gone_from_it
 from .listing import COVER_NAMES as PLAYED_COVERS
 from .listing import IMAGES, as_told, cover_file, left_out, legible
+from .media import tagged
 from .scan import read_file
 from .slots import SlotClient
 from .slots import in_turn as _alone
@@ -135,6 +136,36 @@ def dimensions(data: bytes) -> tuple[int, int] | None:
             height, width = struct.unpack(">HH", data[pos + 5 : pos + 9])
             return int(width), int(height)
         pos += 2 + int.from_bytes(data[pos + 2 : pos + 4], "big")
+    return None
+
+
+def dimensions_in(f: BinaryIO) -> tuple[int, int] | None:
+    """A picture file's width and height, as dimensions() has them. Where a JPEG holds more
+    notes than the start of the file does (some programs keep every document a picture was
+    made of in it, megabytes), its parts are walked by their own lengths: the picture is
+    there all the same."""
+    f.seek(0)
+    head = f.read(262144)
+    if (size := dimensions(head)) is not None or head[:2] != b"\xff\xd8" or len(head) < 262144:
+        return size
+    pos = 2
+    for _ in range(4096):
+        f.seek(pos)
+        part = f.read(9)
+        if len(part) < 4 or part[0] != 0xFF:
+            return None
+        marker = part[1]
+        if marker == 0xFF:
+            pos += 1
+        elif marker in (0x01, 0xD8) or 0xD0 <= marker <= 0xD7:
+            pos += 2
+        elif 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            if len(part) < 9:
+                return None
+            height, width = struct.unpack(">HH", part[5:9])
+            return int(width), int(height)
+        else:
+            pos += 2 + int.from_bytes(part[2:4], "big")
     return None
 
 
@@ -694,7 +725,7 @@ def _as_it_was(p: Mapping[str, Any]) -> bool:
         elif tag["field"] in credits.FIELDS:
             current = credited.get(tag["field"])
         else:
-            current = getattr(media, tag["field"], None)
+            current = tagged(media, tag["field"])
         if not _unchanged(p["source"], tag["field"], current, tag["from"]):
             return False
     return True
@@ -797,7 +828,9 @@ def _edit(
             else:
                 setattr(media, tag["field"], tag["to"])
         if cover is not None:
-            others = [i for i in media.images or [] if i.type != ImageType.front]
+            # What isn't an image (a damaged picture mediafile read all the same) can't be written
+            # back: it is replaced as any picture is.
+            others = [i for i in media.images or [] if i.type != ImageType.front and i.mime_type]
             if isinstance(media.mgfile, MP4):
                 # MP4 doesn't say what a picture is of: the first is the cover, as players
                 # take it, and one like the new cover needn't be there again.
@@ -1922,7 +1955,7 @@ def _as_album(source: Path, folder: Path, change: Mapping[str, Any]) -> dict[str
         return None
     path, media = beside
     own = MediaFile(str(source))
-    values: dict[str, Any] = {f: getattr(media, f, None) for f in _SHARED}
+    values: dict[str, Any] = {f: tagged(media, f) for f in _SHARED}
     same_disc = (media.disc or 1) == home["disc"]
     values.update(
         track=home["track"],

@@ -23,6 +23,7 @@ from mediafile import FileTypeError, MediaFile, UnreadableFileError
 
 from . import credits, mend, several
 from .lrc import elsewhere, held
+from .media import tagged
 
 mend.install()
 
@@ -401,6 +402,15 @@ def remove_old(media: MediaFile, names: list[str]) -> list[str]:
     return gone
 
 
+def _unreadable(media: MediaFile, field: str) -> bool:
+    """Whether a tag is of a kind mediafile can't read."""
+    try:
+        getattr(media, field, None)
+    except Exception:
+        return True
+    return False
+
+
 def read_file(path: Path) -> dict[str, Any]:
     """One file's every tag, its audio and the tags other programs wrote."""
     entry: dict[str, Any] = {"name": path.name}
@@ -410,7 +420,9 @@ def read_file(path: Path) -> dict[str, Any]:
         entry["error"] = f"{type(error).__name__}: {error}"
         return entry
     fields = (*EDIT_ALBUM, *EDIT_TRACK, *IDENTIFIERS, *LOUDNESS)
-    shown = {f: _plain(getattr(media, f, None)) for f in fields}
+    shown = {f: _plain(tagged(media, f)) for f in fields}
+    # What its tags hold of a kind that can't be shown: left as it is, and as it is on writing.
+    unshown = [f for f in fields if _unreadable(media, f)]
     # Several genres or moods, which mediafile reads one of (Phase 16).
     try:
         listed = several.read(path)
@@ -423,10 +435,12 @@ def read_file(path: Path) -> dict[str, Any]:
     # mediafile reads a missing number as 0.
     shown.update({f: None for f in NUMBERS if shown.get(f) == 0})
     entry["tags"] = {f: v for f, v in shown.items() if v is not None and v is not False}
-    audio = {f: _plain(getattr(media, f, None)) for f in AUDIO}
+    audio = {f: _plain(tagged(media, f)) for f in AUDIO}
     audio["size"] = path.stat().st_size
     entry["audio"] = {f: v for f, v in audio.items() if v is not None}
     entry["other"] = _other(media)
+    if unshown:
+        entry["unshown"] = unshown
     # The lyrics it has, in its tags or in a file beside it, as the Library shows them.
     tags = getattr(media.mgfile, "tags", None)
     frames = tags.getall("SYLT") if hasattr(tags, "getall") else []  # type: ignore[union-attr]

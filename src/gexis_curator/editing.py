@@ -32,7 +32,7 @@ from aiohttp import web
 from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 
 from . import beside, covering, fresh, mend, naming, several
-from .applying import dimensions, numbered
+from .applying import dimensions, dimensions_in, numbered
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
@@ -47,6 +47,7 @@ from .matching import (
     dates_of,
     given,
 )
+from .media import tagged
 from .one_go import HELD_BY, OneGo
 from .one_go import start as start_action
 from .outside import USER_AGENT
@@ -112,7 +113,7 @@ def _now(path: Path, media: MediaFile, field: str) -> Any:
         if field in several.LISTED:
             # A mood in TXXX:MOOD (ID3v2.3) is one mediafile doesn't read.
             return values[0] if values else None
-    return _none(getattr(media, field, None))
+    return _none(tagged(media, field))
 
 
 def _audio(here: Path, skip: Sequence[str] = ()) -> list[str]:
@@ -977,7 +978,7 @@ def _cover(request: web.Request, cover: Any) -> tuple[bool, str | None]:
     if path is None or path.suffix.lower() not in COVER_IMAGES or not path.is_file():
         return False, None
     with path.open("rb") as f:
-        if dimensions(f.read(262144)) is None:
+        if dimensions_in(f) is None:
             return False, None
     return True, str(path)
 

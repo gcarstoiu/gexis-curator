@@ -21,6 +21,7 @@ from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 from . import faults, mend, plays, several
 from .listing import Listing, Passed, Unlisted, walk_one, walking
 from .lrc import held
+from .media import Overlong, unread_pictures, within
 from .slots import SlotClient
 from .tags import old_tags
 
@@ -75,7 +76,24 @@ def read_file(path: Path, opened: dict[str, mend.Mended | None] | None = None) -
     entry: dict[str, Any] = {"name": path.name, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
     try:
         media = _opened(path)
+    except Overlong:
+        raise
     except Exception as error:  # what else a damaged file makes the tag layer stumble over
+        entry["error"] = f"{type(error).__name__}: {error}"
+        entry["read_v"] = TRIED
+        return entry
+    try:
+        # What the audio's header says: one that can't be read makes the file one that can't be.
+        audio = {
+            "samplerate": int(media.samplerate or 0),
+            "bitdepth": int(media.bitdepth or 0),
+            "bitrate": int(media.bitrate or 0),
+        }
+        length = round(float(media.length or 0), 3)
+        sort = media.type
+    except Overlong:
+        raise
+    except Exception as error:  # a header that is damaged where the tag layer doesn't mind
         entry["error"] = f"{type(error).__name__}: {error}"
         entry["read_v"] = TRIED
         return entry
@@ -94,11 +112,13 @@ def read_file(path: Path, opened: dict[str, mend.Mended | None] | None = None) -
     if len(ids) > 1:
         tags["mbartists"] = ids
     images = parts.read("a picture", lambda: media.images, None) or []
+    if unread_pictures(media.mgfile) and "a picture" not in parts.unread:
+        parts.unread.append("a picture")
     front = [i for i in images if i.type == ImageType.front] or images
-    extra = _extra(path, media, parts)
+    extra = _extra(path, media, parts) | audio
     entry.update(
-        format=media.type,
-        length=round(float(media.length or 0), 3),
+        format=sort,
+        length=length,
         tags=tags,
         images=len(images),
         front=any(image.type == ImageType.front for image in images),
@@ -125,6 +145,8 @@ class _Parts:
     def read[T](self, part: str, how: Callable[[], T], without: T) -> T:
         try:
             return how()
+        except Overlong:
+            raise  # what is read next of this file would stand as long
         except Exception as error:
             self.refused |= isinstance(error, OSError) and error.errno is not None
             if part not in self.unread:
@@ -201,9 +223,6 @@ def _extra(path: Path, media: MediaFile, parts: _Parts) -> dict[str, Any]:
     moods = parts.read("a tag", partial(_moods, opened), list[str]())
     lyrics = parts.read("a tag", lambda: media.lyrics, None)
     return {
-        "samplerate": int(media.samplerate or 0),
-        "bitdepth": int(media.bitdepth or 0),
-        "bitrate": int(media.bitrate or 0),
         "lyrics": parts.read("the lyrics beside it", partial(held, path, lyrics, sylt), ""),
         # Values since version 3, for Home's facts; each still reads as whether it has one.
         "bpm": parts.read("a tag", lambda: int(media.bpm or 0), 0),
@@ -262,9 +281,19 @@ def read_folder(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
     for name, seen in there.items():
         if known.get(name) != seen or name in stale:
             try:
-                files.append(read_file(root / subject / name, opened))
+                with within(seen[0]):
+                    files.append(read_file(root / subject / name, opened))
             except FileNotFoundError:
                 continue  # gone since it was listed
+            except Overlong as error:
+                # Not known to be damaged: it stopped, or it is slow. The next check reads it once
+                # more, as one the disk didn't give (library._NEEDS), and nothing else is tried
+                # on it now (_begun).
+                size, mtime = seen
+                files.append(
+                    {"name": name, "size": size, "mtime_ns": mtime, "error": str(error)}
+                    | {"read_v": TRIED - 1, "slow": True}
+                )
             except OSError as error:
                 size, mtime = seen
                 files.append(
@@ -284,7 +313,9 @@ def _begun(
     until = time.monotonic() + LONG
     for f in files:
         path = folder / f["name"]
-        if "error" in f:
+        if f.pop("slow", False):
+            f["wrong"] = None  # it stood: nothing is read of it again before the next check
+        elif "error" in f:
             f["wrong"] = faults.why(path, until)
         else:
             f["wrong"] = plays.ends(path, f["length"]) or begun.get(path)

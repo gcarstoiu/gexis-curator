@@ -19,6 +19,7 @@ from mediafile import MediaFile
 from .listing import left_out
 from .loose import plain
 from .matching import AUDIO, _part
+from .media import tagged
 from .writing import NAME_MAX, alike, in_bytes
 
 # An edition's words longer than this say too much for a folder's name.
@@ -76,7 +77,7 @@ def about(path: Path, tags: Sequence[Mapping[str, Any]] = ()) -> dict[str, str]:
         media = None
 
     def of(field: str) -> str:
-        return str((said[field] if field in said else getattr(media, field, None)) or "")
+        return str((said[field] if field in said else tagged(media, field)) or "")
 
     return said_by({f: of(f) for f in _SAYS}, getattr(media, "format", ""), path.parent.name)
 
