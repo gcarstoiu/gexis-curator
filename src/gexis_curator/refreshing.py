@@ -9,17 +9,21 @@ import asyncio
 import logging
 import re
 import secrets
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from aiohttp import web
 
 from . import artists, fresh, one_go
+from .alone import Said
+from .alone import alone as contained
 from .apply import APPLY_KEY, ApplyService, put_back
-from .artists import ArtistService
+from .artists import UNREAD, ArtistService
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
+from .counting import COULDNT_SAYS as COULDNT
 from .jobs import SCHEDULER_KEY, WITHOUT
 from .lyrics import LYRICS_KEY, LyricsService
 from .proposals import MATCH_KEY, MatchService
@@ -108,7 +112,11 @@ class RefreshService:
         """The artists of these albums that MusicBrainz knows."""
         chosen = set(folders)
         every = self.artists.listed(dict(library))
-        return [a for a in every if a["mbid"] and chosen.intersection(a["albums"])]
+        return [
+            a
+            for a in every
+            if a["mbid"] and not a.get("error") and chosen.intersection(a["albums"])
+        ]
 
     def tracks(self, library: int, folders: Sequence[str]) -> int:
         named = self.matches.libraries.named(library)
@@ -124,6 +132,8 @@ class RefreshService:
             )
             if one is None:
                 return None
+            if one.get("error"):
+                raise Said(UNREAD)
             return self.albums(library, one["albums"]), [one], one["name"]
         folders = self.albums(library, None if what == "all" else body.get("folders") or [])
         if not folders:
@@ -247,9 +257,11 @@ class RefreshService:
             job is not None and (job["state"] in LIVE or job["id"] in under_way)
             for job in jobs.values()
         )
-        for kind in said["kinds"]:
+
+        def one_kind(kind: str) -> None:
+            nonlocal more, standing, since
             if (job := jobs.get(kind)) is None:
-                continue
+                return
             came, whom = self.store.of(job["id"]), job["params"].get("names") or {}
             if job["id"] not in written:
                 written[job["id"]] = self._written(job["id"])
@@ -310,6 +322,38 @@ class RefreshService:
                     "said": spoken,
                 }
             )
+
+        def unread_kind(kind: str) -> Callable[[Exception], None]:
+            """A kind whose result can't be shown says so, and the others are shown."""
+
+            def stand(_: Exception) -> None:
+                kinds.append(
+                    {
+                        "kind": kind,
+                        "state": "done",
+                        "done": 0,
+                        "total": 0,
+                        "new": 0,
+                        "same": 0,
+                        "larger": 0,
+                        "kept": 0,
+                        "failed": [{"why": COULDNT, "n": 1}],
+                        "said": [],
+                    }
+                )
+
+            return stand
+
+        for kind in said["kinds"]:
+            contained(
+                partial(one_kind, kind),
+                unread_kind(kind),
+                log,
+                "What a refresh did couldn't be shown",
+                group,
+                kind,
+            )
+
         stopped = any(k["state"] == "stopped" for k in kinds)
         return {
             "group": group,
@@ -466,7 +510,10 @@ async def plan(request: web.Request) -> web.Response:
         found = service.of(library, body)
         return service.plan(library, found[0], found[1]) if found else None
 
-    kinds = await asyncio.to_thread(work)
+    try:
+        kinds = await asyncio.to_thread(work)
+    except Said as why:
+        return refuse("unread", str(why), 409)
     return refuse("nothing", NOTHING, 409) if kinds is None else web.json_response({"kinds": kinds})
 
 
@@ -480,7 +527,10 @@ async def start(request: web.Request) -> web.Response:
     if not _asks(body) or not body["kinds"] or any(k not in KINDS for k in body["kinds"]):
         return refuse("of", UNEXPECTED, 422)
     service = request.app[REFRESH_KEY]
-    found = await asyncio.to_thread(service.of, library, body)
+    try:
+        found = await asyncio.to_thread(service.of, library, body)
+    except Said as why:
+        return refuse("unread", str(why), 409)
     if found is None:
         return refuse("nothing", NOTHING, 409)
     folders, whom, name = found
