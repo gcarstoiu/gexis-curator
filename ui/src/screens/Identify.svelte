@@ -1219,7 +1219,7 @@
   {/if}
 
   {#if !here}
-    <ListWait what="list of folders" failed={folders.failed} again={loadFolders} />
+    <ListWait what="list of folders" path="/matches" failed={folders.failed} again={loadFolders} />
   {:else if unchecked}
     <div class="cq-empty">
       <h2 class="cq-h2" style="margin: 0;">Nothing to identify yet</h2>

@@ -42,6 +42,7 @@ from typing import Any
 from aiohttp import web
 
 from . import job_names, worker
+from .alone import alone
 from .answers import worked_out
 from .body import NO_JOB, read_json, refuse
 from .db import relaxed, whole
@@ -2459,46 +2460,61 @@ def progress(
     }
 
 
+def _decorated(scheduler: Scheduler, job: dict[str, Any]) -> None:
+    """What a job that is listed says beyond its record: how far it is, what it waits for."""
+    # What a job is to write of folders of loose tracks is its own, and long.
+    job["params"].pop("sort", None)
+    if job["state"] not in ("queued", "running", "paused"):
+        return
+    # What a job that runs needs is asked of what answers for it, or doesn't.
+    wants = scheduler.needs(job) if job["state"] == "running" else ()
+    job.update(progress(scheduler.jobs, scheduler.slots.limiter, job, wants))
+    if job["id"] in scheduler.halted:
+        # Paused by itself, though that couldn't be kept yet.
+        job["state"] = "paused"
+        job["params"]["why"] = scheduler.halted[job["id"]]
+    if scheduler.current.get(job["id"]) and job["state"] == "running":
+        # What it is on now, named as the screens name it.
+        job["now"] = scheduler.describe(job, list(scheduler.current[job["id"]]))
+    if job["id"] in scheduler.found:
+        job["found"] = len(scheduler.found[job["id"]])
+    # How many it runs at once, what it left for later, and how many of its albums
+    # changed under it and are proposed again now (rc.21 findings).
+    if (at := scheduler.at(job)) is not None:
+        job["at"] = at
+    if again := len(scheduler.again.get(job["id"], ())):
+        job["again"] = again
+    if job["id"] in scheduler.waiting:
+        # Held by its schedule: the time it carries on, or "" while paused (0047).
+        job["waiting"] = scheduler.waiting[job["id"]]
+    if job["id"] in scheduler.away:
+        # Its library's folder isn't there: why it waits, in words.
+        job["away"] = scheduler.away[job["id"]]
+    if job["id"] in scheduler.unanswered:
+        # A service it needs doesn't answer: it asks again by itself.
+        job["unanswered"] = scheduler.unanswered[job["id"]].says
+    elif silent := scheduler.slots.limiter.silent_for(job["id"], wants):
+        # Its unit asked a service and has heard nothing for a good while.
+        job["unanswered"] = f"{silent[0]} isn’t answering. It carries on by itself once it does."
+
+
+def _undecorated(_: Exception) -> None:
+    """What a job is left as where its progress couldn't be worked out."""
+
+
 async def list_jobs(request: web.Request) -> web.Response:
     scheduler = request.app[SCHEDULER_KEY]
     shown = [job for job in scheduler.jobs.shown() if not scheduler.gone(job["library"])]
     for job in shown:
-        # What a job is to write of folders of loose tracks is its own, and long.
-        job["params"].pop("sort", None)
-        if job["state"] not in ("queued", "running", "paused"):
-            continue
-        # What a job that runs needs is asked of what answers for it, or doesn't.
-        wants = scheduler.needs(job) if job["state"] == "running" else ()
-        job.update(progress(scheduler.jobs, scheduler.slots.limiter, job, wants))
-        if job["id"] in scheduler.halted:
-            # Paused by itself, though that couldn't be kept yet.
-            job["state"] = "paused"
-            job["params"]["why"] = scheduler.halted[job["id"]]
-        if scheduler.current.get(job["id"]) and job["state"] == "running":
-            # What it is on now, named as the screens name it.
-            job["now"] = scheduler.describe(job, list(scheduler.current[job["id"]]))
-        if job["id"] in scheduler.found:
-            job["found"] = len(scheduler.found[job["id"]])
-        # How many it runs at once, what it left for later, and how many of its albums
-        # changed under it and are proposed again now (rc.21 findings).
-        if (at := scheduler.at(job)) is not None:
-            job["at"] = at
-        if again := len(scheduler.again.get(job["id"], ())):
-            job["again"] = again
-        if job["id"] in scheduler.waiting:
-            # Held by its schedule: the time it carries on, or "" while paused (0047).
-            job["waiting"] = scheduler.waiting[job["id"]]
-        if job["id"] in scheduler.away:
-            # Its library's folder isn't there: why it waits, in words.
-            job["away"] = scheduler.away[job["id"]]
-        if job["id"] in scheduler.unanswered:
-            # A service it needs doesn't answer: it asks again by itself.
-            job["unanswered"] = scheduler.unanswered[job["id"]].says
-        elif silent := scheduler.slots.limiter.silent_for(job["id"], wants):
-            # Its unit asked a service and has heard nothing for a good while.
-            job["unanswered"] = (
-                f"{silent[0]} isn’t answering. It carries on by itself once it does."
-            )
+        # One whose progress can't be worked out is listed as it was kept, and the rest are
+        # as they are.
+        alone(
+            partial(_decorated, scheduler, job),
+            _undecorated,
+            log,
+            "A job's progress couldn't be worked out",
+            job["id"],
+        )
     return web.json_response({"jobs": shown, **scheduler.jobs.facts()})
 
 

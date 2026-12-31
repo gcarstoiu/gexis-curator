@@ -547,7 +547,7 @@
           {/each}
         </div>
       {:else if !facts}
-        <ListWait what="library’s figures" failed={ours && figures.failed} again={loadFacts} />
+        <ListWait what="library’s figures" path="/facts" failed={ours && figures.failed} again={loadFacts} />
       {:else if !check?.active && !report && lib.reportOf === library?.id}
         <section class="cq-card" style="gap: 14px; align-items: flex-start;">
           <h2 class="cq-h2">Not checked yet</h2>
@@ -560,7 +560,7 @@
         <MovingCard />
       {:else}
         <!-- One that couldn't be read is said also beside the one from before. -->
-        {#if lib.reportFailed || (!report && lib.reportOf !== library?.id)}<ListWait line what="health report" failed={lib.reportFailed} again={loadReport} />{/if}
+        {#if lib.reportFailed || (!report && lib.reportOf !== library?.id)}<ListWait line what="health report" path="/report" failed={lib.reportFailed} again={loadReport} />{/if}
         {#if report}<Report bind:open />{/if}
       {/if}
     </div>
