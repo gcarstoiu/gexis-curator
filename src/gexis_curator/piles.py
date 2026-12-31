@@ -437,7 +437,9 @@ def piled(
                 continue
             put = {int(t) for t in laid.puts_of(claims.get(pile.key) or {}, version)}
             lacks = {
-                t: x for t, x in enumerate(version["tracks"]) if pile.on[t] is None and t not in put
+                t: {**x, "titles": [spelt[t] for spelt in version["titles"]]}
+                for t, x in enumerate(version["tracks"])
+                if pile.on[t] is None and t not in put
             }
             if lacks:
                 spots, album = laid.spots(version, pile.release), album_of(found, pile.of)
@@ -709,7 +711,7 @@ def piled(
         key += ":more" if key in claims else ""
         out.rows.append(Pile(HOME, key, mine, twice, home=home))
     none = found.get("none") or {}
-    single = [n for n in [*homes, *single] if n not in placed]
+    single = [n for n in [*homes, *single] if n not in placed and n not in out.twice]
     out.already += [n for n in single if has(n)]
     single = [n for n in single if not has(n)]
     # One file of a song, whichever of its albums each is taken to be from.

@@ -354,7 +354,11 @@ def lay(
     # Second files of these, called alike and as long.
     again: dict[str, str] = {}
     if names is not None and album is not None:
-        open_ = {t: tracks[t] for t in range(len(tracks)) if on[t] is None and t not in given}
+        open_ = {
+            t: {**tracks[t], "titles": [spelt[t] for spelt in version["titles"]]}
+            for t in range(len(tracks))
+            if on[t] is None and t not in given
+        }
         over = [f for f in order if f not in held]
         if open_ and over:
             ranked = names.on(over, open_, spots(version, release), album, held)

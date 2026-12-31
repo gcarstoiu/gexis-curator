@@ -456,7 +456,9 @@ class Names:
                     if file not in want:
                         continue
                     info = self._info[file]
-                    if self._another_take(info, info.runs[no], notes, title, album):
+                    if self._another_take(
+                        info, info.runs[no], notes, track.get("titles") or [title], album
+                    ):
                         continue
                     points = self._points(
                         info, info.runs[no], notes, spots[t], known, album, length, place(file)
@@ -477,15 +479,17 @@ class Names:
 
     @staticmethod
     def _another_take(
-        info: _Info, run: _Run, notes: tuple[str, ...], title: str, album: Album
+        info: _Info, run: _Run, notes: tuple[str, ...], titles: Sequence[str], album: Album
     ) -> bool:
         """Whether a file's name or title says it is another take or mix of the song than the
         track, which the track's own title doesn't say: a remix is not the plain song by its
-        name alone. A live album's files are called live, a remix album's remixes."""
+        name alone (titles: what the track is called on the releases of its version). A live
+        album's files are called live, a remix album's remixes."""
         said = other_takes([*notes, *run.others, *_qualifiers(info.own.title)])
         if not said:
             return False
-        said -= other_takes(_qualifiers(title))
+        # What any of the track's titles has (releases of an album call a song differently).
+        said -= other_takes(q for title in titles for q in _qualifiers(str(title)))
         words = f"{album.title} {' '.join(album.kinds)}"
         for pattern, allowed in _KIND_OF:
             if pattern.search(words):
