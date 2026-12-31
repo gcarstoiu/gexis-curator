@@ -8,8 +8,10 @@ Per-item functions covered: _Ground._verdict (Identify's rows and counts), _in_w
 checks.shown (the row of Library → Folders and of Library's albums), LooseBook.folder and
 piles.summed (a mixed folder's screen and its rows), and Scheduler progress (Jobs)."""
 
+import asyncio
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -22,16 +24,33 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "integration"))
 from copies_for_tests import make
 from loose_for_tests import SILENCE, ClientMaker, begun, idle
 
-from gexis_curator import albums, counting, loose_rows, proposals
+from gexis_curator import (
+    albums,
+    changed_before,
+    counting,
+    cover_rights,
+    diagnostics,
+    loose_rows,
+    notify,
+    proposals,
+    refreshing,
+    spelling,
+    unread,
+    watch,
+)
 from gexis_curator import artists as artists_module
+from gexis_curator import covers as covers_module
 from gexis_curator import damage as damage_module
+from gexis_curator import players as players_module
 from gexis_curator.damage import DAMAGE_KEY
 from gexis_curator.duplicates import COULDNT as COULDNT_COPIES
 from gexis_curator.duplicates import DUPLICATES_KEY, DuplicateService
+from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.library import LIBRARY_COULDNT, SERVICE_KEY
 from gexis_curator.lyrics import LYRICS_KEY
 from gexis_curator.moving import MOVING_KEY
 from gexis_curator.proposals import MATCH_KEY
+from gexis_curator.settings import Settings
 from gexis_curator.sound import SOUND_KEY
 
 # Streams that never end, and a download that is its own test.
@@ -409,7 +428,7 @@ async def test_an_artist_that_cant_be_read_is_listed_and_nothing_is_looked_up_or
     assert {a["mbid"] for a in before} == {KITE, ROOF}
     jobs = service.jobs
     queued = len(jobs.all())
-    real = artists_module.best
+    real = spelling.best
 
     def best(spelt: Any, *rest: Any) -> Any:
         if any(name == "Kite Season" for name in spelt):
@@ -558,3 +577,269 @@ async def test_what_cant_be_read_of_an_analysis_or_lyrics_is_said_not_a_failure(
         assert answer.status == 200, name
         body = await answer.json()
         assert body[name] is None and body["error"] == counting.COULDNT_SAYS, name
+
+
+# ── Passes and timers: one item's error, or one round's, doesn't end them ─────────────────────────
+
+
+async def test_a_watched_folder_that_fails_doesnt_keep_the_others_from_being_looked_at(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    app = away.client.app
+    service = app[watch.WATCH_KEY]
+    libraries = [{"id": n, "folder": str(tmp_path), "every": 5} for n in (11, 12)]
+    monkeypatch.setattr(service, "watched", lambda: libraries)
+    monkeypatch.setattr(service.libraries, "why_not_into", lambda *_: "")
+
+    def seen(_libraries: Any, library: Any) -> Any:
+        if library["id"] == 11:
+            raise AssertionError
+        return {}, {}, {}
+
+    monkeypatch.setattr(watch, "_seen", seen)
+    monkeypatch.setattr(watch, "look", lambda *_: (None, False))
+    await watch._round(app)
+    assert 12 in service.looked and 11 not in service.looked
+    # The one that failed isn't looked at again at once, but at its time.
+    assert service.due[11] > time.monotonic() + 60
+
+
+async def test_files_said_not_to_play_are_looked_at_again_for_each_library(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    app = away.client.app
+    service = app[SERVICE_KEY]
+    asked: list[int] = []
+
+    def wrong(library: int, *_: Any) -> Any:
+        asked.append(library)
+        if library == 11:
+            raise AssertionError
+        return []
+
+    monkeypatch.setattr(
+        service.libraries, "all", lambda counts=True: [{"id": n, "folder": "x"} for n in (11, 12)]
+    )
+    monkeypatch.setattr(service.libraries, "wrong", wrong)
+    await unread._renew(app)
+    assert asked == [11, 12]
+
+
+async def test_the_log_is_looked_after_by_each_of_its_steps_every_minute(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    found = away.client.app[diagnostics.DIAGNOSTICS_KEY]
+    pruned: list[int] = []
+    slept = asyncio.sleep
+
+    async def quickly(_seconds: float) -> None:
+        await slept(0)
+
+    def roots() -> None:
+        raise AssertionError
+
+    monkeypatch.setattr(asyncio, "sleep", quickly)
+    monkeypatch.setattr(found, "roots", roots)
+    monkeypatch.setattr(found.pipeline, "prune", lambda: pruned.append(1))
+    task = asyncio.create_task(diagnostics._every_minute(found))
+    for _ in range(100):
+        if len(pruned) >= 2:
+            break
+        await slept(0.01)
+    task.cancel()
+    assert len(pruned) >= 2, "a failing step ended the rounds, or the steps after it"
+
+
+async def test_a_library_that_cant_be_worked_out_goes_to_the_back_of_the_line(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    players = away.client.app[players_module.PLAYERS_KEY]
+    players.reworking = {11: 1, 12: 1}
+    done: list[int] = []
+    slept = asyncio.sleep
+
+    async def reworked(number: int, asked: int) -> int:
+        if number == 11:
+            raise AssertionError
+        done.append(number)
+        del players.reworking[number]
+        return 1
+
+    async def quickly(_seconds: float) -> None:
+        await slept(0)
+        if done:
+            players.reworking.clear()
+
+    monkeypatch.setattr(players, "_reworked", reworked)
+    monkeypatch.setattr(asyncio, "sleep", quickly)
+    await asyncio.wait_for(players._rework(), 5)
+    assert done == [12]
+
+
+async def test_a_notification_that_cant_be_sent_leaves_the_next_to_be(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    notifications = away.client.app[notify.NOTIFY_KEY]
+    composed: list[int] = []
+
+    def compose(job: Any) -> Any:
+        composed.append(job["id"])
+        if job["id"] == 1:
+            raise AssertionError
+        return None
+
+    monkeypatch.setattr(notifications, "compose", compose)
+    scheduler = away.client.app[SCHEDULER_KEY]
+    await notifications._tell(scheduler, {"id": 1})
+    await notifications._tell(scheduler, {"id": 2})
+    assert composed == [1, 2] and not notifications.turn.locked()
+
+
+async def test_covers_put_back_by_undo_are_looked_at_in_each_library_on_its_own(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, *_ = await _a_world(aiohttp_client, tmp_path)
+    app = away.client.app
+    settings = Settings(app[SERVICE_KEY].libraries.conn)
+    settings.put(cover_rights.KEY, [away.source, away.home])
+    seen: list[str] = []
+
+    def through(root: Path, _albums: Any) -> int | None:
+        seen.append(root.name)
+        if root.name == "old":
+            raise AssertionError
+        return 0
+
+    monkeypatch.setattr(cover_rights, "looked_through", through)
+    await cover_rights._once(app)
+    assert sorted(seen) == ["new", "old"]
+    # The one that failed is looked at again at the next start; the other isn't.
+    assert settings.get(cover_rights.KEY) == [away.source]
+
+
+async def test_one_cover_that_cant_be_made_leaves_the_others_to_be_made(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    covers = away.client.app[covers_module.COVERS_KEY]
+    made: list[str] = []
+
+    async def come(key: str, name: str, read: Any) -> bool:
+        made.append(name)
+        if name == "a":
+            raise AssertionError
+        return True
+
+    monkeypatch.setattr(covers, "_come", come)
+    covers.later = {"a": ("k", lambda: None), "b": ("k", lambda: None)}
+    covers.at_it = 1
+    await covers._all_later()
+    assert made == ["a", "b"] and covers.at_it == 0
+
+
+async def test_a_job_that_left_a_record_beside_an_album_that_cant_be_read_takes_nothing(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    _away, service, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    jobs = service.jobs
+    job = jobs.add("1", "apply", ["Solo 1", "Solo 2"])
+    conn = jobs.conn
+    conn.execute(
+        "UPDATE units SET state = 'done', finished = '2026-01-01', result = ? WHERE subject = ?",
+        ('{"read": 5}', "Solo 1"),
+    )
+    conn.execute(
+        "UPDATE units SET state = 'done', finished = '2026-01-02', result = ? WHERE subject = ?",
+        ('{"read": ["Solo 9"]}', "Solo 2"),
+    )
+    written = changed_before._written(conn)
+    assert job and written["Solo 1"] == "2026-01-01"
+    assert written["Solo 9"] == changed_before._ALWAYS
+
+
+# ── What the scheduler asks of the hooks it is given ──────────────────────────────────────────────
+
+
+async def test_a_hook_of_the_scheduler_that_fails_halts_no_job_and_no_list(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, service, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    client, scheduler = away.client, away.client.app[SCHEDULER_KEY]
+
+    def fails(*_: Any) -> Any:
+        raise AssertionError
+
+    # A running job, which the scheduler's own task is told is on its way (so it isn't begun).
+    number = service.jobs.add("1", "check", ["Solo 1"], {"library": 1})
+    service.jobs.set_state(number, "running")
+    scheduler.running["1"] = asyncio.get_running_loop().create_future()
+    scheduler.current[number] = ["Solo 1"]
+    job = service.jobs.get(number)
+    assert job is not None
+    for hook in ("needs", "describe", "called", "settling"):
+        monkeypatch.setattr(scheduler, hook, fails)
+    shown = await client.get("/api/jobs")
+    assert shown.status == 200
+    assert number in [j["id"] for j in (await shown.json())["jobs"]]
+    assert (await client.get(f"/api/jobs/{number}/units")).status == 200
+    assert (await client.get(f"/api/jobs/{number}/came")).status == 200
+    # What it asks of them itself: no word for a service, no waiting for names, and carrying on.
+    assert scheduler._silent(job) is None
+    assert await scheduler._stands(number, job) is False
+    assert scheduler._again(fails, job, "Solo 1") is False
+    assert number not in scheduler.halted
+
+
+async def test_a_refresh_whose_kind_cant_be_shown_says_so_beside_the_other_kinds(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, service, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    refresh = away.client.app[refreshing.REFRESH_KEY]
+    covers = service.jobs.add("1", "covers", ["Solo 1"], {"library": 1})
+    lyrics = service.jobs.add("1", "lyrics", ["Solo 1"], {"library": 1})
+    said = {
+        "jobs": {"covers": covers, "lyrics": lyrics},
+        "kinds": ["covers", "lyrics"],
+        "uses": [],
+        "mine": True,
+        "of": "all",
+        "name": "the whole library",
+    }
+    monkeypatch.setattr(refresh.store, "run", lambda group: (1, said))
+    real = refresh.store.of
+
+    def of(job: int) -> Any:
+        if job == covers:
+            raise AssertionError
+        return real(job)
+
+    monkeypatch.setattr(refresh.store, "of", of)
+    shown = refresh.shown("a-group")
+    assert shown is not None
+    kinds = {k["kind"]: k for k in shown["kinds"]}
+    assert set(kinds) == {"covers", "lyrics"}
+    assert kinds["covers"]["failed"] == [{"why": counting.COULDNT_SAYS, "n": 1}]
+    assert kinds["lyrics"]["failed"] == []
+
+
+async def test_a_refresh_of_an_artist_that_cant_be_read_is_refused_in_words(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    client = away.client
+    real = spelling.best
+
+    def best(spelt: Any, *rest: Any) -> Any:
+        if any(name == "Kite Season" for name in spelt):
+            raise AssertionError
+        return real(spelt, *rest)
+
+    monkeypatch.setattr(artists_module, "best", best)
+    plan = await client.post("/api/libraries/1/refresh/plan", json={"of": "artist", "artist": KITE})
+    assert plan.status == 409, await plan.text()
+    assert (await plan.json())["message"] == artists_module.UNREAD
