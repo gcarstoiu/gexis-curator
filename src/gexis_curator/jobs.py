@@ -42,7 +42,7 @@ from typing import Any
 from aiohttp import web
 
 from . import job_names, worker
-from .alone import Said, alone
+from .alone import Said, aalone, alone
 from .answers import worked_out
 from .body import NO_JOB, read_json, refuse
 from .db import relaxed, whole
@@ -1499,12 +1499,26 @@ class Scheduler:
         if again is None or not isinstance(detail, dict) or detail.get("state") != "waiting":
             return False
         tries = self.tries.setdefault(number, {})
-        if tries.get(seq, 0) >= AGAIN or not again(job, subject):
+        if tries.get(seq, 0) >= AGAIN or not self._again(again, job, subject):
             return False
         tries[seq] = tries.get(seq, 0) + 1
         self.again.setdefault(number, set()).add(seq)
         self._said(logging.DEBUG, job, subject, "changed meanwhile: what was kept is proposed")
         return True
+
+    def _again(
+        self, again: Callable[[dict[str, Any], str], bool], job: dict[str, Any], subject: str
+    ) -> bool:
+        """Whether a unit is to be taken up again; where that can't be told, it isn't, and the
+        result kept for it stays as it is."""
+        return alone(
+            lambda: again(job, subject),
+            lambda _: False,
+            log,
+            "Whether an album is taken up again couldn't be told",
+            job["id"],
+            subject,
+        )
 
     def _kept_again(self, number: int, job: dict[str, Any]) -> bool:
         """Before a job ends: its units whose albums were busy when they were done, and are
@@ -1514,7 +1528,7 @@ class Scheduler:
             return False
         tries, some = self.tries.setdefault(number, {}), False
         for seq, subject in self.jobs.kept_waiting(number):
-            if tries.get(seq, 0) < AGAIN and again(job, subject):
+            if tries.get(seq, 0) < AGAIN and self._again(again, job, subject):
                 tries[seq] = tries.get(seq, 0) + 1
                 self.again.setdefault(number, set()).add(seq)
                 self.jobs.reopen(number, seq)
@@ -1695,7 +1709,14 @@ class Scheduler:
         """Whether a job can't go on for now, as its library's folder isn't there: it waits a
         while, then looks again, and carries on by itself once the folder is back. Or as its
         albums are being worked out by names that have just changed."""
-        if (first := self.settling(job)) is not None:
+        first = alone(
+            lambda: self.settling(job),
+            lambda _: None,
+            log,
+            "What a job waits for couldn't be told",
+            job["id"],
+        )
+        if first is not None:
             await asyncio.wait({first})
             return True
         if self.checking.get(str(job["library"]), number) != number:
@@ -1720,8 +1741,8 @@ class Scheduler:
         until, queue = time.monotonic() + LOOK_AGAIN, str(job["library"])
         while time.monotonic() < until and self.going(number) and not self.gone(queue):
             # One at a time, whichever lane finds it.
-            alone = queue not in self.checking
-            if alone and (check := self.jobs.check_behind(queue, self.under_way)) is not None:
+            by_itself = queue not in self.checking
+            if by_itself and (check := self.jobs.check_behind(queue, self.under_way)) is not None:
                 # It says that the folder isn't there, or lets the library go where it really
                 # is empty: behind this job, it waited for a folder that never comes.
                 self.checking[queue] = check["id"]
@@ -1737,7 +1758,13 @@ class Scheduler:
         """The host a job needs that doesn't answer, or that keeps refusing as busy, if one, and
         whether it is the second: its unit failed for that, and no album is to blame."""
         limiter = self.slots.limiter
-        needs = self.needs(job)
+        needs = alone(
+            lambda: self.needs(job),
+            lambda _: (),
+            log,
+            "What a job needs couldn't be told",
+            job["id"],
+        )
         return next(
             ((h, False) for h in needs if limiter.not_answering(h)),
             next(((h, True) for h in needs if limiter.busy(h)), None),
@@ -1914,7 +1941,15 @@ class Scheduler:
             except Exception as error:
                 # Between its steps: no step's own record frees the album.
                 why = self._couldnt(number, job, subject, error)
-                await self.let_go(job, subject)
+                # What it held is let go of; where that fails, it is told, and the unit still ends.
+                await aalone(
+                    lambda: self.let_go(job, subject),
+                    lambda _: None,
+                    log,
+                    "What a unit held couldn't be let go of",
+                    number,
+                    subject,
+                )
                 return "failed", why
 
     def _couldnt(self, number: int, job: dict[str, Any], subject: str, error: Exception) -> str:
@@ -2748,7 +2783,13 @@ async def job_came(request: web.Request) -> web.Response:
         found = came(scheduler.jobs.results(number))
         for why in found["whys"]:
             if "names" not in why:
-                why["names"] = scheduler.describe(job, why["subjects"][:_NAMED])
+                why["names"] = alone(
+                    partial(scheduler.describe, job, why["subjects"][:_NAMED]),
+                    lambda _: [],
+                    log,
+                    "A job's albums couldn't be named",
+                    number,
+                )
         return found
 
     return web.json_response(await asyncio.to_thread(gather))
@@ -2765,7 +2806,13 @@ async def job_units(request: web.Request) -> web.Response:
 
     def units() -> dict[str, Any]:
         found = jobs.results(number)
-        names = called(job, [u["subject"] for u in found])
+        names = alone(
+            lambda: called(job, [u["subject"] for u in found]),
+            lambda _: {},
+            log,
+            "A job's albums couldn't be named",
+            number,
+        )
         return {
             "units": [{**u, "name": names.get(u["subject"])} for u in found],
             # What its albums took with them, and why others weren't written (0104, 0105).

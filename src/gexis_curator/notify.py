@@ -26,11 +26,13 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
+from .alone import aalone
 from .body import NO_PLUGIN, refuse
 from .checks import describe
 from .jobs import SCHEDULER_KEY, WHOLE, Jobs, Scheduler, plain
@@ -311,8 +313,20 @@ class Notifications:
         # loop, as a large library's names may have to be worked out again.
         composed = asyncio.create_task(asyncio.to_thread(self.compose, job))
         async with self.turn:
-            if (said := await composed) is not None:
-                await self._send(scheduler, said)
+            # A message that can't be composed or sent is told in the log, and is one only.
+            await aalone(
+                partial(self._compose_and_send, scheduler, composed),
+                lambda _: None,
+                log,
+                "A notification couldn't be sent",
+                job.get("id") or 0,
+            )
+
+    async def _compose_and_send(
+        self, scheduler: Scheduler, composed: asyncio.Task[Said | None]
+    ) -> None:
+        if (said := await composed) is not None:
+            await self._send(scheduler, said)
 
     def finished(self, scheduler: Scheduler, job: Mapping[str, Any]) -> None:
         """A job finished: tell the notifiers, without holding up the queue."""

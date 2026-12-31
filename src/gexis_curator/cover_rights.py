@@ -11,12 +11,15 @@ import contextlib
 import logging
 import os
 import stat
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 from aiohttp import web
 
 from . import writing
+from .alone import aalone
 from .applying import COVER_NAMES
 from .away import away
 from .library import SERVICE_KEY, Libraries
@@ -74,15 +77,27 @@ async def _once(app: web.Application) -> None:
         settings.put(KEY, left)
     for number in list(left):
         if number in known:
-            root = Path(str(known[number]["folder"]))
-            albums = await asyncio.to_thread(_albums, libraries, number)
-            done = await asyncio.to_thread(looked_through, root, albums)
+            # One library that can't be looked at stays on the list for the next start.
+            done = await aalone(
+                partial(_looked_in, libraries, known[number], number),
+                lambda _: None,
+                log,
+                "Covers put back by Undo couldn't be looked at",
+                number,
+            )
             if done is None:
-                continue  # its disk isn't there: at the next start
+                continue  # its disk isn't there, or it failed: at the next start
             if done:
                 log.info("%d covers put back by Undo can be read by others again", done)
         left.remove(number)
         settings.put(KEY, left)
+
+
+async def _looked_in(libraries: Libraries, library: Mapping[str, Any], number: int) -> int | None:
+    """What one library's covers came to: how many were made readable, or None."""
+    root = Path(str(library["folder"]))
+    albums = await asyncio.to_thread(_albums, libraries, number)
+    return await asyncio.to_thread(looked_through, root, albums)
 
 
 def lifecycle() -> Callable[[web.Application], AsyncIterator[None]]:

@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import shutil
 import sqlite3
@@ -26,6 +27,7 @@ from typing import Any
 from aiohttp import web
 
 from . import analysis, fresh
+from .alone import alone
 from .answers import worked_out
 from .body import (
     NO_ALBUM,
@@ -36,6 +38,7 @@ from .body import (
     refuse,
     why_held,
 )
+from .counting import COULDNT_SAYS as COULDNT
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Pace, Step
 from .library import Libraries
 from .one_go import OneGo, start
@@ -548,6 +551,9 @@ def make_pace(service: SoundService) -> Callable[[], Pace]:
     return lambda: pace(service.chosen())
 
 
+log = logging.getLogger(__name__)
+
+
 SOUND_KEY = web.AppKey("sound", SoundService)
 
 
@@ -752,10 +758,24 @@ async def album_sound(request: web.Request) -> web.Response:
     folder = request.query.get("folder")
     if library is None or folder is None:
         return refuse("not found", NO_ALBUM, 404)
-    found = service.sound.get(library["id"], folder)
-    if found is None or found["state"] == "part":
-        return web.json_response({"sound": None})
-    return web.json_response({"sound": _shown(found, service.sure(library["id"]))})
+
+    def shown() -> dict[str, Any]:
+        found = service.sound.get(library["id"], folder)
+        if found is None or found["state"] == "part":
+            return {"sound": None}
+        return {"sound": _shown(found, service.sure(library["id"]))}
+
+    # What can't be read of this album's analysis is said, not a failure of the page.
+    return web.json_response(
+        alone(
+            shown,
+            lambda _: {"sound": None, "error": COULDNT},
+            log,
+            "An analysis couldn't be read",
+            library["id"],
+            folder,
+        )
+    )
 
 
 def add_routes(app: web.Application) -> None:

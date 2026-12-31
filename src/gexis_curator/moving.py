@@ -11,7 +11,7 @@ import asyncio
 import logging
 import os
 import threading
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -113,16 +113,20 @@ class MovingService:
         behind: list[dict[str, Any]] = []
         copied = busy = 0
         there: list[str] = []
-        for folder, verdict in stand.rows.items():
+
+        def counted(folder: str, verdict: Mapping[str, Any]) -> None:
+            nonlocal copied, busy
             if counting.held(verdict):
-                continue
+                return
             kind = counting.stand(verdict)
             if kind == "done" and verdict["copied"] and not verdict["copy_waits"]:
                 copied += 1
-                behind += self._behind(source, briefs[folder], elsewhere, summaries, later)
+                behind.extend(self._behind(source, briefs[folder], elsewhere, summaries, later))
             elif verdict["copied"] and not verdict["copy_waits"] and later.get(folder):
                 # Looked at again with what came after the copy in it: it is still that copy's.
-                behind += [_left(folder, name, "after", briefs[folder]) for name in later[folder]]
+                behind.extend(
+                    _left(folder, name, "after", briefs[folder]) for name in later[folder]
+                )
             elif kind == "ready":
                 if verdict["in_library"]:
                     # Listed as ready, and said so when it is asked for: it stays where it is.
@@ -135,6 +139,25 @@ class MovingService:
             elif kind == "stays" and verdict["place"] == "library":
                 left.append(folder)
             busy += kind == "loose" and verdict["state"] in _BUSY
+
+        def unsaid(folder: str) -> Callable[[Exception], None]:
+            """An album whose standing can't be told isn't ready, and says so: it stays."""
+
+            def stand(_: Exception) -> None:
+                stayed[folder] = counting.COULDNT_SAYS
+
+            return stand
+
+        for folder, verdict in stand.rows.items():
+            alone(
+                partial(counted, folder, verdict),
+                unsaid(folder),
+                log,
+                "An album's place in the plan couldn't be worked out",
+                source,
+                folder,
+            )
+
         return Held(
             ready,
             stayed,
@@ -360,29 +383,59 @@ async def show_sources(request: web.Request) -> web.Response:
         return refuse("not found", NO_LIBRARY, 404)
 
     def found() -> dict[str, Any]:
-        out = []
-        for source in service.libraries.sources(library["id"]):
+        def entry(source: dict[str, Any]) -> dict[str, Any]:
             held = service.held(source)
-            out.append(
-                {
-                    "library": source["id"],
-                    "folder": source["folder"],
-                    "copy_to": source["copy_to"],
-                    "mode": source["mode"],
-                    "there": Path(source["folder"]).is_dir(),
-                    "ready": len(held.ready) + len(held.there),
-                    "stayed": len(held.stayed),
-                    "working": held.working,
-                    "copied": held.copied,
-                    "behind": len(held.behind),
-                    "identify": held.identify,
-                    "sure": held.sure,
-                    "stuck": held.stuck,
-                    "aside": held.aside,
-                    "waits": held.waits,
-                    "back": service.can_go_back(library, source),
-                }
+            return {
+                "library": source["id"],
+                "folder": source["folder"],
+                "copy_to": source["copy_to"],
+                "mode": source["mode"],
+                "there": Path(source["folder"]).is_dir(),
+                "ready": len(held.ready) + len(held.there),
+                "stayed": len(held.stayed),
+                "working": held.working,
+                "copied": held.copied,
+                "behind": len(held.behind),
+                "identify": held.identify,
+                "sure": held.sure,
+                "stuck": held.stuck,
+                "aside": held.aside,
+                "waits": held.waits,
+                "back": service.can_go_back(library, source),
+            }
+
+        def unread(source: dict[str, Any]) -> Callable[[Exception], dict[str, Any]]:
+            """The folder is there, and says that what it holds couldn't be worked out."""
+            return lambda _: {
+                "library": source["id"],
+                "folder": source["folder"],
+                "copy_to": source["copy_to"],
+                "mode": source["mode"],
+                "there": False,
+                "ready": 0,
+                "stayed": 0,
+                "working": 0,
+                "copied": 0,
+                "behind": 0,
+                "identify": 0,
+                "sure": 0,
+                "stuck": 0,
+                "aside": 0,
+                "waits": 0,
+                "back": False,
+                "error": counting.COULDNT_SAYS,
+            }
+
+        out = [
+            alone(
+                partial(entry, source),
+                unread(source),
+                log,
+                "A folder music comes from couldn't be worked out",
+                source["id"],
             )
+            for source in service.libraries.sources(library["id"])
+        ]
         counts, changed = service.matches.proposals.counts(library["id"])
         own = {
             "albums": len(service.matches.albums(library["id"])),
@@ -426,11 +479,25 @@ async def show_move(request: web.Request) -> web.Response:
         named = service.libraries.named(source["id"])
         briefs = {b["folder"]: b for b in proposals.briefs(source["id"])}
         elsewhere = _pulled(briefs.values())
-        behind = [
-            left
-            for f in sorted(going)
-            for left in service.staying(source["id"], f, briefs.get(f), elsewhere, named)
-        ]
+        behind: list[dict[str, Any]] = []
+        unsaid: list[str] = []
+
+        def not_said(f: str) -> Callable[[Exception], list[dict[str, Any]]]:
+            def stand(_: Exception) -> list[dict[str, Any]]:
+                unsaid.append(f)
+                return []
+
+            return stand
+
+        for f in sorted(going):
+            behind += alone(
+                partial(service.staying, source["id"], f, briefs.get(f), elsewhere, named),
+                not_said(f),
+                log,
+                "What stays of an album couldn't be worked out",
+                source["id"],
+                f,
+            )
         home = int(service.libraries.landing(source)["id"])
         there = service.libraries.release_ids(home)
         to = Path(source["copy_to"])
@@ -466,6 +533,8 @@ async def show_move(request: web.Request) -> web.Response:
                 if b["state"] == "left" and (b["detail"].get("pair") or {}).get("with")
             ),
             "behind": behind,
+            # The albums whose files left behind couldn't be told: said, not left out.
+            "unsaid": unsaid,
             # The release each names, and those of the library's: another edition of what is
             # there goes beside it (decision 0108).
             "releases": {

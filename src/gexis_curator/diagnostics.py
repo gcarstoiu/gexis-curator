@@ -24,6 +24,7 @@ from collections import Counter, deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ from typing import Any
 from aiohttp import web
 
 from . import __version__, job_names, logs, sound, watch
+from .alone import aalone
 from .body import UNEXPECTED, read_json, refuse
 from .config import Config
 from .jobs import SCHEDULER_KEY, Jobs, Scheduler
@@ -215,12 +217,13 @@ def lifecycle() -> Callable[[web.Application], AsyncIterator[None]]:
 async def _every_minute(found: Diagnostics) -> None:
     while True:
         await asyncio.sleep(60)
-        try:
-            found.roots()
-            found.until()
-            await asyncio.to_thread(found.pipeline.prune)
-        except Exception:
-            log.exception("Looking after the log failed")
+        # Each of its steps on its own: one that fails each minute keeps none of the others.
+        for what, step in (
+            ("Looking at the library folders for the log", found.roots),
+            ("Looking at how long the log is kept", found.until),
+            ("Clearing the old entries of the log", found.pipeline.prune),
+        ):
+            await aalone(partial(asyncio.to_thread, step), lambda _: None, log, f"{what} failed")
 
 
 # ── Requests ───────────────────────────────────────────────────────────────────

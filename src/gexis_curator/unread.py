@@ -17,12 +17,14 @@ import os
 import time
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from . import faults, plays
+from .alone import aalone
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .jobs import SCHEDULER_KEY, plain
 from .library import SERVICE_KEY, LibraryService, resolve
@@ -234,32 +236,44 @@ async def _renew(app: web.Application) -> None:
     its own, so that nobody who opens the list waits for it."""
     service = app[SERVICE_KEY]
     for library in service.libraries.all(counts=False):
-        number = int(library["id"])
-        found = await asyncio.to_thread(service.libraries.wrong, number, None, True)
-        if not (files := [f for f in found if not f["looked"]]):
-            continue
-        log.info("Library %d: %d files said to be damaged are looked at again", number, len(files))
-        done: Counter[str] = Counter()
-        for at in range(0, len(files), FEW):
-            params = {"root": library["folder"], "files": files[at : at + FEW], "again": False}
-            outcome, looked, _ = await app[SCHEDULER_KEY].ask("renew", "unread", "", params)
-            # Removed meanwhile, or its disk isn't there: at the next start.
-            if outcome != "done" or service.libraries.found(number) is None:
-                break
-            for f in looked:
-                well = f["kind"] == "well"
-                done["whole" if well else "small" if f.get("small") else f["kind"]] += 1
-            _keep(service, number, looked)
-        whole, small = done.pop("whole", 0), done.pop("small", 0)
-        log.info(
-            "Library %d: of %d files looked at again %d are whole, %d play but are damaged,"
-            " %d don’t play",
-            number,
-            whole + small + sum(done.values()),
-            whole,
-            small,
-            sum(done.values()),
+        # One library that can't be looked at again is told, and the others are.
+        await aalone(
+            partial(_renew_in, app, service, library),
+            lambda _: None,
+            log,
+            "Files said not to play couldn't be looked at again",
+            library["id"],
         )
+
+
+async def _renew_in(app: web.Application, service: LibraryService, library: dict[str, Any]) -> None:
+    """One library's files said to be damaged, looked at again."""
+    number = int(library["id"])
+    found = await asyncio.to_thread(service.libraries.wrong, number, None, True)
+    if not (files := [f for f in found if not f["looked"]]):
+        return
+    log.info("Library %d: %d files said to be damaged are looked at again", number, len(files))
+    done: Counter[str] = Counter()
+    for at in range(0, len(files), FEW):
+        params = {"root": library["folder"], "files": files[at : at + FEW], "again": False}
+        outcome, looked, _ = await app[SCHEDULER_KEY].ask("renew", "unread", "", params)
+        # Removed meanwhile, or its disk isn't there: at the next start.
+        if outcome != "done" or service.libraries.found(number) is None:
+            break
+        for f in looked:
+            well = f["kind"] == "well"
+            done["whole" if well else "small" if f.get("small") else f["kind"]] += 1
+        _keep(service, number, looked)
+    whole, small = done.pop("whole", 0), done.pop("small", 0)
+    log.info(
+        "Library %d: of %d files looked at again %d are whole, %d play but are damaged,"
+        " %d don’t play",
+        number,
+        whole + small + sum(done.values()),
+        whole,
+        small,
+        sum(done.values()),
+    )
 
 
 def renewing() -> Callable[[web.Application], AsyncIterator[None]]:

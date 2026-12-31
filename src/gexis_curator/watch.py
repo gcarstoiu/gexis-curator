@@ -17,12 +17,14 @@ import os
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from . import job_names
+from .alone import aalone
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .jobs import SCHEDULER_KEY, Jobs, Scheduler
 from .library import (
@@ -268,30 +270,50 @@ async def _round(app: web.Application) -> None:
     service = app[WATCH_KEY]
     now = time.monotonic()
     for library in service.watched():
-        if service.due.get(library["id"], 0.0) > now or service.busy(library["id"]):
-            continue
-        why = await asyncio.to_thread(service.libraries.why_not_into, library, False)
-        service.held[library["id"]] = why
-        if why or not Path(library["folder"]).is_dir():
-            service.due[library["id"]] = now + 60 * int(library["every"] or DEFAULT_EVERY)
-            continue
-        found, compared, changed = await asyncio.to_thread(_seen, service.libraries, library)
-        job, changing = look(service, library, found, compared, changed)
-        service.looked[library["id"]] = (time.time(), len(found))
-        every = 60.0 * int(library["every"] or DEFAULT_EVERY)
-        # An album still arriving is looked at again once it may have settled.
-        service.due[library["id"]] = now + (min(every, SETTLE + 1) if changing else every)
-        if job is not None:
-            queued = service.jobs.get(job) or {}
-            log.info(
-                "Watched folder of library %d: job %d waits to run: %s",
-                library["id"],
-                job,
-                job_names.said(queued["name"]) if queued else "a job",
-                extra={"library": library["id"], "job": job},
-            )
-            if SCHEDULER_KEY in app:
-                app[SCHEDULER_KEY].poke()
+        # One library's trouble is told, and the others are looked at in the same round.
+        await aalone(
+            partial(_look_at, app, service, library, now),
+            partial(_later, service, library, now),
+            log,
+            "A watched folder couldn't be looked at",
+            library["id"],
+        )
+
+
+def _later(service: WatchService, library: dict[str, Any], now: float, _error: Exception) -> None:
+    """A watched folder that couldn't be looked at is looked at again at its next time, not at
+    every round."""
+    service.due[library["id"]] = now + 60 * int(library["every"] or DEFAULT_EVERY)
+
+
+async def _look_at(
+    app: web.Application, service: WatchService, library: dict[str, Any], now: float
+) -> None:
+    """One watched folder's look, if it is due."""
+    if service.due.get(library["id"], 0.0) > now or service.busy(library["id"]):
+        return
+    why = await asyncio.to_thread(service.libraries.why_not_into, library, False)
+    service.held[library["id"]] = why
+    if why or not Path(library["folder"]).is_dir():
+        service.due[library["id"]] = now + 60 * int(library["every"] or DEFAULT_EVERY)
+        return
+    found, compared, changed = await asyncio.to_thread(_seen, service.libraries, library)
+    job, changing = look(service, library, found, compared, changed)
+    service.looked[library["id"]] = (time.time(), len(found))
+    every = 60.0 * int(library["every"] or DEFAULT_EVERY)
+    # An album still arriving is looked at again once it may have settled.
+    service.due[library["id"]] = now + (min(every, SETTLE + 1) if changing else every)
+    if job is not None:
+        queued = service.jobs.get(job) or {}
+        log.info(
+            "Watched folder of library %d: job %d waits to run: %s",
+            library["id"],
+            job,
+            job_names.said(queued["name"]) if queued else "a job",
+            extra={"library": library["id"], "job": job},
+        )
+        if SCHEDULER_KEY in app:
+            app[SCHEDULER_KEY].poke()
 
 
 def poller() -> Callable[[web.Application], AsyncIterator[None]]:

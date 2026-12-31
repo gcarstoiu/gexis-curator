@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import sqlite3
 from collections.abc import Mapping
@@ -27,9 +28,11 @@ from aiohttp import web
 from mediafile import MediaFile
 
 from . import fresh, lrc
+from .alone import alone
 from .answers import worked_out
 from .applying import _sidecars_of
 from .body import NO_ALBUM, NO_LIBRARY, NO_PROFILE, read_json, refuse, why_held
+from .counting import COULDNT_SAYS as COULDNT
 from .editing import edit_album, tracks_of
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
@@ -40,6 +43,7 @@ from .proposals import IN_PREVIEW, TEMPLATE, WAITS, MatchService, as_it_waits
 from .settings import Settings, asked
 from .slots import SlotClient
 
+log = logging.getLogger(__name__)
 API = "https://lrclib.net/api/"
 SETTING = "lyrics.on"
 # The tag editor's cap (tags.LONGEST_TEXT): longer lyrics are skipped (0049).
@@ -690,7 +694,16 @@ async def album_lyrics(request: web.Request) -> web.Response:
     folder = request.query.get("folder")
     if library is None or folder is None:
         return refuse("not found", NO_ALBUM, 404)
-    return web.json_response({"lyrics": service.lyrics.get(library["id"], folder)})
+    return web.json_response(
+        alone(
+            lambda: {"lyrics": service.lyrics.get(library["id"], folder)},
+            lambda _: {"lyrics": None, "error": COULDNT},
+            log,
+            "A look-up of lyrics couldn't be read",
+            library["id"],
+            folder,
+        )
+    )
 
 
 def add_routes(app: web.Application) -> None:

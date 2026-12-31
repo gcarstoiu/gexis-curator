@@ -1461,7 +1461,15 @@ class MatchService:
             ]
             if len(copies) < 2 or all(m["written"] for m in copies):
                 continue
-            self._pair(library, copies, mode)
+            # One pair that can't be worked out is left as it was, and the others are paired.
+            alone(
+                partial(self._pair, library, copies, mode),
+                lambda _: None,
+                log,
+                "Copies of a release couldn't be paired",
+                library,
+                *(m["folder"] for m in copies),
+            )
             settled.update(m["id"] for m in copies)
         for m in members:
             if m["paired"] and m["id"] not in settled and not m["written"]:
@@ -2471,10 +2479,11 @@ def strays(albums: Sequence[Mapping[str, Any]], held: Collection[str] = ()) -> d
             artist = _plain(tags.get("albumartist") or tags.get("artist"))
             key = (_plain(tags.get("album")), artist, _plain(tags.get("title")))
             tagged_as.setdefault(key, []).append(at)
-    for album in albums:
+
+    def gets(album: Mapping[str, Any]) -> None:
         missing = album.get("missing") or []
         if album.get("leave") or not missing:
-            continue
+            return
         of = (_plain(album.get("title")), _plain(album.get("artist")))
         fits: set[int] = set()
         for recording in {m["recording"] for m in missing if m.get("recording")}:
@@ -2487,6 +2496,16 @@ def strays(albums: Sequence[Mapping[str, Any]], held: Collection[str] = ()) -> d
             if home != album["folder"] and path not in taken and path not in tried:
                 out.setdefault(album["folder"], []).append(path)
                 taken.add(path)
+
+    for album in albums:
+        # One album whose tracks can't be looked for gets none moved to it, and the others do.
+        alone(
+            partial(gets, album),
+            lambda _: None,
+            log,
+            "An album's tracks in other folders couldn't be looked for",
+            album.get("folder") or "",
+        )
     return out
 
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import threading
 import traceback
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from .logs import parts_of
@@ -49,6 +49,29 @@ def _first(error: BaseException, said: str, names: tuple[object, ...]) -> bool:
     return True
 
 
+def _held[T](
+    error: Exception,
+    other: Callable[[Exception], T],
+    log: logging.Logger,
+    said: str,
+    names: tuple[object, ...],
+) -> T:
+    """What alone and aalone do with an error: on up where it is about everything, else told
+    and stood in for."""
+    from .jobs import Away  # jobs may itself use alone
+
+    if isinstance(error, Away) or trouble(error) is not None:
+        raise error
+    # Numbers may be read in the log; what names an album or a folder never is (logs.py).
+    numbers = ", ".join(str(n) for n in names if isinstance(n, int)) or "-"
+    blank = {"names": [p for n in names if not isinstance(n, int) for p in parts_of(str(n))]}
+    if _first(error, said, names):
+        log.error("%s (%s)", said, numbers, exc_info=error, extra=blank)
+    else:
+        log.debug("%s (%s) again", said, numbers, exc_info=error, extra=blank)
+    return other(error)
+
+
 def alone[T](
     work: Callable[[], T],
     other: Callable[[Exception], T],
@@ -60,20 +83,25 @@ def alone[T](
     place comes for the same said and names it is logged with its traceback, after that only
     at debug, so that a list asked for every ten seconds doesn't fill the log. names: numbers
     are written there; a folder's or an artist's name isn't, and is blanked in the error too."""
-    from .jobs import Away  # jobs may itself use alone
-
     try:
         return work()
-    except Away, MemoryError:
+    except MemoryError:
         raise
     except Exception as error:
-        if trouble(error) is not None:
-            raise
-        # Numbers may be read in the log; what names an album or a folder never is (logs.py).
-        numbers = ", ".join(str(n) for n in names if isinstance(n, int)) or "-"
-        blank = {"names": [p for n in names if not isinstance(n, int) for p in parts_of(str(n))]}
-        if _first(error, said, names):
-            log.exception("%s (%s)", said, numbers, extra=blank)
-        else:
-            log.debug("%s (%s) again", said, numbers, exc_info=True, extra=blank)
-        return other(error)
+        return _held(error, other, log, said, names)
+
+
+async def aalone[T](
+    work: Callable[[], Awaitable[T]],
+    other: Callable[[Exception], T],
+    log: logging.Logger,
+    said: str,
+    *names: object,
+) -> T:
+    """alone for work that waits: one round or one item of a task that runs for long."""
+    try:
+        return await work()
+    except MemoryError:
+        raise
+    except Exception as error:
+        return _held(error, other, log, said, names)

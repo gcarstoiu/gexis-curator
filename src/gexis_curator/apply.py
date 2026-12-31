@@ -16,12 +16,14 @@ import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from . import beside, fresh, job_names, laid, standing, trail, twice, undoing
+from .alone import aalone, alone
 from .along import artists_folder
 from .answers import worked_out
 from .body import (
@@ -2396,7 +2398,15 @@ def queue_apply(
     with whole(service.proposals.conn):  # a library's thousands would hold the screens up
         for found in chosen:
             # Where the album is shown while it is written: where it was (decision 0079).
-            at = service.place_of(found)
+            # Where it can't be told, it is shown in Library, which only says where it is shown.
+            at = alone(
+                partial(service.place_of, found),
+                lambda _: "library",
+                log,
+                "Where an album is shown couldn't be told",
+                library["id"],
+                found["folder"],
+            )
             # What is written from Identify settles what the last look-up couldn't.
             settled = {"pick_error": None, "look_failed": None} if at == "identify" else {}
             now = {**found["detail"], **settled, "was": found["state"], "at": at}
@@ -2467,7 +2477,15 @@ def tidied(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], None]
     def finished(_scheduler: Scheduler, job: dict[str, Any]) -> None:
         if not service.undo.untidy or job["kind"] not in ("undo", "delete-copies"):
             return
-        task = asyncio.create_task(asyncio.to_thread(service.undo.prune, service.undoing()))
+        task = asyncio.create_task(
+            aalone(
+                partial(asyncio.to_thread, service.undo.prune, service.undoing()),
+                lambda _: None,
+                log,
+                "What was put back couldn't be forgotten",
+                job["id"],
+            )
+        )
         under_way.add(task)
         task.add_done_callback(under_way.discard)
 
@@ -2715,14 +2733,29 @@ async def use_many(request: web.Request) -> web.Response:
         return refuse("not found", NO_LIBRARY, 404)
     wanted = {p for p in body["proposals"] if isinstance(p, int)}
     # None is read whole: their tags are all that is written, and there can be thousands.
+    # One album that can't be told about is left out and said, and the others go on.
+    couldnt: list[str] = []
+
+    def told(work: Callable[[], bool], b: Mapping[str, Any], otherwise: bool) -> bool:
+        def stand(_: Exception) -> bool:
+            couldnt.append(str(b["folder"]))
+            return otherwise
+
+        return alone(
+            work, stand, log, "An album couldn't be told about", library["id"], b["folder"]
+        )
+
+    def in_identify(b: Mapping[str, Any]) -> bool:
+        return service.place_of({**b, "library": library["id"]}) == "identify"
+
     usable = [
-        found
+        {**b, "library": library["id"]}
         for b in service.proposals.briefs(library["id"], USABLE)
         if b["id"] in wanted
         and b["brief"].get("release")
-        and service.place_of(found := {**b, "library": library["id"]}) == "identify"
+        and told(partial(in_identify, b), b, False)
     ]
-    chosen = [found for found in usable if not _changed(found)]
+    chosen = [found for found in usable if not told(partial(_changed, found), found, True)]
     # The damaged ones stay that are set aside, or that wait for a choice (decision 0127).
     free = await asyncio.to_thread(service.free, library["id"], chosen)
     if chosen and not free:
@@ -2783,6 +2816,8 @@ async def use_many(request: web.Request) -> web.Response:
             "job": service.jobs.get(job),
             "albums": len(chosen) - there,
             "left_out": left_out,
+            # Left out as they couldn't be looked at: said by the screen, not left out unsaid.
+            "couldnt": len(couldnt),
             "held": held,
             "going": going,
             "there": there,
