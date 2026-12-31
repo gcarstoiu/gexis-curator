@@ -7,7 +7,7 @@
   import { go } from '../../lib/router.svelte.js';
   import { api, isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { jobName, nowLine, pct, left, liveLine } from '../../lib/jobs.svelte.js';
+  import { jobName, nowLine, pct, left, liveLine, waitsFor } from '../../lib/jobs.svelte.js';
   import { actionOf } from '../../lib/runs.svelte.js';
   import SectionLabel from '../../lib/ds/SectionLabel.svelte';
 
@@ -27,13 +27,13 @@
         const meta = [];
         const finding = j.kind === 'scan' && !!j.params?.listing && j.state === 'running';
         if (finding) meta.push(liveLine(j));
-        else if (j.state === 'paused' || j.away) meta.push(liveLine(j));
+        else if (j.state === 'paused' || j.away || j.unanswered) meta.push(liveLine(j));
         else if (held) meta.push(j.waiting ? `Waits until ${j.waiting}, as set in Settings → Sound` : 'Paused in Settings → Sound');
         else if (j.state === 'queued') meta.push('Starting');
         else {
           if (!j.again && j.now?.length) meta.push(nowLine(j));
           if (j.seconds_left != null && done < total) meta.push(left(j.seconds_left));
-          const busy = (j.services ?? []).filter((s) => s.busy).map((s) => s.name);
+          const busy = waitsFor(j);
           if (busy.length) meta.push(`waiting for ${busy.join(' and ')}`);
         }
         return {

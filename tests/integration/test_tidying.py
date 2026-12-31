@@ -28,12 +28,16 @@ async def test_replaced_pictures_go_once_they_are_a_day_old(
     await uploaded(client, SPREAD, drawn(40))
     assert len(list(kept.iterdir())) == 4
     # All of them young: one may be chosen a moment ago, and still to be written.
+    keep_picture(kept, b"chosen, and never used")
     await tidying.once(client.app)
-    assert len(list(kept.iterdir())) == 4
+    assert len(list(kept.iterdir())) == 5
     monkeypatch.setattr(tidying, "YOUNG", -60.0)
     await tidying.once(client.app)
     used = {service.artists.all(1)[m]["detail"]["picture"]["staged"] for m in (BAND, SPREAD)}
-    assert {p.name for p in kept.iterdir()} == used
+    left = {p.name: p.read_bytes() for p in kept.iterdir()}
+    # With those each run of the artist's replaced, which putting it back needs.
+    assert used < set(left)
+    assert set(left.values()) == {drawn(shade) for shade in (10, 20, 30, 40)}
     # Put back, what was chosen by hand is no one's any more.
     await client.post("/api/libraries/1/artists/put-back", json={})
     await idle(client)

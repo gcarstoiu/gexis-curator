@@ -312,8 +312,8 @@ async def test_an_apply_and_its_undo_name_the_albums_where_they_are_now(
     assert said[0]["picture"] is not None  # drawn from the folders they moved to
     await client.post(f"/api/jobs/{job}/undo", json={})
     await idle(client)
-    undone = sent(tmp_path)[2]
-    assert (undone["event"], undone["title"]) == ("undo", "Rename undone · Music")
+    [undone] = [m for m in sent(tmp_path)[2:] if m["event"] == "undo"]
+    assert undone["title"] == "Rename undone · Music"
     assert undone["body"] == "Sure and Hard are as they were before."
     assert undone["picture"] is not None
 

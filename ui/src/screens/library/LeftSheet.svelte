@@ -40,6 +40,9 @@
         <div><b>{n(found.identify)}</b><span>{found.identify === 1 ? 'folder' : 'folders'} not identified yet, in Identify</span></div>
         <div><b>{n(found.ready + found.stayed)}</b><span>{`${found.ready + found.stayed === 1 ? 'album' : 'albums'} still to go${found.stayed ? `; Identify says why ${found.ready ? `${n(found.stayed)} of them` : found.stayed === 1 ? 'it' : 'they'} stayed` : ''}`}</span></div>
       </div>
+      {#if found.waits || found.aside}
+        <p class="cq-sub" style="margin: 0;">{[found.waits ? `${n(found.waits)} damaged ${found.waits === 1 ? 'release waits' : 'releases wait'} for your choice` : '', found.aside ? `${n(found.aside)} damaged ${found.aside === 1 ? 'release is' : 'releases are'} set aside` : ''].filter(Boolean).join(', ')}, under Damaged in Identify. {found.waits + found.aside === 1 ? 'It isn’t' : 'They aren’t'} counted as not identified.</p>
+      {/if}
       {#if found.files.length}
         <LeftList files={found.files} />
       {:else}

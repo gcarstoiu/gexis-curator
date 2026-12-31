@@ -70,14 +70,7 @@ def asked(
     monkeypatch.setattr(matching, "_recordings", lambda *_a: matching.Heard())
     monkeypatch.setitem(matching._ready, "sources", [Source("MusicBrainz"), Source("Discogs")])
     monkeypatch.setitem(matching._active, "now", matching._ready["sources"])
-    covers: list[str] = []
-
-    def front_cover(release: str) -> None:
-        covers.append(release)
-
-    monkeypatch.setattr(matching, "front_cover", front_cover)
     monkeypatch.setattr(matching, "changes", lambda *_a, **_k: [])
-    answers["covers"] = covers
     return calls, answers
 
 
@@ -100,7 +93,7 @@ def test_a_sure_musicbrainz_match_asks_no_other_source(
     assert result["state"] == "sure" and result["chosen"]["release"] == "mb-1"
     assert [c["source"] for c in result["candidates"]] == ["MusicBrainz"]
     # Covers are Covers' to look for: identifying asks no one for any (decision 0098).
-    assert answers["covers"] == [] and result["chosen"]["cover"] is None
+    assert result["chosen"]["cover"] is None
 
 
 def test_without_a_sure_match_the_other_sources_join_the_list(
@@ -117,7 +110,6 @@ def test_without_a_sure_match_the_other_sources_join_the_list(
     ]
     # No file's fingerprint is known: distance alone makes the Discogs release sure.
     assert result["state"] == "sure" and result["chosen"]["release"] == "123"
-    assert answers["covers"] == []
 
 
 def test_fingerprints_keep_a_discogs_release_from_being_sure(

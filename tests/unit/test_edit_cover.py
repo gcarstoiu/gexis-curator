@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from gexis_curator import editing
+from gexis_curator import covering, editing
 from gexis_curator.proposals import TEMPLATE
 
 AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
@@ -23,7 +23,8 @@ def album(root: Path) -> None:
 
 
 def params(root: Path, **more: Any) -> dict[str, Any]:
-    return {"root": str(root), "album": {}, "tracks": {}, "find_cover": True} | more
+    base = {"root": str(root), "album": {}, "tracks": {}, "find_cover": True, "user_agent": "test"}
+    return base | more
 
 
 def test_a_cover_found_waits_with_the_album(
@@ -32,11 +33,14 @@ def test_a_cover_found_waits_with_the_album(
     album(tmp_path)
     asked: list[dict[str, Any]] = []
 
-    def found(candidate: dict[str, Any], given: dict[str, Any]) -> dict[str, str]:
-        asked.append({"candidate": candidate, "order": given["cover_order"]})
-        return {"source": "caa", "url": "https://coverartarchive.org/x.jpg", "thumbnail": ""}
+    def found(
+        candidate: dict[str, Any], given: dict[str, Any], there: bytes | None = None
+    ) -> covering.Choice:
+        asked.append({"candidate": candidate, "order": given["cover_order"], "there": there})
+        cover = {"source": "caa", "url": "https://coverartarchive.org/x.jpg", "thumbnail": ""}
+        return covering.Choice(cover=cover, data=b"the picture")
 
-    monkeypatch.setattr(editing, "choose_cover", found)
+    monkeypatch.setattr(covering, "choose_cover", found)
     wanted = {"source": "MusicBrainz", "release": "rel-1", "release_group": "group-1"}
     result = editing.edit_album(
         "A", params(tmp_path, cover_for=[wanted], cover_order=["caa"]), NO_SLOTS
@@ -45,12 +49,12 @@ def test_a_cover_found_waits_with_the_album(
     assert result["cover_found"]["url"] == "https://coverartarchive.org/x.jpg"
     # Every file carries it when applied: each has its change, with no tag changed.
     assert [(c["file"], c["tags"], c["path"]) for c in result["changes"]] == [("01.mp3", [], None)]
-    assert asked == [{"candidate": wanted, "order": ["caa"]}]
+    assert asked == [{"candidate": wanted, "order": ["caa"], "there": None}]
 
 
 def test_no_release_named_no_cover_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     album(tmp_path)
-    monkeypatch.setattr(editing, "choose_cover", lambda *_: None)
+    monkeypatch.setattr(covering, "choose_cover", lambda *_: covering.Choice())
     result = editing.edit_album("A", params(tmp_path, cover_for=[]), NO_SLOTS)
     assert result == {
         "state": "refused",
@@ -59,7 +63,8 @@ def test_no_release_named_no_cover_found(tmp_path: Path, monkeypatch: pytest.Mon
     }
     wanted = {"source": "MusicBrainz", "release": "rel-1", "release_group": None}
     result = editing.edit_album("A", params(tmp_path, cover_for=[wanted]), NO_SLOTS)
-    assert result["reason"] == "None of your cover sources has one for its release."
+    assert result["reason"] == "None of your cover sources has one for it."
+    assert result["says"] == {"state": "none", "why": result["reason"], "away": []}
 
 
 def test_each_album_of_a_folder_that_lacks_a_cover_is_looked_for() -> None:
@@ -113,3 +118,30 @@ def test_each_album_of_a_folder_that_lacks_a_cover_is_looked_for() -> None:
     ]
     each = [("tide", ["1", "2", "3"]), ("tide concert", ["6", "7"])]
     assert asked(*tide, *live, parts=parts) == each
+
+
+def test_plain_covers_sets_up_the_limiter_and_the_agent_before_it_asks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Library's own Covers never had matching.setup called: nothing it asked waited its turn
+    nor named the curator."""
+    from gexis_curator import matching
+
+    album(tmp_path)
+    told: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        matching, "install_hook", lambda _slots, agent: told.append(("hook", agent))
+    )
+
+    class Session:
+        def get(self, url: str, **_: Any) -> Any:
+            told.append(("asked", url))
+            return type("Answer", (), {"status_code": 404})()
+
+    monkeypatch.setattr(matching, "_session", lambda: Session())
+    wanted = {"source": "MusicBrainz", "release": "rel-1", "release_group": None}
+    sent: Any = object()
+    given = params(tmp_path, cover_for=[wanted], cover_order=["caa"], user_agent="a curator")
+    result = editing.edit_album("A", given, sent)
+    assert told[0] == ("hook", "a curator") and told[1][0] == "asked"
+    assert result["code"] == "none"

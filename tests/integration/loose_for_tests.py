@@ -159,10 +159,11 @@ class Away:
         listed = await self.client.get(f"/api/libraries/{self.source}/matches")
         return next(r for r in (await listed.json())["rows"] if r["folder"] == self.folder)
 
-    async def open(self, which: str, **more: Any) -> dict[str, Any]:
-        """What a group holds."""
+    async def open(self, which: str, wait: bool = True, **more: Any) -> dict[str, Any]:
+        """What a group holds; wait: with all the versions of its album, which are looked for."""
         at = f"/api/proposals/{(await self.row())['proposal']}/sort"
-        answer = await self.client.get(at, params={"row": which, **more})
+        asked = {"row": which, **({"versions": 1} if wait else {}), **more}
+        answer = await self.client.get(at, params=asked)
         assert answer.status == 200, await answer.text()
         return dict(await answer.json())
 

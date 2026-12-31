@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from .body import read_json, refuse
-from .limits import Limiter
+from .limits import MINE, Limiter
 from .outside import CLIENT_KEY
 from .settings import Settings
 
@@ -113,6 +113,7 @@ class MirrorService:
         """The person's own server: no gap between requests."""
         self.limiter.intervals[mirror.host] = 0.0
         self.limiter.names[mirror.host] = "MusicBrainz (your mirror)"
+        MINE[mirror.host] = "MusicBrainz (your mirror)"
         lane = self.limiter.lanes.get(mirror.host)
         if lane is not None:
             lane.base = lane.interval = 0.0

@@ -218,6 +218,43 @@ def test_a_copy_goes_while_its_original_is_there(
     assert snapshot(tmp_path / "old").keys() == before.keys()
 
 
+def damaged(path: Path, by: int = 0x55) -> None:
+    data = path.read_bytes()
+    path.write_bytes(data[:-900] + bytes(b ^ by for b in data[-900:]))
+
+
+def test_a_copy_that_was_damaged_since_goes_while_its_original_is_as_it_was(
+    copied: tuple[Curator, dict[str, Any]], tmp_path: Path
+) -> None:
+    """The copy's music isn't what it was (a file that went bad, a write that changed its
+    audio): its original is, as the copy's record has it, so it goes (F8 point 3)."""
+    curator, of = copied
+    before = snapshot(tmp_path / "old")
+    for name in ("1.flac", "2.mp3"):
+        damaged(tmp_path / "new" / "New" / name)
+    assert undoing.only_copy(curator.store.records(1, "Old")[0], of) == ""
+    done = curator.undo(1, "Old", copied=of, home_root=None, root=None)
+    assert outcomes(done) == {"undone"}, done
+    assert snapshot(tmp_path / "new") == {}
+    assert snapshot(tmp_path / "old") == before
+
+
+@pytest.mark.parametrize("name", ["1.flac", "2.mp3"])
+def test_a_damaged_copy_stays_where_its_original_is_not_what_it_was_either(
+    copied: tuple[Curator, dict[str, Any]], tmp_path: Path, name: str
+) -> None:
+    """Never the only good copy: the original changed too, and the copy says why it stays."""
+    curator, of = copied
+    damaged(tmp_path / "new" / "New" / name)
+    damaged(tmp_path / "old" / "Old" / name, 0x33)
+    there = snapshot(tmp_path / "new")
+    said = undoing.only_copy(curator.store.records(1, "Old")[0], of)
+    assert "isn’t in" not in said and "only good one" in said, said
+    curator.undo(1, "Old", copied=of, home_root=None, root=None)
+    assert name in {Path(k).name for k in snapshot(tmp_path / "new")}
+    assert snapshot(tmp_path / "new").keys() <= there.keys()
+
+
 def gone(old: Path, new: Path) -> None:
     shutil.rmtree(old / "Old")
     song(old / "Another" / "1.flac")
@@ -798,7 +835,7 @@ def test_another_copy_of_the_same_files_is_another_album(curator: Curator) -> No
     # Nor by a file alone, were it to come in that very moment.
     records, images = curator.store.records(1, "Old")
     results = applying.undo_records(records, images)
-    assert {r["outcome"] for r in results} == {"left", "undone"}
+    assert {r["outcome"] for r in results} == {"again", "undone"}
     assert snapshot(root) == now
 
 
@@ -962,10 +999,8 @@ def test_only_a_name_that_is_taken_is_said_to_be(tmp_path: Path) -> None:
     # A move never goes onto another file: this one didn't begin.
     assert back(move(here, there, "kept")) == ("undone", "")
     assert (here.read_text(), there.read_text()) == ("one", "another's")
-    assert back(move(here, there)) == (
-        "left",
-        "a.txt couldn’t go back: another file has its old name.",
-    )
+    # It stays as it is, and Undo is offered again once the name is free.
+    assert back(move(here, there)) == ("again", "another file has its old name")
     here.unlink()
     there.unlink()
     tmp_path.joinpath("else.txt").write_text("the folder is there")

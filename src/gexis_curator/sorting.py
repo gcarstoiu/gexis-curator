@@ -13,15 +13,16 @@ import asyncio
 import copy
 import logging
 import re
+import time
 import zlib
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from aiohttp import web
 
-from . import laid, wider
+from . import came, laid, wider
 from .apply import APPLY_KEY, ApplyService
 from .arranging import ALBUMS, TOGETHER, VARIOUS, WAYS, arranged, natural
 from .body import NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, album_is, read_json, refuse
@@ -35,11 +36,28 @@ from .loose import release_of
 from .loose_rows import LOOSE, Folder, LooseBook
 from .matching import _MBID
 from .one_go import HELD_BY, start
-from .piles import HOME, KEPT, OWN, Pile, could_be, marked, their_own, titled, under
+from .piles import (
+    ALBUM,
+    ASK,
+    HOME,
+    KEPT,
+    OWN,
+    Pile,
+    album_of,
+    could_be,
+    marked,
+    their_own,
+    titled,
+    under,
+)
 from .players import ID3_DEFAULT
 from .proposals import TEMPLATE, MatchService
 
 log = logging.getLogger(__name__)
+
+# A group that stays as another folder's goes: the folder's proposal, the group's key, why, and
+# the folder and the key of the group that goes.
+Twin = tuple[int, str, str, tuple[str, str]]
 
 NOT_SORTED = (
     "the tracks of that folder haven’t been looked at one by one yet. Identify the folder "
@@ -62,6 +80,9 @@ SAID = ("right", "asis", "left")
 STAY = "stay"
 # How many of the albums a single song is on it can be told to go into.
 ALBUMS_SHOWN = 6
+# How long after the last request for a folder the versions of its next groups are asked for:
+# the user is still choosing, and each choice would only make that work old.
+AHEAD_AFTER = 2.0
 
 
 @dataclass
@@ -69,6 +90,73 @@ class SortService:
     apply: ApplyService
     matches: MatchService
     book: LooseBook
+    # The look-ups of an album's versions that go on now, by the folder's proposal and the
+    # album: a second request for the same waits for that one. And, by proposal, the task that
+    # asks for the versions of the groups after the one opened, in the background.
+    looking: dict[tuple[int, str], asyncio.Future[tuple[int, str] | None]] = field(
+        default_factory=dict
+    )
+    ahead: dict[int, asyncio.Future[None]] = field(default_factory=dict)
+    # When each folder was last asked for a group (monotonic seconds).
+    asked_at: dict[int, float] = field(default_factory=dict)
+
+    # The versions of the groups after the one opened ----------------------------------------
+
+    def look_ahead(
+        self, request: web.Request, library: dict[str, Any], of: Folder, key: str
+    ) -> None:
+        """After a group was answered, in the background and on a worker of their own: the
+        versions of the next two groups of the list that lack them, so that opening the next
+        is at once. Nothing of it is told to the user."""
+        number = of.found["id"]
+        self.asked_at[number] = time.monotonic()
+        if len(self.asked_at) > 64:
+            del self.asked_at[next(iter(self.asked_at))]
+        rows = of.piles.rows
+        here = next((i for i, p in enumerate(rows) if p.key == key), None)
+        if here is None or number in self.ahead:
+            return
+        done = of.each.get("versions") or {}
+        later = (p.of for p in rows[here + 1 :] if p.kind in (ALBUM, ASK) and p.of not in done)
+        wanted = list(dict.fromkeys(later))[:2]
+        if not wanted:
+            return
+        task = asyncio.ensure_future(self._ahead(request, library, number, wanted))
+        self.ahead[number] = task
+
+        def over(done: asyncio.Future[None]) -> None:
+            if self.ahead.get(number) is done:
+                del self.ahead[number]
+
+        task.add_done_callback(over)
+
+    async def _ahead(
+        self, request: web.Request, library: dict[str, Any], number: int, wanted: list[str]
+    ) -> None:
+        asked = False
+        try:
+            while (wait := AHEAD_AFTER - (time.monotonic() - self.asked_at[number])) > 0:
+                await asyncio.sleep(wait)
+            for album in wanted:
+                of = await asyncio.to_thread(_again, self, number)
+                if of is None or of.found["state"] not in ("review", "applying"):
+                    return
+                if album not in (of.each.get("versions") or {}):
+                    asked = True
+                    await _look(request, library, of, album, ahead=True)
+        except Exception:
+            log.debug("Versions asked ahead weren't read", exc_info=True)
+        finally:
+            # The rows are worked out once for all that was kept, not after each album.
+            if asked:
+                await asyncio.shield(asyncio.to_thread(self.book.refresh, number))
+
+    async def stop(self) -> None:
+        """The service stops: what is asked for ahead, and what waits for it, ends."""
+        tasks: list[asyncio.Future[Any]] = [*self.ahead.values(), *self.looking.values()]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     # What a job is to write ----------------------------------------------------------------
 
@@ -84,30 +172,59 @@ class SortService:
         way; or why it can't be."""
         out: dict[str, Any] = {"albums": [], "singles": {}, "along": [], "homes": [], "twice": []}
         out |= {"rows": [str(r.get("key")) for r in rows], "songs": bool(songs), "after": {}}
+        # What each group asked for is, to tell what came of it (came.py).
+        out["groups"] = []
         files, says = of.each["files"], of.found["detail"].get("says") or {}
         for asked in rows:
             pile = of.piles.row(str(asked.get("key")))
-            if pile is None or pile.kind == OWN or asked.get("mark", marked(pile)) != marked(pile):
+            if pile is None or pile.kind == OWN:
                 return OTHER
+            # Its tracks may have become known since it was listed: the same files as the same
+            # release are what was asked for.
+            if asked.get("mark", marked(pile)) not in (marked(pile), marked(pile, pairs=False)):
+                return OTHER
+            title = titled(of.each, pile)
+            names = [*pile.files]
+            of_tracks: int | None = None
             if pile.kind == HOME:
                 out["homes"].append(dict(pile.home or {}))
+                names = [str(t["file"]) for t in (pile.home or {}).get("tracks") or []]
             elif pile.kind == KEPT:
+                out["kept"] = True
                 limits = self.apply.limits(int(library["id"]))
                 right = says.get("right") or ()
+                names = []
                 for n in pile.files:
                     if n in files and (n in right or not unsure(files[n], limits)):
                         out["singles"][n] = [TOGETHER, files[n]["of"]]
-                    elif library["copy_to"]:
+                        names.append(n)
+                    else:
+                        # Not sure enough of: part of the folder that is kept, with its tags as
+                        # they are, where the files are copied and where they lie.
                         out["along"].append(n)
+                        names.append(n)
             elif not pile.files:
                 return NOTHING
             else:
                 out["albums"].append([pile.release, pile.files, pile.pairs()])
+                of_tracks = pile.tracks(of.each)
                 # On none of its tracks: single songs from here on.
                 out["after"] = {
                     "rest": [*out["after"].get("rest", []), *pile.rest],
                     "twice": {**out["after"].get("twice", {}), **pile.twice},
                 }
+            whole = pile.kind in (ALBUM, ASK) and pile.whole(of.each)
+            out["groups"].append(
+                came.group(
+                    pile.key,
+                    pile.kind,
+                    title.get("title"),
+                    title.get("artist"),
+                    names,
+                    of_tracks,
+                    whole,
+                )
+            )
             out["twice"] += pile.twice
         own = {f: key for pile in of.piles.rows for f, key in pile.own.items()}
         for n in songs:
@@ -119,6 +236,9 @@ class SortService:
                 out["along"].append(n)
             else:
                 return OTHER
+        if songs:
+            some = [n for n in songs if n in out["singles"] or n in out["along"]]
+            out["groups"].append(came.group(came.SONGS, "songs", None, None, some, None, False))
         together = any(w == TOGETHER for w, _ in out["singles"].values())
         if together and not library["copy_to"]:
             # The folder is one collection from then on, with whatever is left in it.
@@ -127,10 +247,31 @@ class SortService:
                 return WAITS
         return out
 
-    def ask(self, library: Mapping[str, Any], specs: Mapping[str, tuple[Folder, Any]]) -> int:
+    def ask(
+        self,
+        library: Mapping[str, Any],
+        specs: Mapping[str, tuple[Folder, Any]],
+        twins: Sequence[Twin] = (),
+    ) -> int:
         """A job that writes them, by their folders; each is on its way from here. Not a folder
         something came to since it was read, which has these on their way already or is no more
-        to be sorted out; 0 where that is all of them."""
+        to be sorted out; 0 where that is all of them. twins: why some groups stay, told with
+        the rest: a folder's faults and its asked files are kept in one write, and the lists of
+        all are worked out once when the last is done."""
+        with self.matches.proposals.together():
+            job, told = self._ask(library, specs, twins)
+            # Those of a folder that wasn't asked for, or that something came to meanwhile.
+            self.told_twins([t for t in twins if t[0] not in told])
+        return job
+
+    def _ask(
+        self,
+        library: Mapping[str, Any],
+        specs: Mapping[str, tuple[Folder, Any]],
+        twins: Sequence[Twin],
+    ) -> tuple[int, set[int]]:
+        """ask, and the folders (by proposal) whose twins were told with what was asked."""
+        told: set[int] = set()
         going = {
             folder: [
                 *(f for _, fs, _ in spec["albums"] for f in fs),
@@ -143,7 +284,21 @@ class SortService:
         }
         params: dict[str, Any] = {
             "rows": sum(len(s["albums"]) + len(s["homes"]) for _, s in specs.values()),
-            "songs": sum(len(s["singles"]) + len(s["along"]) for _, s in specs.values()),
+            "songs": sum(
+                len(s["singles"]) + len(s["along"]) for _, s in specs.values() if not s.get("kept")
+            ),
+            # Folders kept together, each one collection, and their files.
+            **(
+                {
+                    "kept": [
+                        len(s["singles"]) + len(s["along"])
+                        for _, s in specs.values()
+                        if s.get("kept")
+                    ]
+                }
+                if any(s.get("kept") for _, s in specs.values())
+                else {}
+            ),
             **({"moves": True} if library["mode"] == "move" and library["copy_to"] else {}),
             **({"copies": True} if library["mode"] == "copy" and library["copy_to"] else {}),
         }
@@ -152,7 +307,7 @@ class SortService:
             now = {folder: store.get(of.found["id"]) for folder, (of, _) in specs.items()}
             specs = {f: s for f, s in specs.items() if self._still(now[f], going[f])}
             if not specs:
-                return 0
+                return 0, told
             params["sort"] = {folder: spec for folder, (_, spec) in specs.items()}
             many = sum(len(going[folder]) for folder in specs) > QUICK
             job = start(self.apply.jobs, int(library["id"]), "sort", list(specs), params, not many)
@@ -164,13 +319,68 @@ class SortService:
                 keys = {*(spec.get("rows") or []), *([LOOSE] if spec.get("songs") else [])}
                 faults = found["detail"].get("faults") or {}
                 faults = {k: why for k, why in faults.items() if k not in keys}
+                if its := [t for t in twins if t[0] == found["id"]]:
+                    told.add(found["id"])
                 after = {**(found["detail"].get("after") or {}), str(job): spec.get("after")}
                 detail = {**found["detail"], "asked": asked, "faults": faults or None}
                 detail["after"] = {j: fs for j, fs in after.items() if fs} or None
-                store.set_state(found["id"], found["state"], detail)
+                store.set_state(found["id"], found["state"], _with_twins(detail, its))
         for of, _ in specs.values():
             self.book.refresh(of.found["id"])
-        return job
+        return job, told
+
+    def firsts(
+        self, of: Folder, seen: dict[str, tuple[str, str]], twins: list[Twin]
+    ) -> list[dict[str, str]]:
+        """The groups of a folder that are whole and go: one whose release goes from another
+        folder of the same press already isn't asked for, and is told so (twins, by the folder's
+        proposal and the group's key). seen: each release, with the folder and the group it
+        goes from."""
+        out = []
+        for pile in of.piles.rows:
+            if not pile.whole(of.each):
+                continue
+            folder = str(of.found["folder"])
+            if pile.release and seen.setdefault(pile.release, (folder, pile.key))[0] != folder:
+                from_, key = seen[pile.release]
+                twins.append((int(of.found["id"]), pile.key, came.twin(from_), (from_, key)))
+            else:
+                out.append({"key": pile.key})
+        return out
+
+    def told_twins(self, twins: Sequence[Twin]) -> None:
+        """Why a group stays that goes from another folder: said where it is, until that goes
+        no more (loose_rows.LooseBook.twinned). Each folder in one write, and its rows worked out
+        once, whatever the number of its groups."""
+        store = self.matches.proposals
+        said: dict[int, list[Twin]] = {}
+        for twin in twins:
+            said.setdefault(twin[0], []).append(twin)
+        with store.together():
+            for number, groups in said.items():
+                with whole(store.conn):
+                    found = store.get(number)
+                    if found is None or found["state"] not in ("review", "applying"):
+                        continue
+                    detail = _with_twins(found["detail"], groups)
+                    store.set_state(number, found["state"], detail)
+                self.book.refresh(number)
+
+    def keep_together(self, library: Mapping[str, Any], of: Folder) -> dict[str, Any] | None:
+        """A folder of a library cleaned in place that is kept together as it is: it is a
+        collection of the library's, with no job, as nothing is written. Its rows then; None
+        where it changed meanwhile."""
+        store = self.matches.proposals
+        folder = str(of.found["folder"])
+        with whole(store.conn):
+            found = store.get(of.found["id"])
+            if found is None or found["state"] != "review" or self.book.asked(found["detail"]):
+                return None
+            seen = self.apply.libraries.signature(int(library["id"]), folder)
+            detail = {**found["detail"], "added": True, "collection": True, "seen": seen}
+            store.set_state(found["id"], "applied", detail)
+            self.apply.libraries.hint(int(library["id"]), folder, "loose", True)
+        return store.known(int(library["id"]), folder).get("loose")
 
     def _still(self, found: Mapping[str, Any] | None, files: Collection[str]) -> bool:
         """Whether these files of a folder can be asked for as it is now."""
@@ -264,21 +474,33 @@ class SortService:
                 self.book.not_written(number, folder, job["id"], plain(str(detail)))
                 return detail
             if found is None or detail.get("gone"):
-                self.book.not_written(number, folder, job["id"], CHANGED)
-                return {"state": "not applied", "reason": CHANGED, "code": "gone"}
+                groups = self.book.not_written(number, folder, job["id"], CHANGED)
+                return {
+                    "state": "not applied",
+                    "reason": CHANGED,
+                    "code": "gone",
+                    **({"groups": groups} if groups is not None else {}),
+                }
             spec = self._spec(job, folder)
             if detail:
                 asked, by_hand = self._lacking(spec, each), self._pairs(spec)
                 # As the tracks the user gave them, they are for this once.
                 of = {r: cs for r, cs in detail["changes"].items() if r not in by_hand}
                 alone = {r: fs for r, fs in asked.items() if r not in by_hand}
-                known_now = _taken_up(each, {"changes": of}, alone)
+                read = {r: ts for r, ts in (detail.get("lists") or {}).items() if r not in by_hand}
+                known_now = _taken_up(each, {"changes": of, "lists": read}, alone)
                 self.matches.proposals.keep_found(found["id"], known_now)
                 each = _taken_up(each, detail, asked)
             chosen = self._arranged(library, found, each, spec)
             if not chosen["changes"]:
-                self.book.not_written(number, folder, job["id"], NOTHING)
-                return {"state": "not applied", "reason": NOTHING, "code": "other"}
+                said = self._left_over(spec, chosen)
+                groups = self.book.not_written(number, folder, job["id"], NOTHING, said)
+                return {
+                    "state": "not applied",
+                    "reason": NOTHING,
+                    "code": "other",
+                    **({"groups": groups} if groups is not None else {}),
+                }
             self.matches.proposals.choose(found["id"], chosen)
             # Written from Identify, it settles what the last look-up couldn't.
             settled = {"pick_error": None, "look_failed": None}
@@ -303,14 +525,15 @@ class SortService:
         landing = self.apply.libraries.landing(library)
         forms, _ = self.matches.forms(library)
         joins, last = self._collection(library, found)
+        albums, not_whole = self._on_tracks(each, spec)
         choices = Choices(
-            [(r, fs) for r, fs, _ in spec["albums"]],
+            [(r, fs) for r, fs, _ in albums],
             {f: (way, key) for f, (way, key) in spec["singles"].items()},
             list(spec["along"]),
             {},
         )
         usual = str(found["folder"]).rsplit("/", 1)[-1] or str(library["name"])
-        return arranged(
+        chosen = arranged(
             each,
             choices,
             # What is kept together joins the collection others of the folder went to.
@@ -322,6 +545,49 @@ class SortService:
             spec["homes"],
             last,
         )
+        # Of these, the albums that weren't whole after all aren't written at all (came.py).
+        chosen["loose"]["not_whole"] = not_whole
+        return chosen
+
+    def _on_tracks(
+        self, each: Mapping[str, Any], spec: Mapping[str, Any]
+    ) -> tuple[list[list[Any]], list[str]]:
+        """The albums to write with the files that are each on a track of their own of the release
+        by what its look-up said, where the user didn't open it and say; and the groups asked for
+        as whole that aren't so, which go not at all."""
+        by_files = {
+            frozenset(g["files"]): g for g in spec.get("groups") or () if g["kind"] in (ALBUM, ASK)
+        }
+        out: list[list[Any]] = []
+        not_whole: list[str] = []
+        for release, files, pairs in spec["albums"]:
+            if pairs is not None:
+                out.append([release, files, pairs])
+                continue
+            at: dict[tuple[int, int], str] = {}
+            for change in sorted(
+                each["changes"].get(release) or (), key=lambda c: natural(c["file"])
+            ):
+                names = change.get("names") or {}
+                at.setdefault(
+                    (int(names.get("disc") or 1), int(names.get("track") or 0)), change["file"]
+                )
+            mine = [f for f in files if f in at.values()]
+            asked = by_files.get(frozenset(files))
+            if asked is not None and asked["whole"] and len(mine) < len(files):
+                not_whole.append(asked["key"])
+                continue
+            out.append([release, mine, None])
+        return out, not_whole
+
+    def _left_over(
+        self, spec: Mapping[str, Any], chosen: Mapping[str, Any]
+    ) -> list[dict[str, Any]]:
+        """What came of each group asked for where none of it is written: its files are on no track
+        of the release, or it wasn't whole. None of a job an earlier version was asked for."""
+        groups = spec.get("groups") or []
+        stays = {f: (came.TRACKLESS, "") for g in groups for f in g["files"]}
+        return came.compared(groups, {}, stays, chosen["loose"].get("not_whole") or ())
 
     def _collection(self, library: dict[str, Any], found: Mapping[str, Any]) -> tuple[str, int]:
         """What a collection some of the folder's songs went to before is called, and the highest
@@ -364,7 +630,9 @@ def _taken_up(
         came = {c["file"] for c in cs}
         changes[release] = [*(c for c in changes.get(release, []) if c["file"] not in came), *cs]
         none[release] = sorted({*none.get(release, ()), *asked.get(release, ())} - came)
-    return {**each, "changes": changes, "none": none}
+    # The tracks of the releases it read: what an album's versions are made of until they are asked.
+    lists = {**(each.get("lists") or {}), **(answer.get("lists") or {})}
+    return {**each, "changes": changes, "none": none, **({"lists": lists} if lists else {})}
 
 
 def marked_songs(of: Folder, songs: Collection[str], way: str) -> int:
@@ -416,6 +684,10 @@ def _song(of: Folder, name: str) -> dict[str, Any]:
         **{k: song.get(k) for k in ("title", "artist")},
         "album": (of.each["albums"].get(key) or {}).get("title"),
         "found": song["how"] == "found",
+        # Its sound says one song, its own title another: both are told, and either is taken.
+        "against": {"sound": song.get("title"), "tags": song["against"]}
+        if song.get("against")
+        else None,
     }
 
 
@@ -497,26 +769,70 @@ def _listed(service: SortService, library: dict[str, Any], of: Folder) -> list[d
 
 
 async def _look(
-    request: web.Request, library: dict[str, Any], of: Folder, key: str
+    request: web.Request, library: dict[str, Any], of: Folder, key: str, ahead: bool = False
 ) -> web.Response | None:
     """The versions an album came out in, asked for once and kept with what was found for the
-    folder; else why they can't be read now."""
+    folder; else why they can't be read now. A second request for the same album waits for the
+    first, and is refused with the same words if that is."""
+    service = request.app[SORT_KEY]
+    at = (of.found["id"], key)
+    task = service.looking.get(at)
+    if task is None:
+        task = asyncio.ensure_future(_look_once(request, library, of, key, ahead))
+        service.looking[at] = task
+
+        def over(done: asyncio.Future[tuple[int, str] | None]) -> None:
+            if service.looking.get(at) is done:
+                del service.looking[at]
+            if not done.cancelled():
+                done.exception()  # seen, whoever waited
+
+        task.add_done_callback(over)
+    refused = await asyncio.shield(task)
+    if refused is None:
+        return None
+    return web.Response(status=refused[0], text=refused[1], content_type="application/json")
+
+
+async def _look_once(
+    request: web.Request, library: dict[str, Any], of: Folder, key: str, ahead: bool
+) -> tuple[int, str] | None:
+    """What _look asks for, once: None, or the refusal's status and text."""
     rows = (of.each["albums"].get(key) or {"releases": {}})["releases"]
-    more = {"group": key, "known": sorted(rows)}
-    answer = await look_up(request, library, of.found["folder"], "versions", more)
+    # An album that one of the folder's songs is on an unofficial release of is asked for in full.
+    more = {"group": key, "known": sorted(rows), "unofficial": _unofficial(rows)}
+    answer = await look_up(request, library, of.found["folder"], "versions", more, ahead)
     if isinstance(answer, web.Response):
-        return answer
-    store = request.app[SORT_KEY].matches.proposals
-    # As it is by now: another album may have been asked about meanwhile.
-    now = store.found(of.found["id"])
-    if not now or "files" not in now:
-        return refuse("state", OTHER, 409)
-    store.keep_found(
-        of.found["id"], {**now, "versions": {**(now.get("versions") or {}), key: answer}}
-    )
-    # Its files are on other tracks now, perhaps, than the list says.
-    request.app[SORT_KEY].book.refresh(of.found["id"])
-    return None
+        return answer.status, answer.text or ""
+    service = request.app[SORT_KEY]
+    kept = await asyncio.to_thread(_kept_versions, service, of, key, answer, not ahead)
+    if kept:
+        return None
+    refused = refuse("state", OTHER, 409)
+    return refused.status, refused.text or ""
+
+
+def _unofficial(rows: Mapping[str, Mapping[str, Any]]) -> bool:
+    """Whether one of the folder's songs is on a release that isn't official."""
+    return any(row.get("official") is False and row.get("files") for row in rows.values())
+
+
+def _kept_versions(
+    service: SortService, of: Folder, key: str, answer: Mapping[str, Any], refresh: bool = True
+) -> bool:
+    """The versions of an album, kept with what was found for the folder, as it is by now:
+    another album may have been asked about meanwhile. Its files are on other tracks now,
+    perhaps, than the list says."""
+    store = service.matches.proposals
+    number = of.found["id"]
+    with whole(store.conn):
+        now = store.found(number)
+        if not now or "files" not in now:
+            return False
+        store.keep_found(number, {**now, "versions": {**(now.get("versions") or {}), key: answer}})
+    if refresh:
+        service.book.refresh(number)
+    return True
 
 
 def _versions(of: Folder, pile: Pile) -> list[dict[str, Any]]:
@@ -525,14 +841,15 @@ def _versions(of: Folder, pile: Pile) -> list[dict[str, Any]]:
     first. far: one that has less than half of what another has. How well one fits is as the
     files were found, so that it stays in its place as the user puts them elsewhere."""
     groups = (of.found["detail"].get("says") or {}).get("groups") or {}
-    puts = (groups.get(pile.key) or {}).get("puts") or {}
+    claim = groups.get(pile.key) or {}
     tagged = {(of.each["files"].get(n) or {}).get("tagged") for n in pile.names}
-    out, every = [], of.each["versions"][pile.of]["versions"]
+    out, every = [], laid.known(of.each, pile.of) or []
     fits: dict[str, tuple[int, int]] = {}
+    dates: dict[str, str] = {}
     for version in every:
-        put = puts.get(version["id"]) or {}
-        lay = laid.lay(of.each, pile.names, version, put, of.sound)
-        found = laid.lay(of.each, pile.names, version, {}, of.sound) if put else lay
+        put = laid.puts_of(claim, version)
+        lay = pile.lay(of.each, version, put, of.sound)
+        found = pile.lay(of.each, version, {}, of.sound) if put else lay
         fits[version["id"]] = (sum(f is not None for f in found.on), len(found.rest))
 
         def first(r: Mapping[str, Any]) -> tuple[Any, ...]:
@@ -541,16 +858,23 @@ def _versions(of: Folder, pile: Pile) -> list[dict[str, Any]]:
 
         releases = sorted(version["releases"], key=first)
         said = Counter(r["says"] for r in releases if r["says"])
+        dates[version["id"]] = min(r["date"] for r in releases)
+        # What tells it from the others: what most of its releases are called. The one in view is
+        # called by the release that is written, whichever others are known by now.
+        written = next((r for r in releases if r["release"] == pile.release), None)
         out.append(
             {
                 "id": version["id"],
                 "on": [f is not None for f in lay.on],
                 "rest": len(lay.rest),
-                # What tells it from the others: what most of its releases are called.
-                "says": said.most_common(1)[0][0] if said.total() * 2 >= len(releases) else "",
-                "media": releases[0]["media"],
+                "says": written["says"]
+                if written
+                else said.most_common(1)[0][0]
+                if said.total() * 2 >= len(releases)
+                else "",
+                "media": (written or releases[0])["media"],
                 "only": laid.only_on(every, version),
-                "date": min(r["date"] for r in releases),
+                "date": (written or {"date": dates[version["id"]]})["date"],
                 "releases": [
                     {k: r[k] for k in ("release", "date", "country", "media", "says")}
                     for r in releases
@@ -561,7 +885,7 @@ def _versions(of: Folder, pile: Pile) -> list[dict[str, Any]]:
 
     def order(v: Mapping[str, Any]) -> tuple[Any, ...]:
         has, rest = fits[v["id"]]
-        return (-has, rest, len(v["on"]), v["date"], v["id"])
+        return (-has, rest, len(v["on"]), dates[v["id"]], v["id"])
 
     return [{**v, "far": fits[v["id"]][0] * 2 < most} for v in sorted(out, key=order)]
 
@@ -607,6 +931,7 @@ def _tracks(of: Folder, pile: Pile) -> list[dict[str, Any]]:
                 "title": title,
                 "artist": track["artist"],
                 "file": file,
+                "named": file is not None and file in pile.named,
                 "twice": sorted(twice, key=natural),
                 "near": elsewhere.find(track) if file is None else None,
             }
@@ -625,6 +950,8 @@ def _opened(service: SortService, library: dict[str, Any], of: Folder, pile: Pil
         "mark": marked(pile),
         "files": len(pile.names),
         **titled(of.each, pile),
+        # Its album's other versions are still being read.
+        "looking": pile.kind in (ALBUM, ASK) and pile.of not in (of.each.get("versions") or {}),
     }
     if pile.kind == KEPT:
         return {**out, "songs": [_song(of, n) for n in pile.files]}
@@ -642,7 +969,13 @@ def _opened(service: SortService, library: dict[str, Any], of: Folder, pile: Pil
         go = [s["file"] for s in songs if s["to"] != STAY]
         out["mark"] = marked_songs(of, go, ALBUMS)
         return {**out, "chosen": OWN, "way": ALBUMS, "songs": songs, "look": []}
-    assert pile.version is not None
+    if pile.version is None:
+        # No version is known yet, nor can be made of what identifying read.
+        return {
+            **{**out, "looking": True},
+            **{"chosen": pile.of, "release": pile.release, "version": "", "versions": []},
+            **{"tracks": [], "rest": [], "second": 0, "names": pile.names},
+        }
     return {
         **out,
         "chosen": pile.of,
@@ -656,50 +989,82 @@ def _opened(service: SortService, library: dict[str, Any], of: Folder, pile: Pil
 
 
 async def _read(
-    request: web.Request, library: dict[str, Any], of: Folder, key: str
+    request: web.Request, library: dict[str, Any], of: Folder, key: str, full: bool = False
 ) -> tuple[Folder, Pile] | web.Response:
-    """A group of a folder, once the versions of its album are known."""
+    """A group of a folder, once a version of its album is known; full: once every version of
+    it is, which MusicBrainz is asked for."""
     service = request.app[SORT_KEY]
     for _ in range(2):
         pile = of.piles.row(key)
         if pile is None:
             return refuse("row", OTHER, 409)
-        if pile.kind in (HOME, KEPT, OWN) or pile.version is not None:
+        if pile.kind in (HOME, KEPT, OWN):
+            return of, pile
+        looked = pile.of in (of.each.get("versions") or {})
+        if pile.version is not None and (looked or not full):
             return of, pile
         refused = await _look(request, library, of, pile.of)
         if refused is not None:
             return refused
-        found = service.matches.proposals.get(of.found["id"])
-        now = await asyncio.to_thread(service.book.folder, found) if found else None
+        now = await asyncio.to_thread(_again, service, of.found["id"])
         if now is None:
             return refuse("state", OTHER, 409)
         of = now
     return refuse("state", OTHER, 409)
 
 
-async def _group(request: web.Request, library: dict[str, Any], of: Folder, key: str) -> Any:
-    read = await _read(request, library, of, key)
-    if isinstance(read, web.Response):
-        return read
-    return await asyncio.to_thread(_opened, request.app[SORT_KEY], library, *read)
+def _again(service: SortService, number: int) -> Folder | None:
+    """A folder as it is by now; None where it is gone or not to be sorted any more."""
+    found = service.matches.proposals.get(number)
+    return service.book.folder(found) if found else None
+
+
+async def _group(
+    request: web.Request, library: dict[str, Any], of: Folder, key: str, wait: bool = False
+) -> Any:
+    """A group as its screen shows it. wait: with every version of its album, which are asked
+    of MusicBrainz if they aren't known; else at once, with what is known."""
+    service = request.app[SORT_KEY]
+    if wait:
+        read = await _read(request, library, of, key, full=True)
+        if isinstance(read, web.Response):
+            return read
+        of, pile = read
+    elif (found := of.piles.row(key)) is None:
+        return refuse("row", OTHER, 409)
+    else:
+        pile = found
+    shown = await asyncio.to_thread(_opened, service, library, of, pile)
+    service.look_ahead(request, library, of, key)
+    return shown
 
 
 def _could_go(of: Folder, pile: Pile, at: int) -> list[dict[str, Any]]:
-    """Every file of the folder still to do, for a track of a group's release: what is that song
-    first, then what is on none of its tracks, then what is called alike; each with the track it
-    is on (on, counted from 0), or the group it is in (under)."""
+    """Every file of the folder still to do, for a track of a group's release: first what is that
+    song, by its sound or by what it is called, then the single songs, then the other files of
+    the group, then what is in another group; each with the track it is on (on, counted from 0),
+    or the group it is in (under). Among these, a name with a word of the title in it first."""
     assert pile.version is not None
     track = pile.version["tracks"][at]
     words = wider.words(track["title"]) or [track["title"]]
     where = under(of.piles)
     on = {f: t for t, f in enumerate(pile.on) if f is not None}
+    fits: set[str] = set()
+    if pile.by_name is not None:
+        spots = laid.spots(pile.version, pile.release)
+        album = album_of(of.each, pile.of)
+        fits = {
+            f for _, f, _ in pile.by_name.on(list(where), {at: track}, spots, album, pile.files)
+        }
 
     def rank(file: str) -> tuple[Any, ...]:
         alike = str(words[0]).casefold() in file.casefold()
-        same = laid.is_it(of.each, file, track)
+        same = file in fits or laid.is_it(of.each, file, track)
         mine = where[file] == pile.key
-        likely = 0 if same else 1 if file in pile.rest else 2 if alike else 3 if mine else 4
-        return (on.get(file) != at, likely, natural(file))
+        likely = (
+            0 if same else 1 if where[file] == "" else 2 if file in pile.rest else 3 if mine else 4
+        )
+        return (on.get(file) != at, likely, not alike, natural(file))
 
     return [
         {"file": f, "on": on.get(f), "under": where[f], "second": f in pile.twice}
@@ -730,16 +1095,60 @@ async def show(request: web.Request) -> web.Response:
         if pile.version is None or not re.fullmatch(r"\d{1,4}", at) or int(at) >= len(pile.on):
             return refuse("row", OTHER, 409)
         return web.json_response({"files": await asyncio.to_thread(_could_go, of, pile, int(at))})
-    shown = await _group(request, library, of, row)
+    shown = await _group(request, library, of, row, request.query.get("versions") == "1")
     if isinstance(shown, web.Response):
         return shown
     # With what the list says by now: opened for the first time, a group can be another.
-    now = service.matches.proposals.get(of.found["id"]) or {}
-    return web.json_response({**shown, "loose": (now.get("detail") or {}).get("loose")})
+    now = await asyncio.to_thread(
+        service.matches.proposals.known, int(library["id"]), str(of.found["folder"])
+    )
+    return web.json_response({**shown, "loose": now.get("loose")})
 
 
-def _started(request: web.Request, job: int, left: int = 0) -> web.Response:
-    """left: how many folders had to be left out."""
+def _asked(
+    service: SortService,
+    library: Mapping[str, Any],
+    specs: Mapping[str, tuple[Folder, Any]],
+    twins: Sequence[Twin] = (),
+) -> tuple[int, dict[str, Any]]:
+    """Folders' groups asked for, in a thread: the job, and what each folder's row says now."""
+    job = service.ask(library, specs, twins)
+    known = service.matches.proposals.known
+    return job, {f: known(int(library["id"]), f).get("loose") for f in specs} if job else {}
+
+
+def _with_twins(detail: Mapping[str, Any], twins: Sequence[Twin]) -> dict[str, Any]:
+    """What is kept of a folder, with why these groups of it stay."""
+    if not twins:
+        return dict(detail)
+    whys = {key: why for _, key, why, _ in twins}
+    sources = {key: list(source) for _, key, _, source in twins}
+    return {
+        **detail,
+        "faults": {**(detail.get("faults") or {}), **whys},
+        "twins": {**(detail.get("twins") or {}), **sources},
+    }
+
+
+def _kept_of(spec: Mapping[str, Any]) -> dict[str, int] | None:
+    """Of a folder that is kept together: how many of its files get the collection's tags, and
+    how many stay as they are as they weren't recognised; None for a spec of anything else."""
+    if "kept" not in spec:
+        return None
+    return {"tagged": len(spec["singles"]), "as_is": len(spec["along"])}
+
+
+def _started(
+    request: web.Request,
+    job: int,
+    left: int = 0,
+    loose: Mapping[str, Any] | None = None,
+    kept: Mapping[str, int] | None = None,
+    same: int = 0,
+) -> web.Response:
+    """left: how many folders had to be left out; loose: what the folder's row says from now
+    on, so that the screen needn't read every folder; same: how many albums stay, as the same
+    ones go from another folder."""
     if not job:
         return refuse("choice", OTHER, 409)
     service = request.app[SORT_KEY]
@@ -747,7 +1156,10 @@ def _started(request: web.Request, job: int, left: int = 0) -> web.Response:
     shown = service.apply.jobs.get(job) or {}
     # What goes where is the job's alone, and long.
     shown["params"] = {k: v for k, v in (shown.get("params") or {}).items() if k != "sort"}
-    return web.json_response({"job": shown, "left": left}, status=202)
+    more: dict[str, Any] = {} if loose is None else {"loose": loose}
+    more |= {} if kept is None else {"kept": kept}
+    more |= {"same": same} if same else {}
+    return web.json_response({"job": shown, "left": left, **more}, status=202)
 
 
 async def write(request: web.Request) -> web.Response:
@@ -774,7 +1186,16 @@ async def write(request: web.Request) -> web.Response:
     spec = service.spec(library, of, rows, songs, way)
     if isinstance(spec, str):
         return refuse("edition" if spec == WAITS else "choice", spec, 409)
-    return _started(request, service.ask(library, {str(of.found["folder"]): (of, spec)}))
+    folder = str(of.found["folder"])
+    kept = _kept_of(spec)
+    if kept and not library["copy_to"] and not (spec["albums"] or spec["homes"] or spec["singles"]):
+        # Nothing would be written: the folder is simply kept together, and in Library.
+        now = await asyncio.to_thread(service.keep_together, library, of)
+        if now is None:
+            return refuse("choice", OTHER, 409)
+        return web.json_response({"job": None, "left": 0, "loose": now, "kept": kept})
+    job, loose = await asyncio.to_thread(_asked, service, library, {folder: (of, spec)})
+    return _started(request, job, 0, loose.get(folder), kept)
 
 
 async def write_all(request: web.Request) -> web.Response:
@@ -790,10 +1211,12 @@ async def write_all(request: web.Request) -> web.Response:
         return refuse("what", UNEXPECTED, 422)
 
     left: list[str] = []
+    twins: list[Twin] = []
 
     def gather() -> dict[str, tuple[Folder, Any]]:
         out: dict[str, tuple[Folder, Any]] = {}
         held = service.apply.marks(library["id"]).whole
+        seen: dict[str, tuple[str, str]] = {}
         for one in service.matches.proposals.loose(library["id"]):
             found = service.matches.proposals.get(one["id"])
             if found is None or found["folder"] in held or not service.matches.is_loose(found):
@@ -802,7 +1225,7 @@ async def write_all(request: web.Request) -> web.Response:
                 continue
             says = found["detail"].get("says") or {}
             to = says.get("to") or {}
-            rows = [{"key": r.key} for r in of.piles.rows if r.whole(of.each)]
+            rows = service.firsts(of, seen, twins) if body["what"] == "albums" else []
             songs = [f for f in (*of.piles.ready, *of.piles.asis) if to.get(f) != STAY]
             rows, songs = (rows, []) if body["what"] == "albums" else ([], songs)
             its = body.get("way") or says.get("way") or way
@@ -815,9 +1238,12 @@ async def write_all(request: web.Request) -> web.Response:
 
     specs = await asyncio.to_thread(gather)
     if not specs:
+        if twins:
+            await asyncio.to_thread(service.told_twins, twins)
         why = left[0] if left else "nothing there can go now. Reload the page."
         return refuse("edition" if left else "nothing", why, 409)
-    return _started(request, service.ask(library, specs), len(left))
+    job, _ = await asyncio.to_thread(_asked, service, library, specs, twins)
+    return _started(request, job, len(left), same=len(twins))
 
 
 def _now_said(
@@ -833,14 +1259,14 @@ def _now_said(
     return found, copy.deepcopy(found["detail"].get("says") or {})
 
 
-def _keep_said(
+def _set_said(
     service: SortService,
     found: dict[str, Any],
     says: Mapping[str, Any],
     back: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
-    """What the user says of a folder kept, and its groups by that. back: what was said before,
-    where it can be taken back in one go."""
+) -> None:
+    """What the user says of a folder, kept. back: what was said before, where it can be taken
+    back in one go. In one transaction with what was read to work it out."""
     detail = {**found["detail"], "says": {k: v for k, v in says.items() if v} or None}
     detail["said_before"] = back
     state = "review" if found["state"] == "applied" else found["state"]
@@ -848,7 +1274,16 @@ def _keep_said(
         # Something is to do in it again.
         detail = {k: v for k, v in detail.items() if k not in ("copied", "added")}
     service.matches.proposals.set_state(found["id"], state, detail)
-    return service.book.refresh(found["id"])
+
+
+def _forgotten_by(claim: dict[str, Any], file: str) -> None:
+    """A file the user put into a group from another is not the group's any more: it goes back to
+    what it was found to be."""
+    claim["files"] = [f for f in claim["files"] if f != file]
+    claim["from"].pop(file, None)
+    for put in (claim.get("puts") or {}).values():
+        for at in [t for t, f in put.items() if f == file]:
+            del put[at]
 
 
 def _only_of(says: dict[str, Any], files: Collection[str], key: str) -> None:
@@ -888,85 +1323,139 @@ async def choose(request: web.Request) -> web.Response:
     if pile is None or pile.kind == KEPT:
         return refuse("row", OTHER, 409)
     # Whatever has to be asked of MusicBrainz first: nothing is kept where it doesn't answer.
+    reuse = True
     if "release" in body or at is not None:
-        read = await _read(request, library, of, key)
+        # A release that isn't among the versions known yet needs all of them; a track, one.
+        known = laid.known(of.each, pile.of) or []
+        full = "release" in body and laid.of_release(known, body["release"]) is None
+        read = await _read(request, library, of, key, full)
         if isinstance(read, web.Response):
             return read
-    elif album not in (None, OWN, HOME) and album not in (of.each.get("versions") or {}):
-        if laid.album(of.each, album) is None and not _MBID.fullmatch(album):
+        of = read[0]
+    elif album not in (None, OWN, HOME) and laid.album(of.each, album) is None:
+        # One that was found for the folder is kept at once; its versions come after.
+        if not _MBID.fullmatch(album):
             return refuse("album", UNEXPECTED, 422)
         refused = await _look(request, library, of, album)
         if refused is not None:
             return refused
+        reuse = False  # what was found for the folder has more now
     # From here on in one go, by the folder as it is by now: another window may have changed it.
-    now = _now_said(service, of)
-    if isinstance(now, web.Response):
-        return now
-    found, says = now
-    as_it_is = service.book.folder(found)
-    pile = as_it_is.piles.row(key) if as_it_is else None
-    if as_it_is is None or pile is None or pile.kind == KEPT:
-        return refuse("row", OTHER, 409)
-    of, before = as_it_is, copy.deepcopy(says)
-    names = pile.names
-    groups = says.setdefault("groups", {})
-    claim = groups.setdefault(key, {"files": [], "kind": pile.kind})
-    if pile.kind == HOME:
-        home = pile.home or {}
-        claim["home"] = {k: home.get(k) for k in ("title", "artist", "year")}
-    puts = copy.deepcopy(claim.get("puts") or {})
-    _only_of(says, names, key)
-    claim["files"] = sorted({*claim["files"], *names})
-    if puts:
-        claim["puts"] = puts  # its own files stay where they were put
-    if body.get("single"):
-        del groups[key]
-        says["single"] = sorted({*says["single"], *names})
-        loose = _keep_said(service, found, says, before)
+    kept = await asyncio.to_thread(_chosen, service, of, body, reuse)
+    if isinstance(kept, web.Response):
+        return kept
+    loose, names, shown = kept
+    if shown:
         return web.json_response({"loose": loose, "row": None, "files": names})
-    if album == HOME and "home" in claim:
-        del groups[key]  # as it was found: what that album in Library lacks
-    elif album is not None:
-        if album != OWN and laid.album(of.each, album) is None:
-            return refuse("album", OTHER, 409)
-        known = {c["album"] for c in could_be(of.each, pile, claim.get("more") or [], of.sound)}
-        if album not in (OWN, *known):
-            claim["more"] = [*(claim.get("more") or []), album]
-        claim["album"], claim["release"] = None if album == key else album, None
-    elif (release := body.get("release")) is not None:
-        looked = (of.each.get("versions") or {}).get(pile.of)
-        if not looked or laid.of_release(looked["versions"], release) is None:
-            return refuse("release", OTHER, 409)
-        claim["release"] = release
-    else:
-        if at is None or pile.version is None or not 0 <= at < len(pile.on):
-            return refuse("track", OTHER, 409)
-        if file is not None and file not in under(of.piles):
-            return refuse("file", OTHER, 409)
-        # The release stays, though another may fit better now.
-        claim["release"] = pile.release
-        if file is not None:
-            _only_of(says, [file], key)
-            for stayed in (found["detail"].get("after") or {}).values():
-                stayed["rest"] = [f for f in stayed["rest"] if f != file]
-                stayed["twice"].pop(file, None)
-            claim["files"] = sorted({*claim["files"], file})
-        put = claim.setdefault("puts", {}).setdefault(pile.version["id"], {})
-        if file is not None and file in pile.on and pile.on.index(file) != at:
-            put[str(pile.on.index(file))] = pile.on[at]  # they swap
-        put[str(at)] = file
-    loose = _keep_said(service, found, says, before)
-    again = service.matches.proposals.get(found["id"])
-    of_now = await asyncio.to_thread(service.book.folder, again) if again else None
-    if of_now is None:
+    again = await asyncio.to_thread(_again, service, of.found["id"])
+    if again is None:
         return refuse("state", OTHER, 409)
-    if of_now.piles.row(key) is None:
+    if again.piles.row(key) is None:
         # Nothing of it is to do that way, as the library has all its songs.
         return web.json_response({"loose": loose, "row": None, "files": names})
-    shown = await _group(request, library, of_now, key)
-    if isinstance(shown, web.Response):
-        return shown
-    return web.json_response({"loose": loose, "row": shown})
+    shown_row = await _group(request, library, again, key)
+    if isinstance(shown_row, web.Response):
+        return shown_row
+    return web.json_response({"loose": loose, "row": shown_row})
+
+
+def _chosen(
+    service: SortService, was: Folder, body: Mapping[str, Any], reuse: bool
+) -> web.Response | tuple[dict[str, Any], list[str], bool]:
+    """A choice of choose, kept: read, worked out and kept in one transaction. The folder's rows
+    then, the files of the group, and whether that was all (the group's files are single songs)."""
+    key, album, at, file = body["row"], body.get("album"), body.get("track"), body.get("file")
+    with whole(service.matches.proposals.conn):
+        now = _now_said(service, was)
+        if isinstance(now, web.Response):
+            return now
+        found, says = now
+        # As it was read, unless something came to it meanwhile.
+        same = (found["state"], found["detail"]) == (was.found["state"], was.found["detail"])
+        as_it_is = was if same and reuse else service.book.folder(found)
+        pile = as_it_is.piles.row(key) if as_it_is else None
+        if as_it_is is None or pile is None or pile.kind == KEPT:
+            return refuse("row", OTHER, 409)
+        of, before = as_it_is, copy.deepcopy(says)
+        names = pile.names
+        groups = says.setdefault("groups", {})
+        claim = groups.setdefault(key, {"files": [], "kind": pile.kind})
+        if pile.kind == HOME:
+            home = pile.home or {}
+            claim["home"] = {k: home.get(k) for k in ("title", "artist", "year")}
+        puts = copy.deepcopy(claim.get("puts") or {})
+        _only_of(says, names, key)
+        claim["files"] = sorted({*claim["files"], *names})
+        if puts:
+            claim["puts"] = puts  # its own files stay where they were put
+        if body.get("single"):
+            del groups[key]
+            says["single"] = sorted({*says["single"], *names})
+            _set_said(service, found, says, before)
+        else:
+            if album == HOME and "home" in claim:
+                del groups[key]  # as it was found: what that album in Library lacks
+            elif album is not None:
+                if album != OWN and laid.album(of.each, album) is None:
+                    return refuse("album", OTHER, 409)
+                known = {
+                    c["album"] for c in could_be(of.each, pile, claim.get("more") or [], of.sound)
+                }
+                if album not in (OWN, *known):
+                    claim["more"] = [*(claim.get("more") or []), album]
+                claim["album"], claim["release"] = None if album == key else album, None
+            elif (release := body.get("release")) is not None:
+                every = laid.known(of.each, pile.of)
+                if not every or laid.of_release(every, release) is None:
+                    return refuse("release", OTHER, 409)
+                claim["release"] = release
+            else:
+                if at is None or pile.version is None or not 0 <= at < len(pile.on):
+                    return refuse("track", OTHER, 409)
+                if file is not None and file not in under(of.piles):
+                    return refuse("file", OTHER, 409)
+                # The release stays, though another may fit better now.
+                claim["release"] = pile.release
+                was_on = pile.on[at]
+                if file is not None:
+                    # Where it was, to give it back where the track is said to have none.
+                    origin = under(of.piles).get(file, "")
+                    if origin != key:
+                        claim.setdefault("from", {})[file] = origin
+                    _only_of(says, [file], key)
+                    for stayed in (found["detail"].get("after") or {}).values():
+                        stayed["rest"] = [f for f in stayed["rest"] if f != file]
+                        stayed["twice"].pop(file, None)
+                    claim["files"] = sorted({*claim["files"], file})
+                elif was_on is not None and claim.get("from", {}).get(was_on) is not None:
+                    _forgotten_by(claim, was_on)
+                # Where the puts of this version are kept already, else under its own id.
+                puts_at = next(
+                    (
+                        r["release"]
+                        for r in pile.version["releases"]
+                        if claim.get("puts", {}).get(r["release"])
+                    ),
+                    pile.version["id"],
+                )
+                put = claim.setdefault("puts", {}).setdefault(puts_at, {})
+                # Of files of the group put on another track, the track each was on to begin with.
+                began = claim.setdefault("began", {}).setdefault(puts_at, {})
+                # The track is said to have none: the file it was put on goes back.
+                if (
+                    file is None
+                    and was_on is not None
+                    and put.get(str(at)) == was_on
+                    and (home := began.pop(was_on, None)) is not None
+                ):
+                    put[str(home)] = was_on
+                if file is not None and file in pile.on and pile.on.index(file) != at:
+                    put[str(pile.on.index(file))] = pile.on[at]  # they swap
+                    if began.setdefault(file, pile.on.index(file)) == at:
+                        del began[file]  # back where it began
+                put[str(at)] = file
+            _set_said(service, found, says, before)
+    return service.book.refresh(found["id"]), names, bool(body.get("single"))
 
 
 async def say(request: web.Request) -> web.Response:
@@ -987,26 +1476,45 @@ async def say(request: web.Request) -> web.Response:
     if isinstance(said, web.Response):
         return said
     library, of = said
-    service = request.app[SORT_KEY]
+    return await asyncio.to_thread(_say, request.app[SORT_KEY], library, of, body)
+
+
+def _say(
+    service: SortService, library: Mapping[str, Any], of: Folder, body: Mapping[str, Any]
+) -> web.Response:
+    """What say asks, read, worked out and kept in one transaction, in a thread."""
+    with whole(service.matches.proposals.conn):
+        kept = _said(service, library, of, body)
+    if isinstance(kept, web.Response):
+        return kept
+    found, more = kept
+    return web.json_response({"loose": service.book.refresh(found["id"]), **more})
+
+
+def _said(
+    service: SortService, library: Mapping[str, Any], of: Folder, body: Mapping[str, Any]
+) -> web.Response | tuple[dict[str, Any], dict[str, Any]]:
+    """What the user says, kept; the folder and what the answer says besides its rows."""
     now = _now_said(service, of)
     if isinstance(now, web.Response):
         return now
     found, says = now
+    files = body.get("files")
     if body.get("back"):
         was = found["detail"].get("said_before")
         if was is None:
             return refuse("back", OTHER, 409)
-        return web.json_response({"loose": _keep_said(service, found, was)})
+        _set_said(service, found, was)
+        return found, {}
     if body.get("again"):
-        kept = _keep_said(service, found, {}, says)
-        return web.json_response({"loose": kept})
+        _set_said(service, found, {}, says)
+        return found, {}
     if "together" in body:
         says["together"] = body["together"]
     if (way := body.get("way")) is not None:
         if way not in WAYS:
             return refuse("way", UNEXPECTED, 422)
         says["way"] = way
-    files = body.get("files")
     if files is not None and not all(isinstance(f, str) for f in files):
         return refuse("files", UNEXPECTED, 422)
     if (key := body.get("row")) is not None:
@@ -1029,9 +1537,9 @@ async def say(request: web.Request) -> web.Response:
             says[each] = [f for f in says.get(each) or [] if f not in files]
         if how is not None:
             says[how] = sorted({*says[how], *files})
-    kept = _keep_said(service, found, says)
+    _set_said(service, found, says)
     # The files too, by which it is taken back.
-    return web.json_response({"loose": kept, "files": files})
+    return found, {"files": files}
 
 
 def _is_to(of: Folder, files: Collection[str], to: Any) -> bool:
@@ -1055,8 +1563,10 @@ async def find_song(request: web.Request) -> web.Response:
     library, of = said
     folder = str(of.found["folder"])
     # Of an album of disc folders each file is named by its disc's; its length is its own.
-    files = (request.app[APPLY_KEY].libraries.album(library["id"], folder) or {}).get("files")
-    long = next((f["length"] for f in files or [] if f["name"] == body["file"]), None)
+    album = await asyncio.to_thread(request.app[APPLY_KEY].libraries.album, library["id"], folder)
+    long = next(
+        (f["length"] for f in (album or {}).get("files") or [] if f["name"] == body["file"]), None
+    )
     typed = {"title": title, "artist": artist, "length": long}
     answer = await look_up(request, library, folder, "songs", typed)
     return answer if isinstance(answer, web.Response) else web.json_response(answer)
@@ -1086,28 +1596,37 @@ async def name_song(request: web.Request) -> web.Response:
         if file not in answer["files"]:
             return refuse("nothing", NOT_FOUND, 409)
         known = answer
-    service, number = request.app[SORT_KEY], of.found["id"]
-    # As it is by now: another song may have been named meanwhile.
-    now, each = service.matches.proposals.get(number), service.matches.proposals.found(number)
-    was = (song or {}).get("recordings")
-    if (
-        now is None
-        or now["state"] not in ("review", "applying")
-        or not each
-        or ((each.get("files") or {}).get(file) or {}).get("recordings") != was
-        or file not in there(each, now["detail"].get("done") or {})
-    ):
+    kept = await asyncio.to_thread(_named, request.app[SORT_KEY], of, file, known)
+    if kept is None:
         return refuse("state", OTHER, 409)
-    each = _forgotten(each, file)
-    if known is not None:
-        _taken_in(each, known, file)
-    service.matches.proposals.keep_found(number, each)
-    says = {
-        k: [f for f in v if f != file] if k in SAID else v
-        for k, v in (now["detail"].get("says") or {}).items()
-    }
-    service.matches.proposals.set_state(number, now["state"], {**now["detail"], "says": says})
-    return web.json_response({"loose": service.book.refresh(number)})
+    return web.json_response({"loose": kept})
+
+
+def _named(service: SortService, of: Folder, file: str, known: dict[str, Any] | None) -> Any:
+    """A song named for a file, kept with what was found for the folder, as it is by now:
+    another song may have been named meanwhile. None where that can't be."""
+    number, store = of.found["id"], service.matches.proposals
+    with whole(store.conn):
+        now, each = store.get(number), store.found(number)
+        was = (of.each["files"].get(file) or {}).get("recordings")
+        if (
+            now is None
+            or now["state"] not in ("review", "applying")
+            or not each
+            or ((each.get("files") or {}).get(file) or {}).get("recordings") != was
+            or file not in there(each, now["detail"].get("done") or {})
+        ):
+            return None
+        each = _forgotten(each, file)
+        if known is not None:
+            _taken_in(each, known, file)
+        store.keep_found(number, each)
+        says = {
+            k: [f for f in v if f != file] if k in SAID else v
+            for k, v in (now["detail"].get("says") or {}).items()
+        }
+        store.set_state(number, now["state"], {**now["detail"], "says": says})
+    return service.book.refresh(number)
 
 
 def _forgotten(each: dict[str, Any], file: str) -> dict[str, Any]:
@@ -1129,6 +1648,8 @@ def _forgotten(each: dict[str, Any], file: str) -> dict[str, Any]:
         "versions": each.get("versions") or {},
         "none": {r: [f for f in fs if f != file] for r, fs in (each.get("none") or {}).items()},
         "unknown": sorted({*each["unknown"], file}),
+        "lists": each.get("lists") or {},
+        "called": {r: [f for f in fs if f != file] for r, fs in (each.get("called") or {}).items()},
     }
 
 
@@ -1160,6 +1681,11 @@ async def set_way(request: web.Request) -> web.Response:
 
 
 def add_routes(app: web.Application) -> None:
+    async def stop(ended: web.Application) -> None:
+        if SORT_KEY in ended:
+            await ended[SORT_KEY].stop()
+
+    app.on_shutdown.append(stop)
     app.router.add_get(r"/api/proposals/{pid:\d+}/sort", show)
     app.router.add_post(r"/api/proposals/{pid:\d+}/sort", write)
     app.router.add_post(r"/api/proposals/{pid:\d+}/sort/choose", choose)

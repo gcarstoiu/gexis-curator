@@ -6,8 +6,10 @@ from typing import Any
 
 from test_loose_tracks import HITS, compiled, edition, looked_at, release
 
+from gexis_curator import laid
 from gexis_curator.choosing import there
 from gexis_curator.loose import Limits
+from gexis_curator.named import Names, Own
 from gexis_curator.piles import (
     ALBUM,
     ASK,
@@ -20,13 +22,15 @@ from gexis_curator.piles import (
     said_since,
     summed,
     their_own,
+    under,
 )
 
 
 def rows(found: dict[str, Any], **more: Any) -> Piles:
     asked = {"says": {}, "shelf": {}, "sound": {}, **more}
-    names = asked.pop("names", there(found))
-    return piled(found, asked.pop("limits", Limits()), names, **asked)
+    # "names": the files, or what each is called (named.Names).
+    left = there(found) if isinstance(asked.get("names"), Names) else asked.pop("names", None)
+    return piled(found, asked.pop("limits", Limits()), left or there(found), **asked)
 
 
 def said(piles: Piles) -> list[tuple[str, str, int]]:
@@ -350,3 +354,515 @@ def test_a_row_of_nothing_is_none() -> None:
     assert isinstance(rows(album(4, 4)).row("g-one"), Pile)
     assert rows(album(4, 4)).row("g-two") is None
     assert HITS["id"] == "r-hits"
+
+
+# Files that are tracks by their names alone (named.py) ---------------------------------------
+
+
+def listed(found: dict[str, Any], release: str, titles: list[str], artist: str = "Duo") -> None:
+    """What identifying read of a release's tracks, to put names to."""
+    found["lists"] = {
+        **found.get("lists", {}),
+        release: [
+            {
+                "disc": 1,
+                "track": n,
+                "title": title,
+                "artist": artist,
+                "recording": f"rec{n - 1}",
+                "length": 180.0,
+            }
+            for n, title in enumerate(titles, start=1)
+        ],
+    }
+
+
+def called(found: dict[str, Any], *names: str, **own: Own) -> Names:
+    """What each file of the folder is called (the others, with the tags given)."""
+    every = {n: Own() for n in [*found["files"], *found["unknown"], *names]}
+    return Names({**every, **own})
+
+
+def twelve(there_are: int, *more: str) -> tuple[dict[str, Any], list[str]]:
+    """An album of twelve tracks of which the first are recognised, and these others by name."""
+    found = album(12, there_are)
+    titles = [f"Song {n}" for n in range(12)]
+    listed(found, "r-one", titles)
+    found["unknown"] = sorted(more)
+    return found, titles
+
+
+def test_files_called_as_the_missing_tracks_join_the_group() -> None:
+    others = [f"{n + 1:02} Song {n}.mp3" for n in range(8, 12)]
+    found, _ = twelve(8, *others)
+    plain_rows = rows(found)
+    assert (said(plain_rows), len(plain_rows.look)) == ([("g-one", ALBUM, 8)], 4)
+    assert not plain_rows.rows[0].whole(found)
+    piles = rows(found, names=called(found))
+    [pile] = piles.rows
+    assert (pile.kind, pile.whole(found), pile.has(found), pile.release) == (
+        ALBUM,
+        True,
+        12,
+        "r-one",
+    )
+    assert (sorted(pile.named), piles.look, piles.singles) == (sorted(others), [], [])
+    [row] = summed(found, piles)["piles"]
+    assert (row["named"], row["whole"], row["has"], row["of"]) == (4, True, 12, 12)
+    assert (pile.pairs() or {})["09 Song 8.mp3"] == [1, 9]
+    # What reads a group's files by what was found of them goes on working for these.
+    assert could_be(found, pile, [], {})[0]["has"] >= 8
+    assert their_own(found, pile) is None
+    assert sorted(under(piles)) == sorted(pile.names)
+    # The same by what only their tags say, though the files are called "recording-n".
+    found, _ = twelve(8, *[f"recording-{n}.mp3" for n in range(4)])
+    tags = {f"recording-{n}.mp3": Own(title=f"Song {n + 8}", track=n + 9) for n in range(4)}
+    [pile] = rows(found, names=called(found, **tags)).rows
+    assert (pile.whole(found), len(pile.named)) == (True, 4)
+
+
+def test_what_the_user_said_of_a_file_stays_said() -> None:
+    others = [f"{n + 1:02} Song {n}.mp3" for n in range(8, 12)]
+    found, _ = twelve(8, *others)
+    said_of = {
+        "single": [others[0]],
+        "asis": [others[1]],
+        "right": [others[2]],
+        "left": [others[3]],
+    }
+    for how, file in zip(said_of, others, strict=True):
+        piles = rows(found, names=called(found), says={how: [file]})
+        [pile] = piles.rows
+        assert file not in pile.names, how
+        assert not pile.whole(found), how
+    piles = rows(found, names=called(found), says={"to": {others[0]: "g-else"}})
+    assert others[0] not in piles.rows[0].names
+    # Heard unsurely, one joins the album its tags name, and none other.
+    unsure = {"recordings": ["x"], "how": "sound", "score": 0.5, "agrees": False, "tagged": None}
+    found["files"][others[2]] = {**unsure, "of": "g-one", "said": True}
+    found["files"][others[3]] = {**unsure, "of": "g-else", "said": True}
+    found["unknown"] = others[:2]
+    piles = rows(found, names=called(found, *others), says={})
+    assert sorted(piles.rows[0].named) == sorted(others[:3])
+    assert others[3] in piles.look
+
+
+def test_a_title_in_two_groups_goes_to_one() -> None:
+    first, _ = twelve(8, "12 Shared.mp3")
+    second = album(12, 8, "g-two")
+    for each in second["files"].values():
+        each["recordings"] = [f"b-{r}" for r in each["recordings"]]
+    second["albums"]["g-two"]["releases"] = {
+        "r-two": {**next(iter(second["albums"]["g-two"]["releases"].values())), "files": []}
+    }
+    both = {
+        "files": {**first["files"], **{f"b{n}": v for n, v in second["files"].items()}},
+        "albums": {**first["albums"], **second["albums"]},
+        "changes": {},
+        "unknown": ["12 Shared.mp3"],
+        "lists": first["lists"],
+    }
+    for name, each in list(both["files"].items()):
+        if name.startswith("b"):
+            both["albums"]["g-two"]["releases"]["r-two"]["files"].append(name)
+            each["of"] = "g-two"
+    titles = [f"Other {n}" for n in range(11)] + ["Shared"]
+    listed(both, "r-one", [*(f"Song {n}" for n in range(11)), "Shared"])
+    listed(both, "r-two", titles)
+    piles = rows(both, names=called(both))
+    shared = [p.key for p in piles.rows if "12 Shared.mp3" in p.names]
+    assert len(shared) == 1
+    assert len([p for p in piles.rows if p.named]) == 1
+
+
+def test_a_song_of_the_same_title_by_someone_else_stays() -> None:
+    found, _ = twelve(8, "Other Artist - Song 8.mp3", "recording-1.mp3")
+    own = {"recording-1.mp3": Own(title="Song 9", artist="Other Artist", track=10)}
+    piles = rows(found, names=called(found, **own))
+    [pile] = piles.rows
+    assert (pile.named, sorted(piles.look)) == (
+        frozenset(),
+        ["Other Artist - Song 8.mp3", "recording-1.mp3"],
+    )
+    # But called by the artist of the album it is the track.
+    found, _ = twelve(8, "Duo - Song 8.mp3")
+    [pile] = rows(found, names=called(found)).rows
+    assert pile.named == {"Duo - Song 8.mp3"}
+
+
+def test_a_song_heard_as_a_single_of_its_own_joins_the_album_it_is_called_as() -> None:
+    """Its sound is that of another recording, on no album enough of which is there."""
+    found, _ = twelve(11)
+    other = {**found["files"]["00.mp3"], "recordings": ["rec-single"], "of": "g-single"}
+    found["files"]["12 Song 11.mp3"] = {**other, "said": False}
+    one = next(iter(found["albums"]["g-one"]["releases"].values()))
+    found["albums"]["g-single"] = {
+        **found["albums"]["g-one"],
+        "title": "Song 11",
+        "first": "r-single",
+        "releases": {"r-single": {**one, "tracks": 1, "files": ["12 Song 11.mp3"]}},
+    }
+    [pile] = rows(found, names=called(found)).rows
+    assert pile.whole(found) and pile.named == {"12 Song 11.mp3"}
+    # Not where its own tags name that single.
+    found["files"]["12 Song 11.mp3"]["said"] = True
+    piles = rows(found, names=called(found))
+    assert (piles.rows[0].named, list(piles.ready)) == (frozenset(), ["12 Song 11.mp3"])
+
+
+def test_a_second_file_known_by_its_name_is_a_second_copy() -> None:
+    two = ["12 Song 11.flac", "12 Song 11.mp3"]
+    found, _ = twelve(11, *two)
+    tags = {two[0]: Own(length=180.0), two[1]: Own(length=181.0)}
+    sound = {two[0]: (True, 16, 44100, 900), two[1]: (True, 0, 44100, 320)}
+    piles = rows(found, names=called(found, **tags), sound=sound)
+    [pile] = piles.rows
+    assert (pile.whole(found), pile.twice, piles.look) == (True, {two[1]: two[0]}, [])
+    # The one that sounds better goes, whichever comes first; one much longer is another song.
+    turned = {two[0]: sound[two[1]], two[1]: sound[two[0]]}
+    piles = rows(found, names=called(found, **tags), sound=turned)
+    assert piles.rows[0].twice == {two[0]: two[1]}
+    tags[two[1]] = Own(length=300.0)
+    piles = rows(found, names=called(found, **tags), sound=sound)
+    assert (piles.rows[0].twice, piles.look) == ({}, [two[1]])
+
+
+def test_what_was_looked_up_for_its_name_is_still_known_by_that() -> None:
+    found, _ = twelve(11, "12 Song 11.mp3")
+    spot = {"file": "12 Song 11.mp3", "names": {"disc": 1, "track": 12}}
+    found["changes"]["r-one"] = [spot]
+    found["called"] = {"r-one": ["12 Song 11.mp3"]}
+    [pile] = rows(found, names=called(found)).rows
+    assert pile.whole(found) and pile.named == {"12 Song 11.mp3"}
+
+
+def test_an_album_of_two_recognised_files_and_six_named_is_a_group() -> None:
+    others = [f"{n + 1:02} Song {n}.mp3" for n in range(2, 8)]
+    found, _ = twelve(2, *others)
+    assert rows(found).rows == []
+    piles = rows(found, names=called(found))
+    [pile] = piles.rows
+    assert (pile.kind, len(pile.files), len(pile.named)) == (ALBUM, 8, 6)
+    assert (piles.singles, piles.to_do) == ([], 1)
+    # With one named file the group has three, as many as the profile asks; with four it hasn't.
+    found, _ = twelve(2, others[0])
+    assert said(rows(found, names=called(found))) == [("g-one", ASK, 3)]
+    few = rows(found, names=called(found), limits=Limits(files=4))
+    assert (few.rows, sorted(few.ready), few.look) == ([], ["00.mp3", "01.mp3"], [others[0]])
+
+
+def test_a_file_whose_track_the_library_has_is_already_there() -> None:
+    others = [f"{n + 1:02} Song {n}.mp3" for n in range(8, 12)]
+    found, _ = twelve(8, *others)
+    piles = rows(found, names=called(found), shelf={"rec9": {"g-one"}})
+    assert piles.already == [others[1]]
+    assert others[1] not in piles.rows[0].names
+    assert piles.look == []
+
+
+def test_an_ask_group_that_is_enough_by_now_is_an_album() -> None:
+    others = [f"{n + 1:02} Song {n}.mp3" for n in range(5, 8)]
+    found, _ = twelve(5, *others)
+    assert said(rows(found)) == [("g-one", ASK, 5)]
+    assert said(rows(found, names=called(found))) == [("g-one", ALBUM, 8)]
+    # A compilation is asked about all the same.
+    found = compiled(5)
+    found["unknown"] = ["07 Hit.mp3"]
+    listed(found, "r-hits", [f"Hit {n}" for n in range(10)])
+    assert said(rows(found, names=called(found))) == [("g-hits", ASK, 5)]
+
+
+STRAY = "Duo - 12 - Song 11.mp3"
+
+
+# A file its sound put on another album, though its name says otherwise ------------------------
+
+
+def with_a_stray(name: str = STRAY, **more: Any) -> dict[str, Any]:
+    """An album of twelve tracks of which eight are recognised, and a second album of twelve
+    whose twelfth file was put there by its sound, though it is called as the first's last."""
+    first, _ = twelve(8)
+    second = album(12, 11, "g-two")
+    for each in second["files"].values():
+        each["recordings"] = [f"b-{r}" for r in each["recordings"]]
+    row = {**next(iter(second["albums"]["g-two"]["releases"].values())), "files": []}
+    second["albums"]["g-two"]["releases"] = {"r-two": row}
+    both = {
+        "files": {**first["files"], **{f"b{n}": v for n, v in second["files"].items()}},
+        "albums": {**first["albums"], **second["albums"]},
+        "changes": {},
+        "unknown": [],
+        "lists": first["lists"],
+    }
+    for file, each in list(both["files"].items()):
+        if file.startswith("b"):
+            row["files"].append(file)
+            each["of"] = "g-two"
+    both["files"][name] = {
+        **next(iter(both["files"].values())),
+        "recordings": ["b-rec11"],
+        "of": "g-two",
+        "said": False,
+        "title": "Other 11",
+        **more,
+    }
+    row["files"].append(name)
+    listed(both, "r-two", [f"Other {n}" for n in range(12)])
+    for track in both["lists"]["r-two"]:
+        track["recording"] = f"b-{track['recording']}"
+    return both
+
+
+def test_a_file_its_sound_put_on_another_album_goes_where_its_name_says() -> None:
+    found = with_a_stray()
+    # As it is: the file is the twelfth track of the second album.
+    both = {p.key: p for p in rows(found).rows}
+    assert (len(both["g-one"].files), len(both["g-two"].files)) == (8, 12)
+    piles = rows(found, names=called(found))
+    first, second = (next(p for p in piles.rows if p.key == k) for k in ("g-one", "g-two"))
+    assert (first.key, len(first.files), first.named) == ("g-one", 9, frozenset({STRAY}))
+    assert (second.key, len(second.files), STRAY in second.names) == ("g-two", 11, False)
+    assert (piles.look, piles.singles) == ([], [])
+    assert (first.pairs() or {})[STRAY] == [1, 12]
+
+
+def test_a_file_stays_where_its_sound_put_it_unless_its_name_says_enough() -> None:
+    def where(found: dict[str, Any], **own: Own) -> tuple[int, int]:
+        both = {p.key: p for p in rows(found, names=called(found, **own)).rows}
+        return len(both["g-one"].files), len(both["g-two"].files)
+
+    # Its name holds the title its sound gave it.
+    found = with_a_stray()
+    found["files"][STRAY]["title"] = "Song 11"
+    assert where(found) == (8, 12)
+    # Its own tags name the song, the album or the user said where it goes.
+    for more in ({"agrees": True}, {"said": True}):
+        assert where(with_a_stray(STRAY, **more)) == (8, 12), more
+    found = with_a_stray()
+    claim = {"groups": {"g-two": {"files": [STRAY], "kind": ALBUM}}}
+    piles = rows(found, names=called(found), says=claim)
+    assert sorted(len(p.files) for p in piles.rows) == [8, 12]
+    for said_of in ("single", "asis", "left", "right"):
+        found = with_a_stray()
+        piles = rows(found, names=called(found), says={said_of: [STRAY]})
+        sizes = sorted(len(p.files) for p in piles.rows)
+        # A file said to be a single song, or left, is out of every group; not one found right.
+        assert sizes == ([8, 12] if said_of == "right" else [8, 11]), said_of
+        inside = any(STRAY in p.names for p in piles.rows)
+        assert inside is (said_of == "right")
+    # A name that says nothing, or not enough: a number and no more.
+    found = with_a_stray("recording-12.mp3")
+    own = Own(title="Song 11", track=12, length=180.0)
+    assert where(found, **{"recording-12.mp3": own}) == (8, 12)
+    found = with_a_stray("12.mp3")
+    assert where(found, **{"12.mp3": Own(length=180.0)}) == (8, 12)
+    # Another artist's song of the same name.
+    found = with_a_stray("Other Artist - Song 11.mp3")
+    assert where(found) == (8, 12)
+
+
+def test_the_same_file_is_never_in_two_groups_by_its_name() -> None:
+    found = with_a_stray()
+    piles = rows(found, names=called(found))
+    every = [n for p in piles.rows for n in p.names]
+    assert sorted(every) == sorted(set(every))
+
+
+# The cards count by names too -------------------------------------------------------------
+
+
+def test_the_cards_count_the_files_called_as_tracks() -> None:
+    others = [f"{n + 1:02} Song {n}.mp3" for n in range(8, 12)]
+    found, _ = twelve(8, *others)
+    [pile] = rows(found, names=called(found)).rows
+    assert len(pile.files) == 12
+    assert could_be(found, pile, [], {})[0]["has"] == 12
+    # Also where every version of the album was looked up.
+    version = laid.known(found, "g-one")
+    found["versions"] = {"g-one": {"versions": version, "album": found["albums"]["g-one"]}}
+    [pile] = rows(found, names=called(found)).rows
+    assert could_be(found, pile, [], {})[0]["has"] == 12
+    # Without names it is what it was.
+    found["versions"] = {}
+    [pile] = rows(found).rows
+    assert could_be(found, pile, [], {})[0]["has"] == 8
+
+
+def test_the_files_for_a_missing_track_come_in_the_order_they_are_likely() -> None:
+    from types import SimpleNamespace
+
+    from gexis_curator.sorting import _could_go
+
+    found, _ = twelve(8, "b.mp3", "a.mp3", "09 Song 8.mp3", "zz Song 8 live.mp3")
+    says = {"single": ["09 Song 8.mp3"]}
+    piles = rows(found, names=called(found), says=says)
+    [pile] = piles.rows
+    of = SimpleNamespace(each=found, piles=piles, sound={})
+    order = [f["file"] for f in _could_go(of, pile, 8)]  # type: ignore[arg-type]
+    # What is called as the track first, then the single songs, then the group's own, then
+    # the rest.
+    assert order[:4] == ["09 Song 8.mp3", "zz Song 8 live.mp3", "a.mp3", "b.mp3"]
+    assert order[4:] == sorted(pile.files)
+
+
+def test_files_on_their_way_are_counted_without_second_copies_that_stay() -> None:
+    from types import SimpleNamespace
+
+    from gexis_curator.loose_rows import LooseBook
+
+    detail = {
+        "asked": {"7": ["a.mp3", "a.flac"], "8": ["b.mp3"]},
+        "after": {"7": {"rest": [], "twice": {"a.flac": "a.mp3"}}, "6": {"twice": {"x": "y"}}},
+    }
+    me = SimpleNamespace(asked=lambda d: {"7": d["asked"]["7"]})
+    assert LooseBook._stay(me, detail) == {"a.flac"}  # type: ignore[arg-type]
+
+
+def test_the_tracks_a_release_misses_come_in_the_order_of_their_numbers() -> None:
+    found = {
+        "lists": {
+            "r": [
+                {"disc": 2, "track": 1, "title": "C", "length": 10.04, "recording": "c"},
+                {"disc": 1, "track": 3, "title": "B", "length": None, "recording": "b"},
+                {"disc": 1, "track": 1, "title": "A", "length": 5.0, "recording": "a"},
+            ]
+        }
+    }
+    missing = laid.missing_of(found, "k", "r", {(1, 1)})
+    assert missing is not None
+    assert [(m["disc"], m["track"], m["length"]) for m in missing] == [(1, 3, None), (2, 1, 10.0)]
+    assert laid.missing_of({"albums": {}}, "k", "r", set()) is None
+
+
+# A song that is on two albums of the folder -------------------------------------------------
+
+
+def on_two_albums(
+    shared: str, own: dict[str, Own] | None = None, mine: int = 7
+) -> tuple[dict[str, Any], Names]:
+    """An album of eight songs, and a compilation of seven whose third track is the album's
+    second song: the compilation's other songs are there too, and one file that is that song, as
+    called (shared)."""
+    mine_ = release("r-own", "g-own", "Own", date="1990", tracks=8)
+    hits = release("r-hits", "g-hits", "Hits", second=("Compilation",), date="2000", tracks=7)
+    songs = {f"{n + 1:02} Song {n}.mp3": f"own{n}" for n in range(8) if n != 1 and n <= mine}
+    songs |= {f"Hit {n}.mp3": f"hit{n}" for n in range(6)}
+    songs[shared] = "own1"
+    on = {f"own{n}": [mine_] for n in range(8)} | {f"hit{n}": [hits] for n in range(6)}
+    on["own1"] = [mine_, hits]
+    found = looked_at({f: {"recordings": [r], "album": None} for f, r in songs.items()}, on)
+    for song in found["files"].values():
+        # What its sound said it is.
+        song["title"] = {"own1": "Song 1"}.get(song["recordings"][0], song["recordings"][0])
+    found["lists"] = {
+        "r-own": [
+            {
+                "disc": 1,
+                "track": n + 1,
+                "title": f"Song {n}",
+                "artist": "Duo",
+                "recording": f"own{n}",
+                "length": 180.0,
+            }
+            for n in range(8)
+        ],
+        "r-hits": [
+            {
+                "disc": 1,
+                "track": n + 1,
+                "title": title,
+                "artist": "Duo" if title == "Song 1" else "Various",
+                "recording": "own1" if title == "Song 1" else f"hit{title[-1]}",
+                "length": 180.0,
+            }
+            for n, title in enumerate(
+                ["Hit 0", "Hit 1", "Song 1", "Hit 2", "Hit 3", "Hit 4", "Hit 5"]
+            )
+        ],
+    }
+    return found, called(found, **(own or {}))
+
+
+def where(found: dict[str, Any], names: Names, file: str) -> str | None:
+    """The group a file is on a track of."""
+    piles = rows(found, names=names)
+    return next((p.key for p in piles.rows if file in p.files), None)
+
+
+def test_a_song_on_two_albums_of_the_folder_goes_to_the_one_its_name_says() -> None:
+    called_as = "Duo - 02 - Song 1.mp3"
+    found, names = on_two_albums(called_as)
+    # As the compilation took it by its sound: the number is the album's, so is the artist.
+    assert [(p.key, len(p.files)) for p in rows(found, names=Names({})).rows] == [
+        ("g-hits", 7),
+        ("g-own", 7),
+    ]
+    assert where(found, names, called_as) == "g-own"
+    piles = rows(found, names=names)
+    [own] = [p for p in piles.rows if p.key == "g-own"]
+    assert (own.pairs() or {})[called_as] == [1, 2]
+    # The compilation keeps what is its own, and nothing is left over there.
+    [hits] = [p for p in piles.rows if p.key == "g-hits"]
+    assert (len(hits.files), hits.rest, called_as in hits.names) == (6, [], False)
+
+
+def test_a_song_on_two_albums_stays_on_the_compilation_that_its_name_says() -> None:
+    # Its number is the compilation's track, and its album tag names it.
+    called_as = "03 Song 1.mp3"
+    found, names = on_two_albums(called_as, {called_as: Own(album="Hits")})
+    assert where(found, names, called_as) == "g-hits"
+    # Its name says nothing to tell them by: as it was.
+    found, names = on_two_albums("Song 1.mp3")
+    assert where(found, names, "Song 1.mp3") == "g-hits"
+    # What the user said of it is said.
+    found, names = on_two_albums("Duo - 02 - Song 1.mp3")
+    mine = {"groups": {"g-hits": {"files": ["Duo - 02 - Song 1.mp3"], "kind": ASK}}}
+    piles = rows(found, names=names, says=mine)
+    assert (
+        next(p for p in piles.rows if p.key == "g-hits").names.count("Duo - 02 - Song 1.mp3") == 1
+    )
+
+
+def test_a_song_on_two_albums_goes_to_a_small_group_that_it_brings_to_as_many_as_asked() -> None:
+    called_as = "Duo - 02 - Song 1.mp3"
+    # Two songs of the album are there beside it: with it, three, as many as the profile asks.
+    found, names = on_two_albums(called_as, mine=2)
+    assert where(found, names, called_as) == "g-own"
+    # One song beside it is too few: it stays on the compilation, as it was.
+    found, names = on_two_albums(called_as, mine=0)
+    assert where(found, names, called_as) == "g-hits"
+
+
+# A song whose own title names another than its sound did ------------------------------------
+
+
+def titled_otherwise(against: int) -> dict[str, Any]:
+    """An album of nine songs all heard unsurely, of which these have a title of their own that
+    names another song."""
+    found = album(9, 9)
+    for n, each in enumerate(found["files"].values()):
+        each.update(score=0.9, against="Another" if n < against else "")
+        each["title"] = f"Song {n}"
+    return found
+
+
+def test_a_song_whose_own_title_names_another_is_never_in_a_group_by_its_sound() -> None:
+    found = titled_otherwise(2)
+    [pile] = rows(found).rows
+    # They are heard unsurely, and two of them are called otherwise: those two are to look at.
+    assert (len(pile.files), sorted(rows(found).look)) == (7, ["00.mp3", "01.mp3"])
+    # Where the user says they are right, they are.
+    piles = rows(found, says={"right": ["00.mp3", "01.mp3"]})
+    assert (len(piles.rows[0].files), piles.look) == (9, [])
+
+
+def test_where_a_third_of_an_albums_files_are_called_otherwise_it_is_another_language() -> None:
+    """Titles in the tags that are not those MusicBrainz has: no contradiction, as the sound says
+    the same of all of them."""
+    found = titled_otherwise(3)
+    piles = rows(found, limits=Limits(sure=50))
+    assert (len(piles.rows[0].files), piles.look) == (9, [])
+    # One fewer, and they are the contradiction.
+    found = titled_otherwise(2)
+    piles = rows(found, limits=Limits(sure=50))
+    assert (len(piles.rows[0].files), len(piles.look)) == (7, 2)

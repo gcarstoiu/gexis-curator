@@ -21,6 +21,7 @@ long match, and its requests count as ones the user waits for.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
 import json
 import logging
@@ -29,15 +30,26 @@ import os
 import re
 import sqlite3
 import statistics
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+import threading
+import time
+from collections import Counter
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
+from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
 
-from . import profiles
+from . import beside, profiles
 from .answers import worked_out
 from .arranging import settled
 from .body import (
@@ -53,14 +65,15 @@ from .body import (
 )
 from .checks import LOSSLESS, describe
 from .choosing import there
+from .counting import tally
 from .db import whole
-from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
+from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain, vanished
 from .keys import KeyService
 from .library import Libraries, disc_groups
 from .loose import Limits
 from .matching import FIELDS, LEFT_ALONE, NAMING, path_for
 from .outside import USER_AGENT
-from .piles import rows_of, said_since
+from .piles import said_since
 from .plugins import PluginService
 from .settings import Settings, asked
 from .sources import used
@@ -152,7 +165,7 @@ def is_stuck(found: Mapping[str, Any] | None) -> bool:
 
 
 # States in which an album is being looked up, edited or written.
-_UNDER_WAY = ("working", "editing", "applying")
+UNDER_WAY = ("working", "editing", "applying")
 # The newest match that is to leave an album alone, in its detail: the user picked a release
 # for it, used one or edited it after that match was asked for, and before it came to it.
 SPARED = "spared"
@@ -194,8 +207,11 @@ def place(found: Mapping[str, Any] | None, matched: bool) -> str:
         release = (found.get("chosen") or {}).get("release") or (found.get("brief") or {}).get(
             "release"
         )
-        # Written by hand with no release: it stays in Identify until the user adds it.
-        return "library" if release or detail.get("added") or matched else "identify"
+        # Written by hand with no release: it stays in Identify until the user adds it. Copied
+        # (decision 0092), it is the copy that waits there, in the library; the album it was
+        # copied from is in the library as far as that folder goes.
+        known = release or detail.get("added") or detail.get("copied") or matched
+        return "library" if known else "identify"
     return "library"
 
 
@@ -326,6 +342,11 @@ class Proposals:
         self.changed: Callable[[int | None], None] = _quiet
         # How many changes since the service started: two in one second are told apart.
         self.changes = 0
+        # How often what was found for each folder of loose tracks was written in this process:
+        # a folder worked out from it is kept while this is the same (loose_rows).
+        self.found_rev: dict[int, int] = {}
+        # The libraries whose changes a thread holds back until it has done (together).
+        self._quiet = threading.local()
 
     def touched(self, library: int) -> None:
         """Something the lists read beside the proposals changed: the copies the user keeps."""
@@ -337,8 +358,29 @@ class Proposals:
         self._told(library)
 
     def _told(self, library: int | None) -> None:
+        held: set[int | None] | None = getattr(self._quiet, "held", None)
+        if held is not None:
+            held.add(library)
+            return
         self.changes += 1
         self.changed(library)
+
+    @contextlib.contextmanager
+    def together(self) -> Iterator[None]:
+        """Many folders are changed one after the other: what they come to is told once, to
+        each library, when the last is done. Every telling makes each open page read its lists
+        again, and with a hundred folders that is a hundred times. Inside one already, the
+        outer one tells."""
+        if getattr(self._quiet, "held", None) is not None:
+            yield
+            return
+        self._quiet.held = set()
+        try:
+            yield
+        finally:
+            held, self._quiet.held = self._quiet.held, None
+            for library in sorted(held, key=lambda n: -1 if n is None else n):
+                self._told(library)
 
     def _of(self, proposal: int) -> int | None:
         """The library a proposal belongs to."""
@@ -390,6 +432,7 @@ class Proposals:
                     self._kept(int(row[0]), large, same),
                 ),
             )
+            self.found_rev[int(row[0])] = self.found_rev.get(int(row[0]), 0) + 1
         self._told(library)
 
     def _kept(self, proposal: int, large: dict[str, Any], same: list[str]) -> str | None:
@@ -462,6 +505,7 @@ class Proposals:
         self.conn.execute(
             "UPDATE proposal_parts SET sorted = ? WHERE id = ?", (json.dumps(found), proposal)
         )
+        self.found_rev[proposal] = self.found_rev.get(proposal, 0) + 1
 
     def choose(self, proposal: int, chosen: Mapping[str, Any]) -> None:
         """What is to be written for a folder sorted out."""
@@ -567,6 +611,7 @@ class Proposals:
                 " WHERE library_id = ? AND folder = ?",
                 [(key, json.dumps(value), library, folder) for folder, value in marks.items()],
             )
+        self.changes += 1
 
     def job_of(self, proposal: int) -> int | None:
         """The job that found an album's proposal, if one did."""
@@ -913,6 +958,32 @@ def _printed(_library: dict[str, Any]) -> tuple[dict[str, dict[str, str]], bool]
     return {}, False
 
 
+@dataclass(frozen=True)
+class Standing:
+    """What each album of a library counts as, by its folder (verdicts, counting.stand), how many
+    each chip counts (counting.tally), what it was made from (mark, ground) and when."""
+
+    mark: tuple[Any, ...]
+    rows: dict[str, dict[str, Any]]
+    count: Counter[str]
+    ground: _Ground
+    at: float = 0.0
+    took: float = 0.0
+
+
+# A library that took this many times as long to count as it took, isn't counted again at once.
+SPARE = 10
+
+
+def best_first(
+    copies: Sequence[dict[str, Any]], quality: Mapping[Any, tuple[int, int]]
+) -> list[dict[str, Any]]:
+    """Copies of one release, the one to keep first: one written already, else the one with
+    more of the release's tracks (a whole album before a part of it), then lossless, then the
+    higher bit rate."""
+    return sorted(copies, key=lambda m: (not m["written"], -len(m["tracks"]), *quality[m["id"]]))
+
+
 @dataclass
 class MatchService:
     proposals: Proposals
@@ -935,10 +1006,14 @@ class MatchService:
     picked: Callable[[int, str], bool] = lambda _library, _folder: False
     # The albums with damaged files, and what happens to them (damage.py, decision 0127).
     damaged: Callable[[int], Mapping[str, Any]] = lambda _library: {}
+    # A mark that changes with anything that changes what is damaged, or what happens to it.
+    damage_mark: Callable[[int], str] = lambda _library: ""
     # What is kept of folders of loose tracks (loose_rows.py); set the same way.
     book: LooseBook | None = None
-    # How many albums each library's Identify holds, with the mark it was worked out at.
-    _identify: dict[int, tuple[str, int]] = dataclass_field(default_factory=dict)
+    # What each library's albums count as, with all it was made of (standing).
+    _standing: dict[int, Standing] = dataclass_field(default_factory=dict)
+    # Re-entered: counting an album whose copy waits in the library its music goes to counts that.
+    _standing_lock: threading.RLock = dataclass_field(default_factory=threading.RLock)
     # What each match about to end found in other albums' folders (as_it_ends, gather).
     gathered: dict[int, dict[str, dict[str, Any]]] = dataclass_field(default_factory=dict)
     # Each library's facts for Home, with what they were read at (albums.library_facts).
@@ -948,6 +1023,9 @@ class MatchService:
     so_far: dict[tuple[int, str], tuple[dict[str, Any], dict[str, float]]] = dataclass_field(
         default_factory=dict
     )
+
+    # The look-ups that were taken up again because a file went meanwhile: by job and folder.
+    vanished: set[tuple[int, str]] = dataclass_field(default_factory=set)
 
     def store(self, library: int) -> Settings | None:
         """The settings a library's matches follow: its profile's (decision 0070)."""
@@ -995,6 +1073,8 @@ class MatchService:
             "silent": self.silent(library["id"], folder),
             # A folder holding two albums matched as one, as the user chose (decision 0077).
             "whole": folder in self.libraries.hinted(library["id"], "whole"),
+            # A folder the user says holds several albums: identified song by song.
+            "several": folder in self.libraries.hinted(library["id"], "several"),
             # Loose tracks kept together before (decision 0097): each looked at on its own.
             **self._collection(library["id"], folder),
             "limits": self.limits(library["id"]),
@@ -1249,13 +1329,22 @@ class MatchService:
             cands = full.get("candidates") or []
             shown = next((c for c in cands if c["release"] == release), cands[0] if cands else {})
             files = (self.libraries.album(library, b["folder"]) or {}).get("files") or []
+            extra = shown.get("extra_files") or []
+            if b["folder"] in loose:
+                # A file of a mixed folder that went already, or is on its way, is no one's to pull.
+                detail = full.get("detail") or {}
+                gone = {
+                    *(detail.get("done") or {}),
+                    *(f for fs in (detail.get("asked") or {}).values() for f in fs),
+                }
+                extra = [f for f in extra if f not in gone]
             albums.append(
                 {
                     "folder": b["folder"],
                     "release": shown.get("release"),
                     "title": shown.get("title"),
                     "artist": shown.get("artist"),
-                    "extra": shown.get("extra_files") or [],
+                    "extra": extra,
                     "missing": shown.get("missing") or [],
                     "heard": (full.get("detail") or {}).get("heard") or {},
                     "tags": {f["name"]: f["tags"] for f in files},
@@ -1276,17 +1365,19 @@ class MatchService:
             out[folder] = {"extra": paths, "release": by[folder]["release"], "heard": heard}
         return out
 
-    def pairs(self, library: int) -> None:
+    def pairs(self, library: int, only: Collection[str] | None = None) -> None:
         """Copies of one release that would be renamed into one folder (decision 0075), as
         the library's profile says, or as the user chose for them: the better copy moves
         and the other is left where it is (leave), the other gets a folder named after its
         format (apart), or both wait in Review (wait). The better copy: one written there
-        already, else lossless, else the higher bit rate. What a pair changed is put back
-        first, so a copy no longer paired waits as it did.
+        already, else the one with more tracks, then lossless, then the higher bit rate. What
+        a pair changed is put back first, so a copy no longer paired waits as it did.
 
         Told of after every pick, on the service's own thread, where every page waits for
         it: which albums share a folder is read from their briefs, and only those are read
-        whole. All of them were, some seconds with George's 1,131 (rc.27 findings)."""
+        whole. All of them were, some seconds with George's 1,131 (rc.27 findings). only: the
+        folders that were looked up; the pairs of others are as they were, and working them out
+        after every pick took a second with 1,600 albums."""
         mode = self.same(library)
         near: dict[tuple[str, Any], list[dict[str, Any]]] = {}
         for b in self.proposals.briefs(library):
@@ -1301,6 +1392,18 @@ class MatchService:
             if release:
                 where = bound[0] if bound and bound[0] is not None else b["folder"]
                 near.setdefault((where.casefold(), release), []).append(b)
+        if only is not None:
+            # Those a folder is in now, and those it was in before.
+            of = set(only)
+            near = {
+                k: each
+                for k, each in near.items()
+                if any(
+                    b["folder"] in of
+                    or not of.isdisjoint((b["detail"].get("pair") or {}).get("with") or ())
+                    for b in each
+                )
+            }
         if any(len(each) > 1 for each in near.values()):
             # Not with a copy that is gone, or in a recycle bin, as a check found: it is kept
             # for as long as it may come back. One written has gone on, out of a folder that
@@ -1370,7 +1473,7 @@ class MatchService:
     def _pair(self, library: int, copies: list[dict[str, Any]], mode: str) -> None:
         choice = next((m["choice"] for m in copies if m["choice"]), None) or mode
         quality = {m["id"]: self._quality(library, m) for m in copies}
-        ranked = sorted(copies, key=lambda m: (not m["written"], *quality[m["id"]]))
+        ranked = best_first(copies, quality)
         best = ranked[0]
         for m in copies:
             if m["written"]:
@@ -1407,17 +1510,22 @@ class MatchService:
         best: dict[str, Any],
         ranked: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        """A copy's changes kept apart: its folder named after its format, else numbered."""
-        album = self.libraries.album(library, m["folder"]) or {}
-        formats = sorted({str(f.get("format") or "").upper() for f in album.get("files") or []})
-        theirs = self.libraries.album(library, best["folder"]) or {}
-        best_formats = {str(f.get("format") or "").upper() for f in theirs.get("files") or []}
+        """A copy's changes kept apart: its folder named after its format, with a number where
+        another copy that is kept apart has that format too, else numbered by its rank."""
+
+        def formats_of(copy: dict[str, Any]) -> set[str]:
+            album = self.libraries.album(library, copy["folder"]) or {}
+            return {str(f.get("format") or "").upper() for f in album.get("files") or []}
+
+        best_formats = formats_of(best)
         place = ranked.index(m) + 1
-        mark = (
-            f" ({formats[0]})"
-            if len(formats) == 1 and formats[0] and formats[0] not in best_formats
-            else f" ({place})"
-        )
+        own = formats_of(m)
+        if len(own) == 1 and (kind := next(iter(own))) and kind not in best_formats:
+            # The copies before it that are named by the same format.
+            before = [o for o in ranked[1 : place - 1] if formats_of(o) == own]
+            mark = f" ({kind})" if not before else f" ({kind} {len(before) + 1})"
+        else:
+            mark = f" ({place})"
         changes = []
         for change in m["chosen"].get("changes") or []:
             path = change.get("path")
@@ -1439,6 +1547,99 @@ class MatchService:
             for folder in self.albums(library)
         }
 
+    def copies_now(
+        self, library: int, briefs: Iterable[Mapping[str, Any]]
+    ) -> dict[str, str | None]:
+        """Where the copy of each album of a folder an album's music comes from is in the
+        library now, by the album's folder; None where it is gone. The folder a copy was
+        made into is kept once (detail["copied"]): where that folder isn't in the library any
+        more, the album there that names the same release is taken for the copy, as after a
+        rename in the app or on the disk. One statement for the whole list: the library's
+        albums are read once, and its releases only if a copy is missing."""
+        asked = {
+            str(b["folder"]): b
+            for b in briefs
+            if b["detail"].get("copied")
+            and not any(k in b["detail"] for k in ("went_to", "loose", "put"))
+        }
+        source = self.libraries.found(library)
+        if not asked or source is None:
+            return {}
+        home = int(self.libraries.landing(source)["id"])
+        if home == library:
+            return {f: str(b["detail"]["copied"]) for f, b in asked.items()}
+        here = set(self.libraries.albums_in(home))
+        out: dict[str, str | None] = {
+            f: str(b["detail"]["copied"]) for f, b in asked.items() if b["detail"]["copied"] in here
+        }
+        gone = sorted(f for f in asked if f not in out)
+        if gone:
+            taken, own = set(out.values()), self.libraries.release_ids(library)
+            by_release: dict[str, list[str]] = {}
+            for folder, release in self.libraries.release_ids(home).items():
+                if folder not in taken and folder in here:
+                    by_release.setdefault(release, []).append(folder)
+            for each in gone:
+                names = asked[each]["brief"].get("release") or own.get(each)
+                same = by_release.get(str(names)) if names else None
+                out[each] = same.pop(0) if same else None
+        return out
+
+    def after_copy(self, library: int, briefs: Iterable[Mapping[str, Any]]) -> dict[str, list[str]]:
+        """The music that came into the folder an album was copied from after it was copied,
+        by the album's folder: its files now that it hadn't then (detail["went"]). One count
+        for the whole list; an album is read only where it has more files than it had."""
+        went = {
+            str(b["folder"]): b["detail"]["went"]
+            for b in briefs
+            if b["detail"].get("copied") and b["detail"].get("went") is not None
+        }
+        if not went:
+            return {}
+        counts = dict(
+            self.libraries.conn.execute(
+                "SELECT folder, COUNT(*) FROM files WHERE library_id = ? AND error IS NULL"
+                " GROUP BY folder",
+                (library,),
+            )
+        )
+        discs = self.libraries.discs(library)
+        out: dict[str, list[str]] = {}
+        for folder, names in went.items():
+            if sum(counts.get(p, 0) for p in discs.get(folder) or [folder]) <= len(names):
+                continue
+            album = self.libraries.album(library, folder) or {}
+            new = sorted(
+                f["name"]
+                for f in album.get("files") or []
+                if not f.get("error") and f["name"] not in set(names)
+            )
+            if new:
+                out[folder] = new
+        return out
+
+    def waiting_copy(self, library: int, folder: str) -> tuple[int, str] | None:
+        """The copy of an album of a folder an album's music comes from that waits in the
+        library's Identify, as the album was edited by hand: the library and the folder it
+        is in. None where there is none: it is in Library, or never was edited so."""
+        found = self.proposals.find(library, folder)
+        if found is None or found["state"] != "applied" or not found["detail"].get("copied"):
+            return None
+        source = self.libraries.found(library)
+        if source is None or not source.get("source_for"):
+            return None
+        asked = {
+            "folder": folder,
+            "detail": found["detail"],
+            "brief": {"release": (found.get("chosen") or {}).get("release")},
+        }
+        where = self.copies_now(library, [asked]).get(folder)
+        home = int(self.libraries.landing(source)["id"])
+        copy = self.proposals.find(home, where) if where else None
+        if where is None or copy is None or copy["state"] != "applied":
+            return None
+        return (home, where) if self.place_of(copy) == "identify" else None
+
     def place_of(self, found: Mapping[str, Any]) -> str:
         """Where one album is shown now (decision 0079), its files' state read from the index."""
         library, folder = int(found["library"]), str(found["folder"])
@@ -1446,29 +1647,118 @@ class MatchService:
         return place(found, self.libraries.matched(library, pieces))
 
     def places(self, library: int) -> dict[str, str]:
-        """Where each album of the library is shown, by its folder (decision 0079)."""
+        """Where each album of the library is shown, by its folder (decision 0079). Of what
+        each counts as where that is known, and never counted for this: the counting asks what
+        is kept beside a copy in Library, which asks for the places."""
+        kept = self._standing.get(library)
+        if kept is not None and kept.mark == self.standing_mark(library):
+            return {f: str(v["place"]) for f, v in kept.rows.items()}
         briefs = {p["folder"]: p for p in self.proposals.briefs(library)}
         return {
             folder: place(briefs.get(folder), named)
             for folder, named in self.named_releases(library).items()
         }
 
-    def to_identify(self, library: int, changed: str) -> int:
-        """How many albums Identify holds, for Waiting for you: worked out again only when a
-        proposal, a folder or a summary has changed since (the screens ask often)."""
-        key = f"{changed}#{self.libraries.summed(library)}"
-        kept = self._identify.get(library)
-        if kept is None or kept[0] != key:
-            beside = self.keeps(library)
-            places = self.places(library).items()
-            busy = {f for f, s in self.proposals.states(library).items() if s in _UNDER_WAY}
-            # Each album of a folder of loose tracks is one, and so are its single songs (0129),
-            # also while a job writes others of them.
-            rows = {f: rows_of(loose) for f, loose in self.proposals.loose_folders(library)}
-            there = [f for f, p in places if p == "identify" and (f not in busy or f in rows)]
-            kept = (key, sum(rows.get(f, 1) for f in there if f not in beside))
-            self._identify[library] = kept
-        return kept[1]
+    def _jobs_of(self, library: int) -> tuple[str, str, str]:
+        return (str(library), f"{library}:", f"{library};")
+
+    def standing_mark(self, library: int) -> tuple[Any, ...]:
+        """All the library's albums are made of, cheaply read: its proposals and its folders, and
+        those of the library its music goes to, the files left as they are, the hints, what is
+        damaged, its jobs, and the settings. As long as it is the same, so is what each album
+        counts as and what its row says; read on the loop, it is no more than a few small
+        queries."""
+        found = self.libraries.found(library)
+        home = int(self.libraries.landing(dict(found))["id"]) if found else library
+        # In each state, one that was cancelled or paused too; of any of the library's queues.
+        ended = self.jobs.conn.execute(
+            "SELECT state, COUNT(*), MAX(id), MAX(finished) FROM jobs"
+            " WHERE library = ? OR library >= ? AND library < ? GROUP BY state ORDER BY state",
+            self._jobs_of(library),
+        ).fetchall()
+        # Exactly what they are: the folders and files, as one text each.
+        fingerprints = tuple(
+            self.libraries.conn.execute(sql, (library,)).fetchone()[0]
+            for sql in (
+                "SELECT group_concat(folder || char(0) || name, char(1)) FROM"
+                " (SELECT folder, name FROM ignored WHERE library_id = ? ORDER BY folder, name)",
+                "SELECT group_concat(folder || char(0) || hint, char(1)) FROM"
+                " (SELECT folder, hint FROM folder_hints WHERE library_id = ?"
+                " ORDER BY folder, hint)",
+            )
+        )
+        return (
+            tuple(tuple(row) for row in ended),
+            self.proposals.counts(library)[1],
+            # Whose copies wait there to be added.
+            self.proposals.counts(home)[1],
+            fingerprints,
+            self.libraries.summed(library),
+            self.libraries.summed(home),
+            self.damage_mark(library),
+            # What the user set: the libraries, how each works, the profiles, with the names they
+            # give, their limits, and what happens to two copies of one release, and the rest.
+            self.threshold(library),
+            *(
+                repr(self.libraries.conn.execute(sql).fetchall())
+                for sql in (
+                    "SELECT * FROM libraries ORDER BY id",
+                    "SELECT * FROM library_profiles ORDER BY id",
+                    "SELECT * FROM settings ORDER BY key",
+                )
+            ),
+        )
+
+    def _running(self, library: int) -> bool:
+        return bool(
+            self.jobs.conn.execute(
+                "SELECT EXISTS (SELECT 1 FROM jobs WHERE state = 'running'"
+                " AND (library = ? OR library >= ? AND library < ?))",
+                self._jobs_of(library),
+            ).fetchone()[0]
+        )
+
+    def standing(self, library: int, exact: bool = False) -> Standing:
+        """What each album of the library counts as (counting.py), with what the lists need of
+        it: worked out once, by whoever asks first, for all that ask while nothing it is made of
+        changes (standing_mark). While a job of the library runs and changes it all the time,
+        what was worked out is good for ten times as long as that took, and is worked out once
+        more when the job has ended; exact: not so, for what must be as it is now."""
+        mark = self.standing_mark(library)
+        kept = self._standing.get(library)
+        if kept is not None and kept.mark == mark:
+            return kept
+        with self._standing_lock:
+            kept = self._standing.get(library)
+            if kept is not None and (
+                kept.mark == mark
+                or (
+                    not exact
+                    and kept.mark[0] == mark[0]
+                    and time.monotonic() - kept.at < SPARE * kept.took
+                    and self._running(library)
+                )
+            ):
+                return kept
+            began, mark = time.monotonic(), self.standing_mark(library)
+            made = self._worked_out(library, mark)
+            made = replace(made, at=began, took=time.monotonic() - began)
+            self._standing[library] = made
+            return made
+
+    def _worked_out(self, library: int, mark: tuple[Any, ...]) -> Standing:
+        found = self.libraries.found(library)
+        goes = found["mode"] if found and found["source_for"] else None
+        briefs = {p["folder"]: p for p in self.proposals.briefs(library)}
+        ground = _Ground(self, library, goes, briefs, light=True)
+        rows = {folder: ground.verdict(folder) for folder in self.albums(library)}
+        return Standing(mark, rows, tally(rows.values()), ground)
+
+    def to_identify(self, library: int, changed: str = "") -> int:
+        """How many albums Identify holds, for Waiting for you: what Home says to identify, and
+        those set aside or waiting for a choice (decision 0127)."""
+        count = self.standing(library).count
+        return count["todo"] + count["decide"] + count["aside"]
 
     def album_of(self, library: int) -> dict[str, str]:
         """Each disc folder joined into an album, and that album's folder (0076)."""
@@ -1623,6 +1913,12 @@ def _went_well(detail: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in detail.items() if k not in _FAILED}
 
 
+def _its_copy(detail: Mapping[str, Any]) -> dict[str, Any]:
+    """What links an album to the copy made of it, which looking at it again keeps: the files
+    it had then are what tells the music that came after."""
+    return {k: detail[k] for k in ("copied", "went", "behind") if detail.get(k) is not None}
+
+
 def match_hooks(service: MatchService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.found(job["params"]["library"])
@@ -1630,7 +1926,7 @@ def match_hooks(service: MatchService) -> Hooks:
             return {}
         state, spared = service.proposals.standing(library["id"], folder)
         gone = service.seen(library["id"], folder) is None
-        if gone or job["id"] <= spared or state in _UNDER_WAY:
+        if gone or job["id"] <= spared or state in UNDER_WAY:
             return {"leave": True}
         params = service.params(library, folder)
         # The threshold the match started with, though the setting changes meanwhile.
@@ -1667,7 +1963,7 @@ def match_hooks(service: MatchService) -> Hooks:
         if gathered:
             service.so_far.pop((library, folder), None)
         if outcome == "done" and (
-            detail.get("state") == LEFT_ALONE or (state in _UNDER_WAY and not gathered)
+            detail.get("state") == LEFT_ALONE or (state in UNDER_WAY and not gathered)
         ):
             # Something else is on it, such as one of Library's actions, which its result would
             # take the album from: it is looked up again once that is done (again).
@@ -1690,8 +1986,17 @@ def match_hooks(service: MatchService) -> Hooks:
                 # Its tracks couldn't be gathered: it waits as it did (decision 0078).
                 return {"state": before["state"] if before else "failed"}
         if outcome != "done":
-            if state not in _UNDER_WAY:
-                failed(job, folder, plain(str(detail)))
+            why = plain(str(detail))
+            if vanished(str(detail)):
+                # A file went while the folder was looked at: it is looked at once more, its files
+                # listed and read anew, and only then told.
+                why = "A file of it was moved or deleted while it was looked at."
+                detail = why
+                if (job["id"], folder) not in service.vanished and state not in UNDER_WAY:
+                    service.vanished.add((job["id"], folder))
+                    return {"state": "waiting"}
+            if state not in UNDER_WAY:
+                failed(job, folder, why)
             return detail
         typed: dict[str, Any] = {}
         said = {**service.before(library, folder).get("said", {}), **job["params"].get("said", {})}
@@ -1704,6 +2009,7 @@ def match_hooks(service: MatchService) -> Hooks:
         if detail.get("loose"):
             extra["loose"] = detail["loose"]
         extra["seen"] = service.libraries.signature(library, folder)
+        extra |= _its_copy(service.proposals.known(library, folder))
         each = detail.get("sorted")
         same = service.settled(library, folder, each) if each else None
         if same is not None:
@@ -1792,7 +2098,7 @@ def match_hooks(service: MatchService) -> Hooks:
 
     def again(job: dict[str, Any], folder: str) -> bool:
         state, spared = service.proposals.standing(job["params"]["library"], folder)
-        return state not in _UNDER_WAY and job["id"] > spared
+        return state not in UNDER_WAY and job["id"] > spared
 
     return Hooks(prepare=prepare, record=record, again=again)
 
@@ -1826,7 +2132,7 @@ def as_it_ends(service: MatchService) -> Callable[[Any, dict[str, Any]], Awaitab
         if job["kind"] not in ("match", "pick") or job["params"].get("library") is None:
             return
         library = int(job["params"]["library"])
-        service.pairs(library)
+        service.pairs(library, service.jobs.subjects(int(job["id"])))
         if job["kind"] == "match" and not job["params"].get("extras"):
             service.gathered[int(job["id"])] = await asyncio.to_thread(service.gathering, library)
 
@@ -1910,6 +2216,9 @@ def identify_after(service: MatchService) -> Callable[[Any, dict[str, Any]], Non
 
 # What of an album's detail a release looked up for it settles.
 _BY_PICK = ("asked_in", "changed", "changed_all")
+# What pairing left on an album, which another release picked for it ends: pairs() would put
+# its state back as it was before, and the pick, which Use writes, would not be there.
+_PAIRED = ("pair", "pair_was", "pair_chosen")
 # Why a release picked wasn't looked up, as the rest of a sentence.
 NO_SUCH = "there is no release by that link"
 
@@ -1956,12 +2265,13 @@ def pick_hooks(service: MatchService) -> Hooks:
                 back.pop("before_pick", None)  # no pick to undo
             typed = service.kept_for_next(library, folder, {}) if outcome != "done" else {}
             service.proposals.set_state(found["id"], was, {**back, **typed, "pick_error": why})
-            return {"state": was, "error": why}
+            # The reason is the unit's own where the pick failed (jobs.unit_finished).
+            return {"state": was, "error": why, "reason": why}
         candidates = found["candidates"]
         if not any(c["release"] == detail["candidate"]["release"] for c in candidates):
             candidates = [*candidates, detail["candidate"]]
         extra = {
-            **{k: v for k, v in found["detail"].items() if k not in _BY_PICK},
+            **{k: v for k, v in found["detail"].items() if k not in (*_BY_PICK, *_PAIRED)},
             **dict.fromkeys(("error", "pick_error", "look_failed", "apply_error")),
             "seen": service.libraries.signature(library, folder),
             **({"heard": detail["heard"]} if detail.get("heard") is not None else {}),
@@ -2009,7 +2319,7 @@ CANDIDATE = ("release", "source", "title", "artist", "year", "distance", "acoust
 # What the folders view shows of the release a row uses (decision 0073).
 SHOWN = (*CANDIDATE, "country", "tracks", "media", "missing_tracks")
 # The kept summary's make: one kept before it is made again when read.
-BRIEF_V = 2
+BRIEF_V = 3
 
 
 def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
@@ -2049,6 +2359,10 @@ def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
         "mapped": len(used.get("files") or []) if used else 0,
         # Those clearly another recording than the track they are on, which keep it from sure.
         "odd": list(used.get("odd") or []) if used else [],
+        # Of those, the files left out of what is written, which stay where they are.
+        "strangers": list(used.get("stays") or []) if used else [],
+        # Of the files that fit no track, those that are another file's track again: its number.
+        "copies": dict(used.get("copies") or {}) if used else {},
         "extra": (list(used.get("extra_files") or []) if used else [])
         # In a folder holding two albums, the files that fit neither (decision 0077).
         + [
@@ -2444,9 +2758,12 @@ async def folder_matches(request: web.Request) -> web.Response:
     return await worked_out(
         request,
         lambda: _matched(
-            service, library["id"], library["mode"] if library["source_for"] else None
+            service, library["id"], library["mode"] if library["source_for"] else None, False
         ),
         lasting=True,
+        # What it puts right is in the answer, and doesn't make the answer old.
+        prelude=lambda: _kept_up(service, library["id"]),
+        mark=lambda: service.standing_mark(library["id"]),
     )
 
 
@@ -2461,10 +2778,196 @@ def _in_doubt(found: Mapping[str, Any] | None) -> bool:
     )
 
 
-def _matched(service: MatchService, library: int, goes: str | None = None) -> dict[str, Any]:
-    """goes: how an album goes into the library its folder is kept for (decision 0092)."""
+def twins(
+    service: MatchService,
+    source: int,
+    briefs: Mapping[str, Mapping[str, Any]],
+    only: Collection[str] | None = None,
+) -> dict[str, str]:
+    """The albums of a library whose music goes into another that has their release already, in
+    a folder: each with that folder; only these. Not an album that was copied: its copy is
+    there."""
+    library = service.libraries.found(source)
+    if library is None or not library["copy_to"]:
+        return {}
+    home = int(service.libraries.landing(library)["id"])
+    if home == source:
+        return {}
+    where: dict[str, str] = {}
+    for held, named_release in sorted(service.libraries.release_ids(home).items()):
+        where.setdefault(named_release, held)
+    if not where:
+        return {}
+    named = service.libraries.release_by_folder(source)
+    out = {}
+    for folder in sorted({*briefs, *named} if only is None else only):
+        found = briefs.get(folder) or {}
+        if (found.get("detail") or {}).get("copied"):
+            continue
+        mine = (
+            found["brief"].get("release")
+            if found.get("state") in (*USABLE, "review", "left")
+            else None
+        )
+        release = mine or named.get(folder)
+        if release in where and _whole_there(service, source, folder, home, where[str(release)]):
+            out[folder] = where[str(release)]
+    return out
+
+
+def _tracks_of(service: MatchService, library: int, folder: str) -> list[dict[str, str]]:
+    """What the index has of an album's files, as beside.py tells tracks apart."""
+    album = service.libraries.album(library, folder) or {}
+    return [
+        beside.said_by(f["tags"], f.get("format"), folder.rpartition("/")[2])
+        for f in album.get("files") or ()
+        if not f.get("error")
+    ]
+
+
+def _whole_there(service: MatchService, source: int, folder: str, home: int, there: str) -> bool:
+    """Whether every track of an album is in the folder of the library it goes into that has its
+    release: where some aren't, it goes there, or waits for the user's choice if some are."""
+    mine = _tracks_of(service, source, folder)
+    return not mine or beside.how_many_there(mine, _tracks_of(service, home, there)) == len(mine)
+
+
+class _Ground:
+    """What a library says of its albums, read once for all of them: the one decision of where an
+    album is, what it came to and what it counts as (counting.py) that Identify's rows and the
+    numbers share. light: not what the library's folder holds of an album that stayed, which
+    only the row says."""
+
+    def __init__(
+        self,
+        service: MatchService,
+        library: int,
+        goes: str | None,
+        briefs: Mapping[str, Mapping[str, Any]],
+        light: bool = False,
+    ) -> None:
+        self.service, self.library, self.goes, self.briefs = service, library, goes, briefs
+        self.light = light
+        libraries = service.libraries
+        self.whole = libraries.hinted(library, "whole")
+        # Whether each album's files name a release: with its state, where it is shown (0079).
+        self.releases = service.named_releases(library)
+        self.keeps = service.keeps(library)
+        self.damaged = service.damaged(library)
+        self.stayed = service.jobs.stayed(library) if goes else {}
+        self.stay = libraries.hinted(library, "stay")
+        self.copies = service.copies_now(library, briefs.values()) if goes else {}
+        # The albums whose release the library they go into has already, in a folder.
+        self.twin = twins(service, library, briefs) if goes else {}
+        self.home = int((libraries.landing(libraries.found(library) or {}) or {}).get("id", 0))
+        self._homes: dict[str, str] | None = None
+
+    def stuck(
+        self, found: Mapping[str, Any] | None, folder: str, going: bool
+    ) -> dict[str, Any] | None:
+        """Why an album asked to be written, or to go into the library, wasn't (0105); and
+        what the one in its folder there is, if one is (0108)."""
+        why = self._why_not(found, folder, going)
+        if why and why["at"] and not self.light:
+            named = self.service.libraries.album(self.home, why["at"])
+            files = [f for f in (named or {}).get("files") or [] if not f.get("error")]
+            formats = sorted({str(f.get("format") or "").upper() for f in files} - {""})
+            why["there"] = {"files": len(files), "formats": formats}
+        return why
+
+    def _why_not(
+        self, found: Mapping[str, Any] | None, folder: str, going: bool
+    ) -> dict[str, Any] | None:
+        if is_stuck(found):
+            detail = (found or {})["detail"]
+            return {
+                "why": detail["apply_error"],
+                "code": detail.get("apply_code") or "other",
+                "at": detail.get("apply_at") or "",
+                **({"part": True} if detail.get("apply_part") else {}),
+            }
+        if not going or folder not in self.stayed or (found and found["state"] in UNDER_WAY):
+            return None
+        return dict(zip(("why", "code", "at"), self.stayed[folder], strict=True))
+
+    def verdict(self, folder: str) -> dict[str, Any]:
+        """What the screens need of an album to tell what it is (counting.stand), and what it
+        came to."""
+        found = self.briefs.get(folder)
+        brief = (found or {}).get("brief") or {}
+        detail = (found or {}).get("detail") or {}
+        where = place(found, self.releases.get(folder, False))
+        # Where its copy is in the library now, if one was made; gone, it is ready again.
+        copied, gone = detail.get("copied"), False
+        if self.goes and copied and folder in self.copies:
+            copied = self.copies[folder]
+            gone = copied is None
+        # Edited by hand and copied: its copy waits in the library's Identify to be added.
+        waits = False
+        if (
+            self.goes
+            and copied
+            and found
+            and found["state"] == "applied"
+            and not brief.get("release")
+        ):
+            if self._homes is None:
+                self._homes = self.service.places(self.home)
+            waits = self._homes.get(copied) == "identify"
+        hurt = self.damaged.get(folder)
+        return {
+            "proposal": found["id"] if found else None,
+            "state": found["state"] if found else "new",
+            # Identify or Library, and an album written by hand with no release, which stays in
+            # Identify until the user adds it (decision 0079).
+            "place": where,
+            # Identified and still to go into the library, moved or copied; and the album its
+            # copy is there (decision 0092).
+            "goes": self.goes if where == "library" and not copied else None,
+            "stuck": self.stuck(found, folder, where == "library" and not copied),
+            "copied": copied,
+            # Its copy was made and is no longer in the library: it can be copied again.
+            "copy_gone": gone,
+            "copy_waits": waits,
+            "hand": bool(found and found["state"] == "applied" and not brief.get("release")),
+            # Single tracks of many albums (decision 0097): of how many, where known.
+            "loose": detail.get("loose") if folder not in self.whole else None,
+            "named": self.releases.get(folder, False),
+            "release": brief.get("chosen") or brief.get("top"),
+            # Two copies of one release bound for one folder (decision 0075).
+            "pair": detail.get("pair"),
+            # Kept beside a copy in Library, as the user chose (decision 0087).
+            "keeps": folder in self.keeps,
+            "stays": folder in self.stay,
+            "whole": folder in self.whole,
+            # Where the library has its release already, so that it would stay (0108).
+            "in_library": self.twin.get(folder),
+            # Its damaged files, what happens to it, and how many of them are set aside
+            # (decision 0127); there is nothing to choose where nothing goes anywhere.
+            "damage": {
+                "files": len(hurt.files),
+                "worst": hurt.worst,
+                "how": hurt.how if self.goes else None,
+                "aside": len(hurt.names) if self.goes else 0,
+            }
+            if hurt is not None
+            else None,
+        }
+
+
+def _kept_up(service: MatchService, library: int) -> None:
+    """The rows of the library's mixed folders put right, as the list is asked for."""
     if service.book is not None and (here := service.libraries.found(library)) is not None:
         service.book.keep_up(here)
+
+
+def _matched(
+    service: MatchService, library: int, goes: str | None = None, keep: bool = True
+) -> dict[str, Any]:
+    """goes: how an album goes into the library its folder is kept for (decision 0092). keep:
+    the mixed folders' rows are put right first (_kept_up), unless that was done before."""
+    if keep:
+        _kept_up(service, library)
     names = service.libraries.named(library)
     briefs = {p["folder"]: p for p in service.proposals.briefs(library)}
     discs = service.libraries.discs(library)
@@ -2476,11 +2979,7 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
         for piece in pieces
     }
     leave = service.libraries.hinted(library, "leave")
-    whole = service.libraries.hinted(library, "whole")
-    # Whether each album's files name a release: with its state, where it is shown (0079).
-    releases = service.named_releases(library)
-    keeps = service.keeps(library)
-    damaged = service.damaged(library)
+    ground = _Ground(service, library, goes, briefs)
     ignored = service.libraries.ignored(library)
     # The files that don't play, by folder: those that can't be read, and the others.
     silent: dict[str, list[tuple[bool, str]]] = {}
@@ -2499,39 +2998,9 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
             if kind == unread
         ]
 
-    stayed = service.jobs.stayed(library) if goes else {}
-    stay = service.libraries.hinted(library, "stay")
+    # Music that came into a folder after it was copied.
+    came = service.after_copy(library, briefs.values()) if goes else {}
     rows = []
-
-    home = int(
-        (service.libraries.landing(service.libraries.found(library) or {}) or {}).get("id", 0)
-    )
-
-    def stuck(found: Mapping[str, Any] | None, folder: str, going: bool) -> dict[str, Any] | None:
-        """Why an album asked to be written, or to go into the library, wasn't (0105); and
-        what the one in its folder there is, if one is (0108)."""
-        why = _why_not(found, folder, going)
-        if why and why["at"]:
-            named = service.libraries.album(home, why["at"])
-            files = [f for f in (named or {}).get("files") or [] if not f.get("error")]
-            formats = sorted({str(f.get("format") or "").upper() for f in files} - {""})
-            why["there"] = {"files": len(files), "formats": formats}
-        return why
-
-    def _why_not(
-        found: Mapping[str, Any] | None, folder: str, going: bool
-    ) -> dict[str, Any] | None:
-        if is_stuck(found):
-            detail = (found or {})["detail"]
-            return {
-                "why": detail["apply_error"],
-                "code": detail.get("apply_code") or "other",
-                "at": detail.get("apply_at") or "",
-                **({"part": True} if detail.get("apply_part") else {}),
-            }
-        if not going or folder not in stayed or (found and found["state"] in _UNDER_WAY):
-            return None
-        return dict(zip(("why", "code", "at"), stayed[folder], strict=True))
 
     for folder in sorted(service.albums(library), key=lambda f: f.casefold()):
         pieces = discs.get(folder) or []
@@ -2544,7 +3013,7 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
         found = briefs.get(folder)
         brief = (found or {}).get("brief") or {}
         detail = (found or {}).get("detail") or {}
-        where = place(found, releases.get(folder, False))
+        verdict = ground.verdict(folder)
         rows.append(
             {
                 "folder": folder,
@@ -2560,26 +3029,22 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                 # And those that can be read, and stop early or are damaged (decision 0113).
                 "broken": listed(pieces or [folder], bool(pieces), unread=False),
                 "formats": named.get("formats") or [],
-                "proposal": found["id"] if found else None,
-                "state": found["state"] if found else "new",
-                # Identify or Library, and an album written by hand with no release, which
-                # stays in Identify until the user adds it (decision 0079).
-                "place": where,
-                # Identified and still to go into the library, moved or copied; and the album
-                # its copy is there (decision 0092).
-                "goes": goes if where == "library" and not detail.get("copied") else None,
-                "stuck": stuck(found, folder, where == "library" and not detail.get("copied")),
-                "copied": detail.get("copied"),
-                "hand": bool(found and found["state"] == "applied" and not brief.get("release")),
-                # Single tracks of many albums (decision 0097): of how many, where known.
-                "loose": detail.get("loose") if folder not in whole else None,
-                "named": releases.get(folder, False),
-                "release": brief.get("chosen") or brief.get("top"),
+                **verdict,
+                # Its files that came into its folder after it was copied.
+                "after": came.get(folder, []),
                 "candidates": bool(brief.get("top")),
                 "to": [folder if w is None else w for w in brief.get("to") or []],
                 "mapped": brief.get("mapped", 0),
                 "extra": brief.get("extra") or [],
                 "odd": brief.get("odd") or [],
+                # Whether AcoustID was asked, and how many of its files it knew.
+                "sound": {
+                    "asked": bool(detail.get("acoustid")),
+                    "known": detail.get("recordings") or 0,
+                },
+                "strangers": brief.get("strangers") or [],
+                # Of the files on no track, those that are a second copy of one: which.
+                "copies": brief.get("copies") or {},
                 # Why it wasn't found, written or edited, the last time it was tried.
                 "error": detail.get("error")
                 or detail.get("apply_error")
@@ -2608,23 +3073,7 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                     {**part, "to": [folder if w is None else w for w in part["to"]]}
                     for part in brief.get("parts") or []
                 ],
-                "whole": folder in whole,
-                # Copies of one release bound for one folder (decision 0075).
-                "pair": detail.get("pair"),
                 "chose": bool(detail.get("pair_choice")),
-                # Kept beside a copy in Library, as the user chose (decision 0087).
-                "keeps": folder in keeps,
-                "stays": folder in stay,
-                # Its damaged files, what happens to it, and how many of them are set aside
-                # (decision 0127); there is nothing to choose where nothing goes anywhere.
-                "damage": {
-                    "files": len(hurt.files),
-                    "worst": hurt.worst,
-                    "how": hurt.how if goes else None,
-                    "aside": len(hurt.names) if goes else 0,
-                }
-                if (hurt := damaged.get(folder)) is not None
-                else None,
             }
         )
     at = {r["folder"]: r for r in rows}
@@ -2655,12 +3104,17 @@ async def folder_hint(request: web.Request) -> web.Response:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     folder, hint, on = body["folder"], body["hint"], body["on"]
-    if hint in ("leave", "whole"):
+    if hint in ("leave", "whole", "several"):
         # An album's tracks in other folders left where they are, or gathered again (0078):
         # the next match of the album says what it is then.
         if folder not in service.albums(library["id"]):
             return refuse("folder", UNEXPECTED, 422)
         service.libraries.hint(library["id"], folder, hint, on)
+        if on and hint in ("whole", "several"):
+            # One album, or several: the user has said the one, and so not the other.
+            service.libraries.hint(
+                library["id"], folder, "several" if hint == "whole" else "whole", False
+            )
         return web.json_response({"folders": [folder]})
     if hint == "stay":
         # An album that couldn't go into the library left where it is, and no longer listed
@@ -2826,7 +3280,9 @@ async def choose_pair(request: web.Request) -> web.Response:
     if found is None:
         return refuse("not found", NO_PROPOSAL, 404)
     pair = found["detail"].get("pair")
-    if body["how"] not in SAME or not pair or pair.get("mode") != "wait":
+    # A copy left as it is can always be copied beside the other.
+    only_left = body["how"] == "apart" and found["state"] == "left"
+    if body["how"] not in SAME or not pair or (pair.get("mode") != "wait" and not only_left):
         return refuse("pair", UNEXPECTED, 422)
     library = found["library"]
     for b in service.proposals.briefs(library):

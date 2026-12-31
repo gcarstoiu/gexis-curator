@@ -15,13 +15,13 @@ import { match, loadProposals } from './matching.svelte.js';
  *   damage?: { files: number, worst: number, how: 'waits' | 'copy' | 'tracks' | 'release' | null, aside: number } | null,
  *   unread: string[], broken?: string[], proposal: number | null, state: string, place: 'identify' | 'library', hand: boolean, named: boolean,
  *   release: Shown | null, candidates: boolean, to: string[], mapped: number,
- *   extra: string[], error: string | null, undo: boolean, pieces: string[], piece_files: number[], apart: string | null,
+ *   extra: string[], copies: Record<string, number>, error: string | null, undo: boolean, pieces: string[], piece_files: number[], apart: string | null,
  *   pulls: { folder: string, file: string, track: number | null }[],
  *   gives: { to: string, title: string, file: string, track: number | null, into: string }[], leave: boolean,
  *   parts: { release: Shown, to: string[], mapped: number }[], whole: boolean,
- *   changed?: number, changed_all?: boolean, pick_failed?: string | null, look_failed?: string | null, odd?: string[],
- *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean, keeps?: boolean, stays?: boolean,
- *   goes?: 'move' | 'copy' | null, copied?: string | null, stuck?: { why: string, code: string, at: string, part?: boolean, there?: { files: number, formats: string[] } } | null, loose?: import('./mixed.svelte.js').Loose | null }} FolderRow
+ *   changed?: number, changed_all?: boolean, pick_failed?: string | null, look_failed?: string | null, odd?: string[], sound?: { asked: boolean, known: number }, strangers?: string[],
+ *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean, keeps?: boolean, stays?: boolean, in_library?: string | null,
+ *   goes?: 'move' | 'copy' | null, copied?: string | null, copy_gone?: boolean, copy_waits?: boolean, after?: string[], stuck?: { why: string, code: string, at: string, part?: boolean, there?: { files: number, formats: string[] } } | null, loose?: import('./mixed.svelte.js').Loose | null }} FolderRow
  */
 
 // The rows as they came, replaced whole and never changed one by one: following each field of
@@ -46,19 +46,28 @@ export const folders = $state({
 export const CHIP_OF = {
   new: 'new', looking: 'new', waiting: 'new',
   sure: 'sure', picked: 'sure',
-  pick: 'pick', clash: 'pick', left: 'pick',
-  none: 'none', failed: 'none',
+  pick: 'pick', clash: 'pick',
+  none: 'none', failed: 'failed',
   loose: 'loose',
   // Being looked up, written or copied, or waiting its turn: nothing is asked of it (0105).
   working: 'way', writing: 'way', editing: 'way', going: 'way',
   edited: 'edited',
-  kept: 'kept', stays: 'kept',
+  // A copy left as it is (0075) is no longer to do either.
+  kept: 'kept', stays: 'kept', left: 'kept',
   // Identified, and still to go into the library from the folder its music comes from (0092).
   ready: 'ready',
   // Asked for, and couldn't be written or copied: it says why (0105).
   stuck: 'stuck',
   done: 'done',
+  copyhand: 'done',
 };
+
+/** The chip a row counts under: one copied before, whose copy has left the library, has its own.
+ *  @param {FolderRow} r */
+export function chipOf(r) {
+  const kind = stateOf(r);
+  return kind === 'ready' && r.copy_gone ? 'gone' : CHIP_OF[kind];
+}
 
 /** What a row of Identify shows, from its proposal's state. @param {FolderRow} r */
 export function stateOf(r) {
@@ -66,6 +75,8 @@ export function stateOf(r) {
   // way with nothing else to do; or left as it is, as all of it is in Library or was left.
   if (r.place === 'identify' && r.loose?.piles && ['review', 'applying'].includes(r.state))
     return r.loose.piles.length || r.loose.loose ? 'loose' : r.loose.on ? 'going' : 'stays';
+  // Edited by hand and copied: the copy waits in the library's Identify, and the folder stays as it is.
+  if (r.place === 'library' && !r.goes && r.copy_waits) return 'copyhand';
   if (r.place === 'library' && !r.goes) return 'done';
   if (r.place === 'library' && (r.state === 'applying' || r.state === 'editing')) return 'going';
   // Left where it is, as the user chose for one that couldn't go (0105).
@@ -104,7 +115,7 @@ export function identifyCounts(rows, held = (r) => r.damage?.how === 'waits' || 
   /** @type {Record<string, number>} */
   const out = { todo: 0, all: 0, done: 0, unread: 0, decide: 0 };
   for (const r of rows) {
-    const chip = CHIP_OF[stateOf(r)];
+    const chip = chipOf(r);
     out.unread += r.unread.length + (r.broken?.length ?? 0);
     if (!['done', 'kept', 'way'].includes(chip) && held(r)) {
       out.decide += r.damage?.how === 'waits' ? 1 : 0;
@@ -121,7 +132,7 @@ export function identifyCounts(rows, held = (r) => r.damage?.how === 'waits' || 
     out[chip] = (out[chip] ?? 0) + 1;
     if (['done', 'kept', 'way'].includes(chip)) continue;
     out.all += 1;
-    if (chip !== 'ready' && !(chip === 'stuck' && r.place === 'library')) out.todo += 1;
+    if (!['ready', 'gone'].includes(chip) && !(chip === 'stuck' && r.place === 'library')) out.todo += 1;
   }
   return out;
 }
@@ -184,6 +195,14 @@ export async function discsApart(folder, on) {
  *  album to match again comes back. @param {string} folder @param {boolean} on */
 export async function asOne(folder, on) {
   const result = await api(`/api/libraries/${current()?.id ?? 0}/hints`, { folder, hint: 'whole', on });
+  await loadFolders();
+  return result;
+}
+
+/** A folder said to hold several albums (on): it is identified song by song, as a mixed
+ *  folder; or taken back (off). The folder to identify again comes back. @param {string} folder @param {boolean} on */
+export async function asSeveral(folder, on) {
+  const result = await api(`/api/libraries/${current()?.id ?? 0}/hints`, { folder, hint: 'several', on });
   await loadFolders();
   return result;
 }

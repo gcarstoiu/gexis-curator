@@ -182,3 +182,81 @@ async def test_counts_and_undo_are_asked_of_an_index_alone(tmp_path: Path) -> No
         plan = " ".join(str(r[3]) for r in conn.execute(f"EXPLAIN QUERY PLAN {query}"))
         assert "COVERING INDEX" in plan, plan
     conn.close()
+
+
+async def _counted_app(
+    aiohttp_client: ClientMaker,
+    conn: sqlite3.Connection,
+    calls: list[str],
+    state: dict[str, Any],
+) -> Client:
+    """/rows, with a prelude that writes to the database and a mark the test sets."""
+    app = web.Application(middlewares=[compressed])
+    app[ANSWERS_KEY] = Answers(conn)
+
+    def prelude() -> None:
+        calls.append("prelude")
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('prelude', ?)", (str(len(calls)),)
+        )
+        conn.commit()
+
+    def work() -> Mapping[str, Any]:
+        calls.append("work")
+        return {"n": state["n"]}
+
+    async def rows(request: web.Request) -> web.Response:
+        return await worked_out(
+            request,
+            work,
+            lasting=True,
+            prelude=prelude if state.get("prelude") else None,
+            mark=(lambda: state["mark"]) if "mark" in state else None,
+        )
+
+    app.router.add_get("/rows", rows)
+    return await aiohttp_client(app)
+
+
+async def test_what_the_prelude_writes_doesnt_make_its_own_answer_old(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path / "curator.db")
+    calls: list[str] = []
+    client = await _counted_app(aiohttp_client, conn, calls, {"n": 1, "prelude": True})
+    first = await client.get("/rows")
+    second = await client.get("/rows")
+    assert calls == ["prelude", "work"] and first.headers["ETag"] == second.headers["ETag"]
+    # Something else written: the answer is worked out again, prelude first.
+    conn.execute("INSERT INTO settings (key, value) VALUES ('other', '1')")
+    conn.commit()
+    await client.get("/rows")
+    assert calls == ["prelude", "work", "prelude", "work"]
+
+
+async def test_an_answer_with_the_same_mark_outlives_other_writes(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path / "curator.db")
+    calls: list[str] = []
+    state: dict[str, Any] = {"n": 1, "mark": "a"}
+    client = await _counted_app(aiohttp_client, conn, calls, state)
+    first = await client.get("/rows")
+    for n in range(3):
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, '1')", (f"other{n}",))
+        conn.commit()
+        again = await client.get("/rows", headers={"If-None-Match": first.headers["ETag"]})
+        assert again.status == 304
+    assert calls == ["work"]
+    # The mark changes with what the answer is made of: it is worked out again.
+    state["mark"], state["n"] = "b", 2
+    conn.execute("INSERT INTO settings (key, value) VALUES ('what it is made of', '1')")
+    conn.commit()
+    changed = await client.get("/rows", headers={"If-None-Match": first.headers["ETag"]})
+    assert (
+        changed.status == 200 and (await changed.json()) == {"n": 2} and calls == ["work", "work"]
+    )
+    # And is kept under the new mark.
+    conn.execute("INSERT INTO settings (key, value) VALUES ('late', '1')")
+    conn.commit()
+    assert (await client.get("/rows")).status == 200 and calls == ["work", "work"]

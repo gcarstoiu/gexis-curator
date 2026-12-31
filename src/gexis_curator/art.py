@@ -36,7 +36,6 @@ import logging
 import os
 import re
 import time
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,7 +44,7 @@ from urllib.parse import quote, urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from . import fanart, theaudiodb
+from . import covering, fanart, theaudiodb
 from .apply import APPLY_KEY, queue_cover
 from .applying import dimensions
 from .artists import (
@@ -74,7 +73,7 @@ from .artists import (
 )
 from .body import NO_ALBUM, NO_ARTIST, NO_LIBRARY, UNEXPECTED, album_is, read_json, refuse
 from .checks import describe
-from .editing import UPLOADS_KEY
+from .editing import UPLOADS_KEY, release_and_group
 from .editing import _cover as editing_cover
 from .folders import COVER_IMAGES
 from .jobs import SCHEDULER_KEY
@@ -183,33 +182,58 @@ ART_KEY = web.AppKey("art", ArtService)
 async def _json(
     client: ClientSession, url: str, name: str, headers: dict[str, str] | None = None, **params: str
 ) -> Any:
-    """A service's JSON answer; None when it has nothing (404)."""
-    try:
-        async with client.get(
-            url, params=params or None, headers=headers, timeout=ClientTimeout(total=30)
-        ) as response:
-            if response.status == 404:
-                return None
-            if response.status in (401, 403):
-                raise Unanswered(
-                    "refused its key: check it in Settings → Services and keys."
-                    if headers
-                    else f"refused the request (HTTP {response.status}). Try again later."
-                )
-            if response.status != 200:
-                raise Unanswered(
-                    f"answered with an error (HTTP {response.status}). Try again later."
-                )
-            return await response.json(content_type=None)
-    except ClientError, TimeoutError:
-        raise Unanswered("couldn’t be reached. Try again later.") from None
-    except ValueError:
-        raise Unanswered("gave an answer the curator can’t read. Try again later.") from None
+    """A service's JSON answer; None when it has nothing (404). A busy or silent service is
+    asked once more, as Refresh asks (covering.ask)."""
+    for left in reversed(range(covering.TIMES)):
+        try:
+            async with client.get(
+                url, params=params or None, headers=headers, timeout=ClientTimeout(total=30)
+            ) as response:
+                if response.status == 404:
+                    return None
+                if response.status in (401, 403):
+                    raise Unanswered(
+                        "refused its key: check it in Settings → Services and keys."
+                        if headers
+                        else f"refused the request (HTTP {response.status}). Try again later."
+                    )
+                if response.status in covering.AGAIN and left:
+                    continue
+                if response.status != 200:
+                    raise Unanswered(
+                        f"answered with an error (HTTP {response.status}). Try again later."
+                    )
+                return await response.json(content_type=None)
+        except ClientError, TimeoutError:
+            if left:
+                continue
+            raise Unanswered("couldn’t be reached. Try again later.") from None
+        except ValueError:
+            raise Unanswered("gave an answer the curator can’t read. Try again later.") from None
+    raise Unanswered("couldn’t be reached. Try again later.")
+
+
+class Unread(Exception):
+    """A picture a service offers couldn't be fetched just now: it is busy, or silent."""
+
+
+class Refused(Exception):
+    """A picture a service offers that can't be used: too large, or not a JPEG or PNG."""
+
+
+class Offered(list[dict[str, Any]]):
+    """The pictures a service offered; unread: how many it listed that couldn't be fetched;
+    refused: how many it gave that can't be used, so that a service that has pictures only of
+    that kind isn't said to have none."""
+
+    unread = 0
+    refused = 0
 
 
 async def _picture(service: ArtService, client: ClientSession, url: str) -> dict[str, Any] | None:
     """A picture offered, fetched once and kept a day: its key, size and bytes; None when it
-    isn't a JPEG or PNG on its service's own hosts, or is too large."""
+    isn't on its service's own hosts; Refused when it isn't a JPEG or PNG, or is too large;
+    Unread when the service didn't give it."""
     if not service.allowed(url):
         return None
     key = hashlib.sha256(url.encode()).hexdigest()[:32]
@@ -217,17 +241,19 @@ async def _picture(service: ArtService, client: ClientSession, url: str) -> dict
     if path is None:
         try:
             async with client.get(url, timeout=ClientTimeout(total=60)) as response:
+                if response.status in (429, *range(500, 600)):
+                    raise Unread
                 if response.status != 200 or not service.allowed(str(response.url)):
                     return None
                 data = bytearray()
                 async for chunk in response.content.iter_chunked(65536):
                     data += chunk
                     if len(data) > LARGEST:
-                        return None
+                        raise Refused
         except ClientError, TimeoutError:
-            return None
+            raise Unread from None
         if dimensions(bytes(data)) is None:
-            return None
+            raise Refused
         path = service.keep(key, bytes(data))
     data_now = path.read_bytes()
     size = dimensions(data_now)
@@ -249,14 +275,22 @@ async def _offer(
     source: str,
     wanted: Sequence[tuple[str, str, str, Mapping[str, Any] | None]],
 ) -> list[dict[str, Any]]:
-    """Each picture wanted, (address, kind, note, credit), fetched and described."""
-    out: list[dict[str, Any]] = []
+    """Each picture wanted, (address, kind, note, credit), fetched and described; a service
+    that listed pictures and didn't give them is counted (Offered.unread)."""
+    out = Offered()
     seen: set[str] = set()
     for url, kind, note, credit in wanted:
         if url in seen or len(out) >= MOST:
             continue
         seen.add(url)
-        found = await _picture(service, client, url)
+        try:
+            found = await _picture(service, client, url)
+        except Unread:
+            out.unread += 1
+            continue
+        except Refused:
+            out.refused += 1
+            continue
         if found is None:
             continue
         entry = {**found, "source": source, "kind": kind, "note": note, "credit": credit}
@@ -389,44 +423,13 @@ async def fetch_address(request: web.Request) -> web.Response:
 # ── Covers ────────────────────────────────────────────────────────────────────────────
 
 
-def _ids(album: dict[str, Any]) -> tuple[str | None, str | None]:
-    """The album's MusicBrainz release and release group, as most of its files carry them."""
-
-    def most(field_name: str) -> str | None:
-        found = Counter(
-            str(f["tags"].get(field_name) or "")
-            for f in album["files"]
-            if not f.get("error") and f["tags"].get(field_name)
-        )
-        value = found.most_common(1)[0][0] if found else ""
-        return value if _UUID.match(value) else None
-
-    return most("mb_albumid"), most("mb_releasegroupid")
-
-
 def _release(
     request: web.Request, library: int, album: dict[str, Any]
 ) -> tuple[str | None, str | None]:
-    """The release and release group covers are looked for by: the ones waiting in the
-    preview for the album, which applying writes, else the ones its files carry. An album
-    matched but not yet applied has no IDs in its files (George's rc.13 findings)."""
+    """The release and release group covers are looked for by (editing.release_and_group, as
+    Refresh does): the ones waiting in the preview for the album, else its files'."""
     waiting = request.app[MATCH_KEY].proposals.find(library, album["folder"])
-    chosen = (waiting or {}).get("chosen") or {}
-    release = str(chosen.get("release") or "")
-    if not _UUID.match(release):
-        return _ids(album)
-    group = next(
-        (
-            str(c.get("release_group") or "")
-            for c in (waiting or {}).get("candidates") or []
-            if str(c.get("release")) == release
-        ),
-        "",
-    )
-    in_files, files_group = _ids(album)
-    if not _UUID.match(group):
-        group = (files_group or "") if in_files == release else ""
-    return release, group or None
+    return release_and_group(waiting, album["files"])
 
 
 def _cover_sources(
@@ -636,7 +639,14 @@ async def cover_art(request: web.Request) -> web.Response:
             got = await _audiodb_covers(service, client, str(group), str(keys.get("theaudiodb")))
     except Unanswered as why:
         return refuse("unanswered", str(why), 502)
-    return web.json_response({"candidates": _largest(got)})
+    unread, refused = getattr(got, "unread", 0), getattr(got, "refused", 0)
+    return web.json_response(
+        {
+            "candidates": _largest(got),
+            **({"unread": unread} if unread else {}),
+            **({"refused": refused} if refused else {}),
+        }
+    )
 
 
 async def cover_file(request: web.Request) -> web.StreamResponse:
@@ -1072,7 +1082,9 @@ async def artist_art(request: web.Request) -> web.Response:
     except Unanswered as why:
         return refuse("unanswered", str(why), 502)
     # The web's as its search ranks them: the largest there is seldom the one looked for.
-    return web.json_response({"candidates": got if source == "web" else _largest(got)})
+    unread, refused = getattr(got, "unread", 0), getattr(got, "refused", 0)
+    said = {**({"unread": unread} if unread else {}), **({"refused": refused} if refused else {})}
+    return web.json_response({"candidates": got if source == "web" else _largest(got), **said})
 
 
 async def _keep_artist(

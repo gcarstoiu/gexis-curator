@@ -744,3 +744,79 @@ async def test_own_pictures_replaced_in_two_folders_both_come_back(
     await idle(client)
     assert files_in(band)["folder.jpg"][0] == b"the first of the user's"
     assert not list(service.staging.glob("*.own"))
+
+
+async def test_put_back_of_a_run_takes_back_only_what_that_run_wrote(
+    client: Client, tmp_path: Path
+) -> None:
+    """A picture chosen by hand stays when the sheet of a later Artist pictures run puts its
+    files back; so do files of another run."""
+    band = tmp_path / "music" / "Band"
+    await uploaded(client, BAND, drawn(10))
+    mine = (band / "artist.jpg").read_bytes()
+    assert mine == drawn(10)
+    started = await client.post("/api/libraries/1/artists/look-up", json={})
+    run = (await started.json())["job"]["id"]
+    await idle(client)
+    assert (band / "artist.nfo").is_file()
+    number = (await listed(client))[BAND]["id"]
+    back = await client.post(
+        "/api/libraries/1/artists/put-back", json={"artists": [number], "run": run}
+    )
+    assert back.status == 202
+    await idle(client)
+    assert not (band / "artist.nfo").exists()
+    assert (band / "artist.jpg").read_bytes() == mine
+    # Nothing is left of that run to put back: another press says so, and the picture stays.
+    again = await client.post(
+        "/api/libraries/1/artists/put-back", json={"artists": [number], "run": run}
+    )
+    assert again.status == 409
+    assert (band / "artist.jpg").read_bytes() == mine
+
+
+async def test_put_back_of_a_run_brings_back_what_it_replaced(
+    client: Client, tmp_path: Path
+) -> None:
+    """A later choice replaced the curator's own picture and biography file: putting that run
+    back gives them back as they were, not nothing."""
+    band = tmp_path / "music" / "Band"
+    await client.post("/api/libraries/1/artists/look-up", json={})
+    await idle(client)
+    picture, text = (band / "artist.jpg").read_bytes(), (band / "artist.nfo").read_text()
+    said = await uploaded(client, BAND, drawn(10), "&bio=TheAudioDB")
+    assert (band / "artist.jpg").read_bytes() == drawn(10)
+    number = (await listed(client))[BAND]["id"]
+    back = await client.post(
+        "/api/libraries/1/artists/put-back",
+        json={"artists": [number], "run": said["job"]["id"]},
+    )
+    assert back.status == 202
+    await idle(client)
+    assert (band / "artist.jpg").read_bytes() == picture
+    assert (band / "artist.nfo").read_text() == text
+
+
+async def test_put_back_of_a_run_of_an_earlier_version_leaves_what_was_chosen(
+    client: Client, tmp_path: Path
+) -> None:
+    """A run that kept no record of its own (an earlier version): only files written within
+    its time, and never one chosen by hand."""
+    band = tmp_path / "music" / "Band"
+    await uploaded(client, BAND, drawn(10))
+    await asyncio.sleep(2.2)
+    started = await client.post("/api/libraries/1/artists/look-up", json={})
+    run = (await started.json())["job"]["id"]
+    await idle(client)
+    service = client.app[ARTISTS_KEY]
+    found = service.artists.all(1)[BAND]
+    service.artists.set(
+        found["id"], found["state"], {k: v for k, v in found["detail"].items() if k != "runs"}
+    )
+    back = await client.post(
+        "/api/libraries/1/artists/put-back", json={"artists": [found["id"]], "run": run}
+    )
+    assert back.status == 202
+    await idle(client)
+    assert not (band / "artist.nfo").exists()
+    assert (band / "artist.jpg").read_bytes() == drawn(10)

@@ -4,6 +4,7 @@ a folder beside it by itself, the same release only as asked, and Rename never p
 albums into one folder."""
 
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,9 +15,15 @@ from test_unread import SILENCE, ClientMaker, idle, posted, rows, said, service
 from gexis_curator.library import SERVICE_KEY
 
 
-def album(folder: Path, release: str | None, kind: str = "mp3", edition: str = "") -> None:
+def album(
+    folder: Path,
+    release: str | None,
+    kind: str = "mp3",
+    edition: str = "",
+    numbers: Sequence[int] = (1, 2),
+) -> None:
     folder.mkdir(parents=True)
-    for n in (1, 2):
+    for n in numbers:
         path = folder / f"{n:02d} Song {n}.{kind}"
         shutil.copyfile(SILENCE / f"silence.{kind}", path)
         media = MediaFile(str(path))

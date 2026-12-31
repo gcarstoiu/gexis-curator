@@ -648,6 +648,10 @@ async def test_loose_tracks_get_no_tracks_and_may_give_one(client: Client) -> No
     other = {**near, "release": "same", "extra_files": [], "missing": [lacking]}
     keep(1, "Same", "review", [other], None, {"heard": {}}, None)
     assert {f: g["extra"] for f, g in service.gathering(1).items()} == {"Same": ["Hard/09.mp3"]}
+    # Not a file of the mixed folder that went already, or is on its way to a job.
+    for gone in ({"done": {"09.mp3": 5}}, {"asked": {"6": ["09.mp3"]}}):
+        keep(1, "Hard", "review", [near], None, {**loose, **gone}, None, {"groups": []})
+        assert service.gathering(1) == {}, gone
 
 
 async def test_a_folder_of_two_albums_shows_both_and_each_can_be_picked(client: Client) -> None:
@@ -1005,3 +1009,49 @@ async def albums_of(client: Client) -> list[dict[str, Any]]:
         "albums"
     ]
     return listed
+
+
+async def test_a_file_that_goes_while_its_folder_is_looked_at_is_tried_once_more(
+    client: Client,
+) -> None:
+    """No path and no errno on a row: the folder is looked at again once, then told in words."""
+    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    make(Path(library["folder"]) / "North" / "01.mp3", title="tmp", album="North")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    service = client.app[MATCH_KEY]
+    hooks = match_hooks(service)
+    assert hooks.record is not None and hooks.again is not None
+    job = {"id": 99, "params": {"library": 1}}
+    error = "FileNotFoundError: [Errno 2] No such file or directory: '/music/North/08 Song.mp3'"
+    assert hooks.record(job, "North", "failed", error) == {"state": "waiting"}
+    assert hooks.again(job, "North")
+    assert service.proposals.find(1, "North") is None
+    told = hooks.record(job, "North", "failed", error)
+    assert told == "A file of it was moved or deleted while it was looked at."
+    found = service.proposals.find(1, "North")
+    assert found is not None and found["detail"]["error"] == told
+
+
+async def test_the_reason_of_a_failed_pick_is_the_jobs(client: Client) -> None:
+    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    make(Path(library["folder"]) / "North" / "01.mp3", title="tmp", album="North")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await client.post("/api/libraries/1/match", json={"folders": ["North"]})
+    await idle(client)
+    service = client.app[MATCH_KEY]
+    hooks = pick_hooks(service)
+    assert hooks.record is not None
+    job = {"id": 98, "params": {"library": 1}}
+    told = hooks.record(job, "North", "failed", "RuntimeError: MusicBrainz is busy")
+    assert told["reason"] == "MusicBrainz is busy"
+    # What the job keeps of a unit that failed with it.
+    service.jobs.conn.execute("DELETE FROM jobs")
+    number = service.jobs.add("1:you", "pick", ["North"], {"library": 1})
+    service.jobs.unit_finished(number, 0, "failed", told)
+    made = service.jobs.get(number)
+    assert made is not None and made["units"]["failed"] == 1
+    assert service.jobs.results(number)[0]["error"] == "MusicBrainz is busy"
+    found = service.proposals.find(1, "North")
+    assert found is not None and found["detail"]["pick_error"] == "MusicBrainz is busy"

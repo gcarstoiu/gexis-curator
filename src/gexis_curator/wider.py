@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -20,6 +20,13 @@ NEAR = 0.25
 # Of how many files it is asked which releases they are on, spread over the folder: the album
 # most of them share, where asking for every file would cost a request each.
 SOUNDED = 4
+# Of how many files a folder's sound is asked whether it is mixed (mixed), one page each.
+SAMPLE = 8
+# Of a folder no release was found for (mixed): how many times SAMPLE files at most are asked for,
+# and from what share (of 100) of those asked one album is the folder's, or none is.
+ENOUGH, SHARE, SPLIT = 6, 65, 40
+# Fewest files that say anything of a folder: of its sample, or among those a release leaves over.
+SEVERAL = 3
 # How many pages of a recording's releases, and of an album's editions (500 tracks a page).
 SOUND_PAGES = 3
 EDITION_PAGES = 2
@@ -172,7 +179,114 @@ def spread(names: Sequence[str], count: int) -> list[str]:
     return [names[i * (len(names) - 1) // (count - 1)] for i in range(count)]
 
 
-def by_sound(ask: Asked, heard: Mapping[str, Sequence[str] | None]) -> list[Group]:
+class Known:
+    """MusicBrainz's answers about a folder's recordings, kept: each recording's albums are
+    asked for once, and again only for more pages than were asked before."""
+
+    def __init__(self, ask: Asked) -> None:
+        self.ask = ask
+        self.kept: dict[str, tuple[int, dict[str, Group]]] = {}
+
+    def albums(self, recording: str, pages: int = 20) -> dict[str, Group]:
+        pages_before, found = self.kept.get(recording) or (0, {})
+        if pages > pages_before:
+            found = self.ask.albums(recording, pages)
+            self.kept[recording] = (pages, found)
+        return found
+
+    def get(self, path: str, **params: Any) -> dict[str, Any]:
+        return self.ask.get(path, **params)
+
+
+Ask = Asked | Known
+
+
+def _groups(
+    ask: Ask, heard: Mapping[str, Sequence[str] | None], names: Sequence[str]
+) -> dict[str, set[str]]:
+    """The albums of each of these files: those of the first of its recordings that is on any."""
+    out: dict[str, set[str]] = {}
+    for name in names:
+        for recording in (heard[name] or [])[:HEARD]:
+            if found := ask.albums(recording, 1):
+                out[name] = set(found)
+                break
+    return out
+
+
+def mixed(
+    ask: Ask,
+    heard: Mapping[str, Sequence[str] | None],
+    files: int,
+    on_best: Collection[str] | None,
+    best_group: str | None = None,
+) -> bool:
+    """Whether a folder is mixed by what AcoustID heard of its files, where its tags don't
+    say. Of at least half of its files known, a spread of SAMPLE are asked for their albums:
+    mixed where no album has half of them; or where the nearest release (its recordings
+    on_best, its album best_group) explains it in part: at least 3 files and a fifth of all
+    are recordings that aren't on it, and no one album holds the files on it and those. Which
+    is no album with bonus tracks, nor a box, whose group holds all."""
+    known = sorted(name for name, recordings in heard.items() if recordings)
+    if len(known) * 2 < files:
+        return False
+    on = on_best or ()
+
+    def held(names: Sequence[str]) -> dict[str, set[str]]:
+        out = _groups(ask, heard, names)
+        for name, groups in out.items():
+            # Where a recording is on too many releases for one page, its album may be missing.
+            if best_group and set(heard[name] or []) & set(on):
+                groups.add(best_group)
+        return out
+
+    sample = held(spread(known, SAMPLE))
+    if len(sample) < SEVERAL:
+        return False
+    count = Counter(group for groups in sample.values() for group in groups)
+    if max(count.values(), default=0) * 2 < len(sample):
+        return True
+    if on_best is None:
+        return _by_most(held, known, sample)
+    left = [name for name in known if not set(heard[name] or []) & set(on)]
+    if len(left) < SEVERAL or len(left) * 5 < files:
+        return False
+    more = held(spread(left, SOUNDED))
+    every = [*sample.values(), *more.values()]
+    return not set.intersection(*every)
+
+
+def _by_most(
+    held: Callable[[Sequence[str]], dict[str, set[str]]],
+    known: Sequence[str],
+    sample: Mapping[str, set[str]],
+) -> bool:
+    """Whether a folder no release was found for is mixed, where the first SAMPLE files of it
+    fall on one album by half: unless one album holds at least half of all the files AcoustID
+    knows, which is the album to offer. More are asked for, each file once, until it is clear
+    which; by then the share of those asked says it, or nothing is left to ask."""
+    tried = set(spread(known, SAMPLE))
+    answers = dict(sample)
+    while True:
+        top = max(Counter(g for groups in answers.values() for g in groups).values(), default=0)
+        if top * 2 >= len(known):
+            return False
+        left = [name for name in known if name not in tried]
+        if (top + len(left)) * 2 < len(known):
+            return True
+        if len(tried) >= ENOUGH * SAMPLE:
+            return top * 2 < len(tried)
+        if len(tried) >= 2 * SAMPLE:
+            if top * 100 >= SHARE * len(tried):
+                return False
+            if top * 100 <= SPLIT * len(tried):
+                return True
+        more = spread(left, SAMPLE)
+        tried.update(more)
+        answers.update(held(more))
+
+
+def by_sound(ask: Ask, heard: Mapping[str, Sequence[str] | None]) -> list[Group]:
     """The albums most of the files AcoustID recognised are on, the likeliest first."""
     known = sorted(name for name, recordings in heard.items() if recordings)
     asked = spread(known, SOUNDED)
@@ -230,7 +344,7 @@ def credited(release: Mapping[str, Any]) -> str:
     )
 
 
-def by_names(ask: Asked, artist: str, album: str, files: int) -> list[Group]:
+def by_names(ask: Ask, artist: str, album: str, files: int) -> list[Group]:
     """The albums whose names are nearly these: a letter missing, doubled or swapped. Those
     with as many tracks as there are files come first of the ones as near."""
     album = re.sub(r"\s*[(\[][^()\[\]]*[)\]]\s*$", "", album) or album
@@ -259,15 +373,25 @@ def by_names(ask: Asked, artist: str, album: str, files: int) -> list[Group]:
     )
 
 
-def editions(ask: Asked, group: str, pages: int = EDITION_PAGES) -> tuple[list[Any], int]:
-    """An album's releases with their tracks, as MusicBrainz lists them, and how many it has."""
+def editions(
+    ask: Ask,
+    group: str,
+    pages: int = EDITION_PAGES,
+    status: str | None = None,
+    labels: bool = True,
+) -> tuple[list[Any], int]:
+    """An album's releases with their tracks, as MusicBrainz lists them, and how many it has.
+    status: only those of that status; labels: with their labels, which a list of versions
+    doesn't show."""
     out: list[Any] = []
     total = 0
+    inc = f"recordings+media+artist-credits{'+labels' if labels else ''}+release-groups"
     for _ in range(pages):
         found = ask.get(
             "release",
             **{"release-group": group},
-            inc="recordings+media+artist-credits+labels+release-groups",
+            **({"status": status} if status else {}),
+            inc=inc,
             limit=PAGE,
             offset=len(out),
         )

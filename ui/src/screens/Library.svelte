@@ -16,6 +16,7 @@
   import LoadingCard from './shared/LoadingCard.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
   import EmptyNotice from './shared/EmptyNotice.svelte';
+  import { down } from '../lib/live.svelte.js';
   import EditSheet from './shared/EditSheet.svelte';
   import Held from './shared/Held.svelte';
   import BulkEditSheet from './shared/BulkEditSheet.svelte';
@@ -44,6 +45,7 @@
   import { runs, sawRun, goesOn, ofRefresh } from '../lib/runs.svelte.js';
   import RefreshSheet from './library/RefreshSheet.svelte';
   import { refresh, findRefresh, unseen, over, news, percent } from '../lib/refresh.svelte.js';
+  import { holdOnLibrary } from '../lib/jobs.svelte.js';
   import OneActionSheet from './library/OneActionSheet.svelte';
   import { COLOR, ACTIONS, icon, couldUse } from '../lib/actions.js';
   import { folded } from '../lib/search.js';
@@ -153,7 +155,9 @@
     if (!want || !library || !albums.loaded || albums.library !== library.id) return;
     untrack(() => {
       albums.open = null;
-      openHere({ album: want, from: 'Library' });
+      // Always an album, or the reason why not.
+      if (albums.list.some((a) => a.folder === want)) openHere({ album: want, from: 'Library' });
+      else say('That album isn’t in the library now: it was renamed, moved or removed since.');
     });
   });
   // An action's sheet Home's To do asked for (decision 0083), for every album identified
@@ -399,6 +403,7 @@
   $effect(() => {
     const a = album;
     void a?.state;
+    void down.back; // read again once the curator is back
     if (!a) return;
     untrack(() => {
       if (release?.folder !== a.folder) openTrack = null;
@@ -644,7 +649,7 @@
   {#if renewed}
     <button type="button" class="lb-run" onclick={() => (refreshing = { of: null })}>
       <span class="lb-actico" style="background: {COLOR.refresh}26;">{@html icon('refresh')}</span>
-      <span class="lb-runtext"><strong>{renewed.state === 'going' ? 'Refreshing' : 'Refreshed'} {over(renewed)}</strong><em>{renewed.state === 'going' ? `${percent(renewed)}%` : `${renewed.state === 'stopped' ? 'stopped · ' : ''}${news(renewed).toLocaleString('en-GB')} new`}</em></span>
+      <span class="lb-runtext"><strong>{renewed.state === 'going' ? 'Refreshing' : 'Refreshed'} {over(renewed)}</strong><em>{renewed.state === 'going' ? [`${percent(renewed)}%`, holdOnLibrary(refresh.library, refresh.group)].filter(Boolean).join(' · ') : `${renewed.state === 'stopped' ? 'stopped · ' : ''}${news(renewed).toLocaleString('en-GB')} new`}</em></span>
       <span class="lb-runopen">Open</span>
     </button>
   {/if}
@@ -683,7 +688,7 @@
         <div class="cq-stack" style="gap: 6px;">
           <h1 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{titled(album)}</h1>
           {#if credited.length > 1}<AlbumArtists folder={album?.folder ?? ''} title={album?.title ?? ''} part="credits" open={byArtist} />{:else if album.artist}<button type="button" class="lb-artistlink" onclick={() => byArtist()}>{album.artist}</button>{:else}<span class="cq-hint">No artist tag</span>{/if}
-          <span class="cq-hint">{[album.year, album.genre, count(album.files, 'track'), minutes(album.seconds), album.formats.join(', ')].filter(Boolean).join(' · ')}</span>
+          <span class="cq-hint" style="overflow-wrap: anywhere;">{[album.year, album.genre, count(album.files, 'track'), minutes(album.seconds), album.formats.join(', ')].filter(Boolean).join(' · ')}</span>
         </div>
         <div class="cq-stack" style="gap: 6px;">
           <span class="lb-tag {said?.cls}">{said?.tag}</span>

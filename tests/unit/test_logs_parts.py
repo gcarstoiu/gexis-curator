@@ -354,3 +354,9 @@ def test_14_days_at_most_50_mb_in_parts(
     assert (
         pipeline.entries(limit=1)[0][0]["message"] == "entry 199 with some words to fill the parts"
     )
+
+
+def test_a_key_of_one_letter_is_hidden_where_it_stands_alone() -> None:
+    hide("Q")
+    assert cleaned("key Q refused") == "key [key] refused"
+    assert cleaned("Queen's Quarry") == "Queen's Quarry"

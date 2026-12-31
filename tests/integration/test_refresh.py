@@ -204,7 +204,7 @@ async def test_a_larger_cover_is_written_and_undone(made: Made, tmp_path: Path) 
     assert came["kept"] == [] and came["same"] == {}
     # Asked again, it is the one there is.
     again = await curator.run("covers", "Tide")
-    assert curator.result(again)["state"] == "nothing"
+    assert curator.result(again)["state"] == "nothing", curator.result(again)
     assert curator.came(again) == {"changes": [], "kept": [], "same": {"cover": 1}}
     await curator.undo(job)
     assert curator.snapshot() == before
@@ -224,7 +224,13 @@ async def test_a_cover_that_doesnt_take_its_place_isnt_written(
     before = curator.snapshot()
     job = await curator.run("covers", "Tide")
     assert curator.result(job)["state"] == "nothing"
-    assert curator.came(job) == {"changes": [], "kept": [], "same": {"cover": 1}}
+    # What the source has is the same, or worse; where it has none, the run says that instead.
+    # Smaller than the album's own, it says that its own is larger and stays; the same is the same.
+    smaller = theirs is not None and theirs[1] < 600
+    same = {"cover": 1} if theirs and not smaller else {}
+    larger = {"larger": {"cover": 1}} if smaller else {}
+    assert curator.came(job) == {"changes": [], "kept": [], "same": same, **larger}
+    assert curator.result(job)["says"]["state"] == ("same" if theirs else "none")
     assert curator.snapshot() == before
     # It had no proposal, and has none.
     assert curator.proposals.find(1, "Tide") is None
@@ -354,7 +360,8 @@ async def test_a_larger_cover_in_the_tracks_stays(made: Made, tmp_path: Path) ->
     curator = await made()
     before = curator.snapshot()
     job = await curator.run("covers", "Tide")
-    assert curator.came(job)["same"] == {"cover": 1}
+    assert curator.came(job)["larger"] == {"cover": 1}
+    assert curator.came(job)["same"] == {}
     assert curator.snapshot() == before
 
 
@@ -497,7 +504,7 @@ async def test_what_was_typed_stays_unless_told_otherwise(made: Made, tmp_path: 
     assert set(curator.found()["detail"]["hand"]) == {"label", "original_year", "title"}
     # What nothing but the typed differs in has nothing new.
     again = await curator.run("tags", "Tide")
-    assert curator.result(again)["state"] == "nothing"
+    assert curator.result(again)["state"] == "nothing", curator.result(again)
     assert len(curator.came(again)["kept"]) == 1 and curator.came(again)["same"] == {}
     mine = await curator.run("tags", "Tide", mine=True)
     assert curator.tag("title") == ["Ebb", "Flow"]

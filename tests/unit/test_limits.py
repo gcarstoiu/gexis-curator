@@ -187,3 +187,47 @@ def test_dates_without_a_zone_are_read_as_utc() -> None:
     now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
     later = (now + timedelta(seconds=10)).strftime("%a, %d %b %Y %H:%M:%S")
     assert retry_after(later, now) == 10.0
+
+
+def test_a_host_nothing_answers_three_times_in_a_row_isnt_answering() -> None:
+    limiter = Limiter({"mb.test": 0.0})
+    limiter.answered("mb.test", 0)
+    limiter.answered("mb.test", 504)
+    assert not limiter.not_answering("mb.test")
+    limiter.answered("mb.test", 502)
+    assert limiter.not_answering("mb.test")
+    # A refusal as busy is an answer: someone is there.
+    limiter.answered("mb.test", 503)
+    assert not limiter.not_answering("mb.test")
+    for status in (0, 0, 0):
+        limiter.answered("mb.test", status)
+    limiter.answered("mb.test", 200)
+    assert not limiter.not_answering("mb.test") and not limiter.not_answering("nobody.test")
+
+
+async def test_a_host_that_refused_for_long_is_asked_at_its_limit_at_once_when_it_answers() -> None:
+    """Three others waited the 30 s its refusals had grown the gap to, one after another."""
+    limiter = Limiter({"h": 0.1})
+    lane = limiter.lane("h")
+    first = await limiter.slot("h")
+    for _ in range(12):
+        limiter.answered("h", 503)
+    assert limiter.busy("h") and lane.interval == MAX_INTERVAL
+    others = [asyncio.create_task(limiter.slot("h")) for _ in range(3)]
+    await asyncio.sleep(0.05)
+    began = time.monotonic()
+    limiter.answered("h", 200, token=first)
+    assert not limiter.busy("h") and lane.interval == 0.1
+    await asyncio.wait_for(asyncio.gather(*others), 2)
+    # Each after the published limit since the one before it, and no sooner.
+    assert 0.2 <= time.monotonic() - began < 1.0
+
+
+async def test_one_refusal_or_two_are_no_reason_to_widen_the_gap_back_at_once() -> None:
+    limiter = Limiter({"h": 1.0})
+    lane = limiter.lane("h")
+    limiter.answered("h", 503)
+    limiter.answered("h", 503)
+    assert not limiter.busy("h")
+    limiter.answered("h", 200)
+    assert lane.interval == 1.0 + 3.0 * 0.75

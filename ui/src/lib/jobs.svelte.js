@@ -106,6 +106,10 @@ export function left(seconds) {
 /** Each service that asked to be left alone, and until when. @param {Job} j */
 export const asksToWait = (j) => (j.services ?? []).flatMap((s) => (s.until ? [`${s.name} asks to wait until ${clock(s.until)}.`] : []));
 
+/** The services a running job waits for now: one that is busy, or that its unit asked something
+ *  of and no answer has come (waiting_for, also while the unit runs). @param {Job} j */
+export const waitsFor = (j) => [...new Set([...(j.services ?? []).filter((s) => (s.busy && !s.until) || s.waiting).map((s) => s.name), ...(j.waiting_for ?? [])])];
+
 /** A time today as 14:20, another day's with its date. @param {string} iso */
 export function clock(iso) {
   const at = new Date(iso);
@@ -115,10 +119,23 @@ export function clock(iso) {
 
 /** What keeps a job from going on, for a sheet that waits for it; nothing where it runs. A sheet
  *  that didn't say it stayed on "Working…" for as long as the disk was away.
- *  @param {{ state: string, away?: string, params?: Record<string, any> | null } | null | undefined} j */
+ *  @param {{ state: string, away?: string, unanswered?: string, params?: Record<string, any> | null } | null | undefined} j */
 export function heldBy(j) {
   if (j?.state === 'paused') return j.params?.why ? `Paused: ${j.params.why}. Resume, in Jobs, tries it again.` : 'Paused. Resume, in Jobs, carries on.';
+  if (j?.unanswered && ['queued', 'running'].includes(j.state)) return j.unanswered;
   return j?.away && ['queued', 'running'].includes(j.state) ? `Waits for the music folder: ${j.away} It carries on by itself.` : '';
+}
+
+/** What holds the jobs of a library that run or wait, in a sentence, or nothing: a service that
+ *  doesn't answer, one asked and not heard from, the music folder away. @param {number | string | null} library @param {string} [group] only the jobs of one refresh */
+export function holdOnLibrary(library, group = '') {
+  for (const j of lib.jobs) {
+    if (!['running', 'queued'].includes(j.state) || String(j.library).split(':')[0] !== String(library) || (group && j.params?.group !== group)) continue;
+    const names = waitsFor(j);
+    const said = heldBy(j) || (names.length ? `Waiting for ${names.join(' and ')}.` : '');
+    if (said) return said;
+  }
+  return '';
 }
 
 /** A job that runs or waits, in one line: how far, and what holds it. @param {Job} j */
@@ -132,15 +149,19 @@ export function liveLine(j) {
   if (j.state === 'paused') return `Paused at ${far}; it carries on from the next`;
   // Its library's folder isn't there: it goes on by itself once it is.
   if (j.away) return `Waits for the music folder: ${j.away} It carries on by itself.`;
+  // A service it needs doesn't answer: it asks again by itself.
+  if (j.unanswered) return j.unanswered;
   // Held by its schedule, set in Settings → Sound (decision 0047).
   if (j.waiting !== undefined) return `${far} · ${j.waiting ? `waits until ${j.waiting}, as set in Settings → Sound` : 'paused in Settings → Sound'}`;
+  // An Undo waits only for what is under way on its own albums, and says what.
+  if (j.state === 'queued' && j.kind === 'undo') return j.params?.waits?.length ? `Waits for ${j.params.waits.join(' and ')} on the same albums` : lib.jobs.some((x) => x.library === j.library && x.id < j.id && LIVE.includes(x.state)) ? 'Waits for the job before it' : 'Starting · it runs beside the other jobs';
   if (j.state === 'queued') return isBeside(j) ? (lib.jobs.some((x) => x.library === j.library && x.id < j.id && LIVE.includes(x.state)) ? 'Waits for the same action before it' : 'Starting · it runs beside the other jobs') : 'Waits for the job before it';
   const parts = [far];
   // Its albums that changed under it, being proposed again from what was kept.
   if (j.again) parts.push(`last ${j.again} being taken up again`);
   if (j.seconds_left != null && done < total) parts.push(left(j.seconds_left));
   parts.push(...asksToWait(j));
-  const busy = (j.services ?? []).filter((s) => s.busy && !s.until).map((s) => s.name);
+  const busy = waitsFor(j);
   if (busy.length) parts.push(`waiting for ${busy.join(' and ')}`);
   return parts.join(' · ');
 }
@@ -162,6 +183,11 @@ export function outcome(j) {
   // A check after an apply often finds every album already read: the apply reads what it wrote.
   if (j.kind === 'scan') return j.units.done ? `${units(j.units.done, 'scan')} read · nothing changed${failed}` : `Nothing new or changed to read${failed}`;
   if (j.kind === 'match') return `${units(j.units.total, 'match')} · ${change(j)?.meta ?? ''}`;
+  if (j.came && j.params?.find === 'sort') {
+    // What each album asked for came to, not each folder.
+    const said = change(j);
+    return said ? `${said.title} · ${said.meta}` : '';
+  }
   if (actionOf(j)) return change(j)?.meta ?? '';
   if (j.kind === 'apply') {
     const not = (o['not applied'] ?? 0) + j.units.failed;
@@ -181,10 +207,10 @@ export function outcome(j) {
 }
 
 /** Whether a finished job left something for a person: failures, albums not applied. @param {Job} j */
-export const troubled = (j) => j.state === 'cancelled' || j.units.failed > 0 || (j.kind === 'apply' && (j.outcomes?.['not applied'] ?? 0) + (j.outcomes?.['not edited'] ?? 0) > 0);
+export const troubled = (j) => j.state === 'cancelled' || j.units.failed > 0 || (j.came ? j.came.part + j.came.not > 0 : false) || (j.kind === 'apply' && (j.outcomes?.['not applied'] ?? 0) + (j.outcomes?.['not edited'] ?? 0) > 0);
 
 /** @param {Job} j */
-export const canCancel = (j) => j.state === 'queued' || !!j.away || !!actionOf(j) || !PAUSE_ONLY.includes(j.kind);
+export const canCancel = (j) => j.state === 'queued' || (j.kind === 'apply' && !!(j.params?.place || j.params?.copies || j.params?.moves)) || !!j.away || !!j.unanswered || !!actionOf(j) || !PAUSE_ONLY.includes(j.kind);
 
 /** The jobs a button was pressed on, until the jobs are read again: pressed twice, the second was refused in red. */
 export const pressed = $state({ ids: /** @type {number[]} */ ([]) });

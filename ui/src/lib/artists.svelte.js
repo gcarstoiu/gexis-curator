@@ -83,8 +83,8 @@ export async function loadArtist(mbid) {
   return isOk(status) ? data.artist : null;
 }
 
-/** @param {number[]} [ids] */
-export const putBackArtists = (ids) => act(`/api/libraries/${current()?.id}/artists/put-back`, ids ? { artists: ids } : {});
+/** run: the job of an Artist pictures run, to put back only what it wrote. @param {number[]} [ids] @param {number} [run] */
+export const putBackArtists = (ids, run) => act(`/api/libraries/${current()?.id}/artists/put-back`, { ...(ids ? { artists: ids } : {}), ...(run ? { run } : {}) });
 /** The artist shown with an album credited to several (decision 0080). @param {string} folder @param {string} mbid */
 export const pickAlbumArtist = (folder, mbid) => act(`/api/libraries/${current()?.id}/album/artist`, { folder, mbid });
 /** One way to write an artist's name on all of its albums (rc.30 findings). @param {string} mbid @param {string} name */

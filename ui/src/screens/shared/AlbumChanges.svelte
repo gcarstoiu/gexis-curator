@@ -40,22 +40,39 @@
   /** copy: how many files an Undo deletes, and what they are copies of; aside: the same, of copies
    *  put in quarantine; tried: when an Undo got only so far, and why.
    *  refresh: written by one.
+   *  from: the folder it came from; here: how many files of this album it brought; shared: it took other albums out of that
+   *  folder too, and an Undo takes back this one alone.
    *  @typedef {{ job: number, folder: string, what: string, wrote?: string[], when: string, files?: number, refresh?: boolean,
+   *    from?: string, here?: number, shared?: boolean, sorted?: boolean,
    *    copy?: { files: number, from: string }, aside?: { files: number, from: string }, tried?: { when: string, why: string } }} Change */
   /** @param {Change} c */
   const again = (c) => ((c.refresh || ofRefresh(lib.jobs.find((j) => j.id === c.job))) && AGAIN[c.what]) || '';
+  /** The last part of a folder's path. @param {string} path */
+  const folderName = (path) => path.split('/').filter(Boolean).pop() ?? path;
+  /** What brought files into this album from a folder: Copied from, Moved from, Sorted out of. @param {Change} c */
+  const fromOf = (c) => (!c.from || again(c) || c.aside ? '' : c.copy ? 'Copied from' : c.what === 'move' ? 'Moved from' : c.what === 'sort' ? 'Sorted out of' : '');
   /** What a write was, by the action, or by each of several whose finds were written at once. @param {Change} c */
   const labelOf = (c) => {
     if (again(c)) return `Refresh · ${again(c)}`;
+    if (fromOf(c)) return `${fromOf(c)} ${folderName(c.from ?? '')}`;
     if (c.copy) return `Copy · from ${c.copy.from}`;
     if (c.aside) return `Set aside · ${c.aside.files === 1 ? 'a file' : files(c.aside.files)} copied out`;
     const each = (c.wrote ?? []).map((w) => (WHAT[w] ?? WHAT.changes)[1].split(' · ')[0]);
     return each.length > 1 ? `${each.slice(0, -1).join(', ')} and ${each[each.length - 1]}` : (WHAT[c.what] ?? WHAT.changes)[1];
   };
   let changes = $state(/** @type {Change[]} */ ([]));
+  /** Where several jobs brought files into this album, each says how many. */
+  const several = $derived(changes.filter((c) => c.here && fromOf(c)).length > 1);
   // No answer isn't none: 'reading' until the first comes, 'failed' where it didn't.
   let phase = $state(/** @type {'reading' | 'read' | 'failed'} */ ('reading'));
   let undoing = $state(/** @type {Change | null} */ (null));
+  /** The Undo job each entry's press made, by entry: the entry's Undo is off until that job has ended. */
+  let pressed = $state(/** @type {Record<string, number>} */ ({}));
+  const keyOf = (/** @type {Change} */ c) => `undo:${c.job}:${c.folder}`;
+  const working = (/** @type {Change} */ c) => {
+    const job = lib.jobs.find((j) => j.id === pressed[keyOf(c)]);
+    return !!job && ['queued', 'running', 'paused'].includes(job.state);
+  };
 
   async function load() {
     const asked = folder;
@@ -99,17 +116,38 @@
   const files = (/** @type {number} */ n) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'file' : 'files'}`;
   /** What an Undo does, said before it starts. @param {Change} c */
   const asks = (c) => {
+    if (c.copy && c.shared) {
+      return [
+        `${files(c.copy.files)} of ${title} are deleted from the library. The originals stay in ${c.copy.from}.`,
+        `${title} is in Identify again after it. Other albums copied from that folder stay.`,
+        'What was written to the copy since then has to be undone first.',
+      ];
+    }
     if (c.copy) {
       return [
         `The copy is deleted from the library: ${files(c.copy.files)}. The original stays in ${c.copy.from}.`,
-        ...(c.files ? [`These are all the files taken out of ${c.folder}, not only those of ${title}.`] : []),
         'What was written to the copy since then has to be undone first.',
       ];
     }
     if (c.aside) return [`${c.aside.files === 1 ? 'The copy' : 'The copies'} in quarantine ${c.aside.files === 1 ? 'is' : 'are'} deleted: ${files(c.aside.files)}. ${c.aside.files === 1 ? 'The original stays' : 'The originals stay'} in ${c.aside.from}.`];
-    if (c.what === 'move') return ['The album goes back to the folder it came from, with the names it had there.', 'What was written to it since then has to be undone first.'];
-    if (c.what === 'sort') return [`All ${c.files ?? ''} files taken out of ${c.folder} go back to it, with the tags and names they had: not only those of ${title}.`, 'What was written to any of them since then has to be undone first.'];
+    if (c.shared && (c.what === 'move' || c.what === 'sort')) {
+      return [
+        `${files(c.here ?? 0)} of ${title} go back to ${c.from}, with the tags and names they had.`,
+        `${title} is in Identify again after it. Other albums taken from that folder stay.`,
+        'What was written to this album since then has to be undone first.',
+      ];
+    }
+    if (c.what === 'move') return [`${title} leaves the library and goes back to ${c.from ? folderName(c.from) : 'the folder it came from'}, with the names it had there.`, 'What was written to it since then has to be undone first.'];
+    if (c.what === 'sort') return [`The files taken out of ${c.folder} go back to it, with the tags and names they had.`, 'What was written to any of them since then has to be undone first.'];
     return [`Its files get back what they had before ${whenOf(c.when).replace(/^Today /, 'today at ').replace(/^Yesterday /, 'yesterday at ')}.`, 'A file changed since then is left as it is, and a message names it.'];
+  };
+  /** The question's heading. @param {Change} c */
+  const undoTitle = (c) => {
+    if (again(c)) return `Undo the refreshed ${again(c)} for ${title}?`;
+    if (c.shared && c.copy) return `Remove the copy of ${title}?`;
+    if (c.shared && c.what === 'move') return `Undo the move of ${title}?`;
+    if (c.shared && c.what === 'sort') return `Put ${title} back in ${folderName(c.from ?? c.folder)}?`;
+    return `Undo ${labelOf(c).split(' · ')[0]} for ${title}?`;
   };
   async function undoChange() {
     const c = undoing;
@@ -118,8 +156,12 @@
     // Why it wasn't put back the last time is out of date once it is asked for again.
     const key = `undo:${c.job}:${c.folder}`;
     takeBack(key);
-    const result = await undoJob(c.job, c.folder);
-    if (isOk(result.status)) say(`${startedOf(result.data.job, c.what === 'sort' ? c.folder : title)} · progress in Jobs`);
+    const library = current();
+    const result = await undoJob(c.job, c.folder, (c.shared || c.sorted) && library ? { library: library.id, folder } : undefined);
+    if (isOk(result.status)) {
+      if (typeof result.data?.job?.id === 'number') pressed[key] = result.data.job.id;
+      say(`${startedOf(result.data.job, c.what === 'sort' && !c.shared ? c.folder : title)} · progress in Jobs`);
+    }
     else failed(result, `${title} wasn’t put back`, key);
     load();
   }
@@ -134,8 +176,8 @@
           {@const ico = again(c) ? 'refresh' : (WHAT[c.what] ?? WHAT.changes)[0]}
           <div class="lb-act is-done">
             <span class="lb-actico" style="background: {COLOR[ico]}26;">{@html icon(ico)}</span>
-            <div><strong style="overflow-wrap: anywhere;">{labelOf(c)}</strong><span>{whenOf(c.when)}</span></div>
-            <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (undoing = c)}>Undo</button>
+            <div><strong style="overflow-wrap: anywhere;" title={fromOf(c) ? c.from : undefined}>{labelOf(c)}{#if several && c.here && fromOf(c)} · {files(c.here)}{/if}</strong><span>{whenOf(c.when)}</span></div>
+            <button type="button" class="cq-btn cq-btn--quiet" disabled={working(c)} onclick={() => (undoing = c)}>{working(c) ? 'Undoing…' : 'Undo'}</button>
             {#if c.tried}<p class="ac-tried">Put back only in part on {dayOf(c.tried.when)}: {c.tried.why}. Undo tries the rest again.</p>{/if}
           </div>
         {/each}
@@ -154,7 +196,7 @@
 
 {#if undoing}
   <ConfirmSheet
-    title="Undo {again(undoing) ? `the refreshed ${again(undoing)}` : labelOf(undoing).split(' · ')[0]} for {title}?"
+    title={undoTitle(undoing)}
     lines={asks(undoing)}
     confirm={undoing.copy || undoing.aside?.files === 1 ? 'Delete the copy' : undoing.aside ? 'Delete the copies' : 'Undo'}
     go={undoChange}

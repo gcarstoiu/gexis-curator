@@ -8,8 +8,8 @@
   import { marked } from '../../lib/paced.js';
 
   /** @typedef {import('../../lib/runs.svelte.js').Run} Run */
-  /** @typedef {{ kind: 'failed' | 'kept' | 'without', why: string, n: number, subjects: string[], names: string[] }} Why */
-  /** @typedef {{ written: number, without: number, kept: number, failed: number, changed: number, left: number, owners?: number, stayed?: { files: number, artists: number }, unread_lists?: string[], whys: Why[] }} Came */
+  /** @typedef {{ kind: 'failed' | 'kept' | 'without' | 'part' | 'none', why: string, n: number, subjects: string[], names: string[] }} Why */
+  /** @typedef {{ written: number, without: number, kept: number, failed: number, changed: number, left: number, part?: number, songs?: number, owners?: number, stayed?: { files: number, artists: number }, unread_lists?: string[], whys: Why[] }} Came */
   /** @type {{ run: Run, busy?: boolean, again?: ((w: Why) => void) | null, show?: ((w: Why) => void) | null, came?: (found: Came) => void }} */
   let { run, busy = false, again = null, show = null, came = () => {} } = $props();
 
@@ -37,6 +37,17 @@
   const tiles = $derived.by(() => {
     // Until it is read, the run's own figures; not yet what became of those not written.
     const f = found ?? { ...run, kept: 0, changed: null, left: run.total - run.done, owners: 0 };
+    if (run.action === 'sort') {
+      // Mixed folders: what came of each album asked for.
+      const did = run.did ?? 'written';
+      return [
+        { n: f.written, label: f.written === 1 ? 'album' : 'albums', hint: did },
+        ...(f.part ? [{ n: f.part, label: 'not whole', hint: 'some of their files stayed', warn: true }] : []),
+        ...(f.failed ? [{ n: f.failed, label: f.failed === 1 ? 'album not ' + did : 'albums not ' + did, hint: '', warn: true }] : []),
+        ...(f.songs ? [{ n: f.songs, label: f.songs === 1 ? 'single song' : 'single songs', hint: did }] : []),
+        ...(run.state === 'going' ? [{ n: f.left, label: 'folders to come', hint: '' }] : []),
+      ];
+    }
     const into = /** @type {Record<string, string>} */ ({ covers: 'embedded, and cover.jpg in the folder', artists: 'into the artist’s folder', lyrics: 'in the files, and beside them', rename: 'folders and files', tags: 'in the files' });
     const none = /** @type {Record<string, string>} */ ({ covers: 'without one', lyrics: 'without new lyrics', rename: 'named so already', clean: 'without those tags', sound: 'with nothing to add', artists: 'nothing found' });
     return [
@@ -60,8 +71,8 @@
   <div class="rs-whys">
     {#each whys as w (w.kind + w.why)}
       <div class="rs-why"><div><strong>{n(w.n)} {w.n === 1 ? unit : `${unit}s`}</strong><small>{listed(w.names, w.n)}</small></div><span>{w.why}</span>
-        {#if w.kind === 'failed' && run.state === 'done' && again}<button type="button" class="cq-btn cq-btn--ghost rs-small" disabled={busy} onclick={() => again(w)}>Try again</button>
-        {:else if run.action !== 'artists' && show}<button type="button" class="cq-btn cq-btn--ghost rs-small" onclick={() => show(w)}>Show {w.n === 1 ? 'it' : 'them'}</button>{/if}
+        {#if w.kind === 'failed' && run.state === 'done' && again && run.action !== 'sort'}<button type="button" class="cq-btn cq-btn--ghost rs-small" disabled={busy} onclick={() => again(w)}>Try again</button>
+        {:else if run.action !== 'artists' && run.action !== 'sort' && show}<button type="button" class="cq-btn cq-btn--ghost rs-small" onclick={() => show(w)}>Show {w.n === 1 ? 'it' : 'them'}</button>{/if}
       </div>
     {/each}
   </div>

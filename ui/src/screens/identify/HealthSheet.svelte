@@ -3,6 +3,7 @@
      how much there is, what is found in each format, that nothing is changed, and how long it
      takes. All that no check has played as it is now, or everything once more. -->
 <script>
+  import { lasting } from '../../lib/lasting.js';
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
@@ -32,7 +33,7 @@
   });
   // Before the first check, by what one read of a modelled array of disks that turn, and more.
   const seconds = $derived(much ? (much.seconds ?? much.bytes / 60e6) : 0);
-  const takes = $derived(seconds < 90 ? 'About a minute' : seconds < 5400 ? `About ${count(Math.round(seconds / 60), 'minute')}` : `About ${count(Math.round(seconds / 3600), 'hour')}`);
+  const takes = $derived(lasting(seconds).replace(/^./, (c) => c.toUpperCase()));
 
   async function start() {
     if (busy || !much?.albums) return;

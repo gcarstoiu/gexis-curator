@@ -224,6 +224,135 @@ READ_BY: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
+# What the tags that players read are, in plain words, for the list of old tags.
+PLAIN = {
+    "ORIGINALYEAR": "Original year",
+    "TXXX:YEAR": "Year",
+    "RETAIL DATE": "Retail date",
+    "TXXX:RETAIL DATE": "Retail date",
+    "RELEASETIME": "Release time",
+    "TXXX:ORIGINALDATE": "Original release date",
+    "TXXX:DATE": "Release date",
+    "TDRL": "Release time",
+    "TDEN": "Encoding time",
+    "TXXX:RELEASETYPE": "Release type",
+    "ALBUMSORT": "Album, for sorting",
+    "TSOA": "Album, for sorting",
+    "TITLESORT": "Title, for sorting",
+    "TSOT": "Title, for sorting",
+    "CONDUCTOR": "Conductor",
+    "TPE3": "Conductor",
+    "UNSYNCEDLYRICS": "Lyrics",
+    "SETSUBTITLE": "Disc subtitle",
+    "GRP1": "Grouping",
+    "COMM:ITUNNORM": "iTunes volume setting",
+    # The other frames of ID3v2.3 and 2.4 that have a name in the standards (id3.org), the
+    # podcast ones iTunes added, then the comments of the Xiph specification, then the
+    # atoms iTunes writes in MP4 files.
+    "AENC": "Audio encryption",
+    "ASPI": "Audio seek points",
+    "CHAP": "Chapter",
+    "COMR": "Commercial offer",
+    "CTOC": "Table of contents",
+    "ENCR": "Encryption method",
+    "EQU2": "Equalisation",
+    "ETCO": "Event timing",
+    "GRID": "Group identification",
+    "LINK": "Linked information",
+    "MCDI": "CD table of contents",
+    "MLLT": "Location lookup table",
+    "OWNE": "Ownership",
+    "PCNT": "Play count",
+    "PCST": "Podcast flag",
+    "POPM": "Rating and play count",
+    "POSS": "Position synchronisation",
+    "RBUF": "Recommended buffer size",
+    "RVA2": "Volume adjustment",
+    "RVAD": "Volume adjustment",
+    "RVRB": "Reverb",
+    "SEEK": "Offset to the next tag",
+    "SIGN": "Signature",
+    "SYTC": "Tempo changes",
+    "TCAT": "Podcast category",
+    "TDAT": "Date (day and month)",
+    "TDES": "Podcast description",
+    "TDLY": "Playlist delay",
+    "TDTG": "Tagging time",
+    "TENC": "Encoded by",
+    "TFLT": "File type",
+    "TGID": "Podcast identifier",
+    "TIME": "Time (hour and minute)",
+    "TKWD": "Podcast keywords",
+    "TLEN": "Length",
+    "TOAL": "Original album",
+    "TOFN": "Original file name",
+    "TOLY": "Original lyricist",
+    "TOPE": "Original artist",
+    "TORY": "Original release year",
+    "TOWN": "File owner",
+    "TPE4": "Remixed by",
+    "TPRO": "Production copyright",
+    "TRDA": "Recording dates",
+    "TRSN": "Radio station",
+    "TRSO": "Radio station owner",
+    "TSIZ": "Size",
+    "TSO2": "Album artist, for sorting",
+    "TSOC": "Composer, for sorting",
+    "TSOP": "Artist, for sorting",
+    "TSRC": "ISRC (recording code)",
+    "TSSE": "Encoding software and settings",
+    "TYER": "Year",
+    "UFID": "Unique file identifier",
+    "USER": "Terms of use",
+    "WCOM": "Commercial page",
+    "WCOP": "Copyright page",
+    "WFED": "Podcast feed",
+    "WOAF": "Page of the audio file",
+    "WOAR": "Page of the artist",
+    "WOAS": "Page of the audio source",
+    "WORS": "Radio station page",
+    "WPAY": "Payment page",
+    "WPUB": "Publisher's page",
+    "VERSION": "Version",
+    "LICENSE": "Licence",
+    "ORGANIZATION": "Organisation",
+    "LOCATION": "Recording location",
+    "CONTACT": "Contact",
+    "ENCODED-BY": "Encoded by",
+    "ENCODING": "Encoding",
+    "DESC": "Description",
+    "LDES": "Long description",
+    "PGAP": "Gapless album",
+    "RTNG": "Content advisory",
+    "STIK": "Media kind",
+    "PURD": "Purchase date",
+    "KEYW": "Podcast keywords",
+    "CATG": "Podcast category",
+    "PURL": "Podcast feed",
+    "EGID": "Podcast episode identifier",
+    "SONM": "Title, for sorting",
+    "SOAL": "Album, for sorting",
+    "SOSN": "Show, for sorting",
+    "TVSH": "Show",
+    "TVEN": "Episode identifier",
+    "TVSN": "Season",
+    "TVES": "Episode",
+    "TVNN": "Network",
+    "HDVD": "High definition video",
+    "APID": "iTunes account",
+    "CNID": "iTunes catalogue number",
+    "ATID": "iTunes artist number",
+    "PLID": "iTunes playlist number",
+    "GEID": "iTunes genre number",
+    "SFID": "iTunes store",
+}
+
+
+def plain_name(name: str) -> str | None:
+    """The plain name of an old tag where the curator knows it, else None."""
+    return PLAIN.get(_frame_name(name))
+
+
 # Those Lyrion shows even over what the curator writes: they start ticked, so Lyrion shows
 # only the curator's (George, 19 December 2026; decision 0065).
 OVER = frozenset({"ORIGINALYEAR", "TXXX:YEAR", "UNSYNCEDLYRICS", "SETSUBTITLE", "GRP1"})
@@ -236,7 +365,7 @@ def _frame_name(name: str) -> str:
     head, _, rest = upper.partition(":")
     if head == "COMM":
         return f"COMM:{rest.split(':', 1)[0]}"
-    if head == "POPM" or (len(head) == 4 and head.startswith("W") and head != "WXXX"):
+    if head in ("POPM", "UFID") or (len(head) == 4 and head.startswith("W") and head != "WXXX"):
         return head
     return upper
 

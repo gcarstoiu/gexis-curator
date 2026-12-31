@@ -105,10 +105,17 @@ class Facts:
     broken: Sequence[str] = ()
     # Why a check couldn't list the library at all, as when its share isn't mounted.
     unlisted: str = ""
+    # What to call an album that has no name in the library, by the unit's subject: an album put
+    # back out of a folder of several is called by its own folder, not the folder it came from.
+    called: Mapping[str, str] = field(default_factory=dict)
 
     def title(self, folder: str) -> str:
         """An album's name on one line, cut when it is very long; its folder's without one."""
-        name = str(self.named.get(folder, {}).get("title") or folder.rsplit("/", 1)[-1])
+        name = str(
+            self.named.get(folder, {}).get("title")
+            or self.called.get(folder)
+            or folder.rsplit("/", 1)[-1]
+        )
         name = " ".join(name.split()) or "the top folder"
         return name if len(name) <= LONGEST else name[: LONGEST - 1].rstrip() + "…"
 
@@ -325,7 +332,11 @@ def _check(units: Sequence[Mapping[str, Any]], facts: Facts, albums: int) -> tup
 
 def told(job: Mapping[str, Any]) -> bool:
     """Whether a finished job has a message: not one the user waits for on the screen."""
-    return job.get("kind") in EVENTS and not str(job.get("library", "")).endswith(":you")
+    if job.get("kind") not in EVENTS:
+        return False
+    # An Undo runs on the user's own queue, whatever it takes back (apply.begin_undo).
+    of_a_run = bool((job.get("params") or {}).get("tell"))
+    return of_a_run or not str(job.get("library", "")).endswith(":you")
 
 
 def message(

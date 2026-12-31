@@ -254,8 +254,10 @@ def test_another_file_in_the_old_place_is_left(mounts: tuple[Path, Path]) -> Non
     (old / "Rip" / "1.flac").write_bytes(b"another")
     # A link to where the file is now is no second copy of it.
     (old / "Rip" / "2.flac").symlink_to(new / WHOLE[1])
-    left = undone(slots)
+    left = [r for r in undone(slots) if r["note"]]
     assert len(left) == 2 and all("another file has its old name" in r["note"] for r in left)
+    # They are tried again, with what waits for them.
+    assert {r["outcome"] for r in left} == {"again"}
     assert names(new) == WHOLE[:2]
 
 
@@ -323,5 +325,6 @@ def test_the_same_album_put_into_its_old_folder_again_takes_nothing(
     assert {Path(n).name for n in there} >= {"cover.jpg", "back.jpg", "1.png", "01.flac"}
     shutil.copytree(tmp_path / "again", old / "Rip")
     before = snapshot(old)
-    assert {r["outcome"] for r in undone(slots)} == {"left"}
+    # The tracks are tried again; the scans, which go back into the folder there, may be left.
+    assert {"again"} <= {r["outcome"] for r in undone(slots)} <= {"again", "left"}
     assert snapshot(new) == there and snapshot(old) == before

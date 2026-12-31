@@ -325,7 +325,12 @@
       flex-wrap: nowrap;
       max-width: 100%;
       overflow-x: auto;
-      scrollbar-width: none;
+      /* A thin bar, and a fade at the end, say that the tabs go on past the edge. */
+      scrollbar-width: thin;
+      scrollbar-color: var(--line-strong) transparent;
+      padding-right: 28px;
+      -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+      mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
     }
     .st-tabs button {
       flex: none;

@@ -28,12 +28,18 @@ log = logging.getLogger(__name__)
 
 # What a refresh kept is there this long (seconds), and its pictures.
 KEPT_FOR = 30 * 24 * 3600.0
+# A cover looked at, until it is written (seconds).
+STAGED_FOR = 24 * 3600.0
 # The longer side of a small picture, twice what it is shown at.
 SIDE = 240
 # A picture is larger than another from this many times its pixels on.
 LARGER = 1.2
-# How many bits of 64 two small pictures may differ in and show the same.
+# How many of 64 steps in brightness two small pictures may differ in and show the same; and
+# how far their colours may be apart on average, of 255.
 ALIKE = 6
+NEAR = 16
+# A step smaller than this (of 255) is what saving a picture again changes.
+STEP = 8
 
 
 class Asked(NamedTuple):
@@ -81,10 +87,12 @@ def entry(
     before: str | None = None,
     after: str | None = None,
     n: int = 1,
+    note: str = "",
 ) -> dict[str, Any]:
     """What a refresh changes of an album or an artist, undone in one go. topic: cover, picture,
     background, bio, lyrics, tags or sound; source: who has it; before and after: small pictures
-    of both (small); n: how many it counts as, as of lyrics each track is one."""
+    of both (small); n: how many it counts as, as of lyrics each track is one; note: what else
+    there is to say of it, as that only some of a folder's albums have one."""
     return {
         "topic": topic,
         "rows": list(rows),
@@ -92,6 +100,7 @@ def entry(
         "before": before,
         "after": after,
         "n": n,
+        **({"note": note} if note else {}),
     }
 
 
@@ -99,11 +108,18 @@ def came(
     changes: Sequence[Mapping[str, Any]] = (),
     kept: Sequence[Mapping[str, Any]] = (),
     same: Mapping[str, int] | None = None,
+    larger: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """What a find puts under "fresh" in its result. changes: what is to be written (entry);
     kept: what the sources have in place of what the user chose or typed, which stays; same: by
-    the topic, how many were looked at and are as they were."""
-    return {"changes": list(changes), "kept": list(kept), "same": dict(same or {})}
+    the topic, how many were looked at and are as they were; larger: how many have a picture
+    larger than what the sources have, which stays."""
+    return {
+        "changes": list(changes),
+        "kept": list(kept),
+        "same": dict(same or {}),
+        **({"larger": dict(larger)} if larger else {}),
+    }
 
 
 # Pictures ---------------------------------------------------------------------------------
@@ -126,26 +142,56 @@ def pixels(data: bytes) -> int:
     return int(image.width * image.height)
 
 
-def _print(data: bytes) -> list[bool]:
-    """How a picture's brightness goes from left to right, in 8 rows of 8 steps."""
-    image = _opened(data).convert("L").resize((9, 8))
-    each = image.tobytes()
-    return [each[9 * y + x] < each[9 * y + x + 1] for y in range(8) for x in range(8)]
+def _print(data: bytes) -> tuple[list[int], bytes]:
+    """What a picture shows, to compare: how its brightness goes from left to right, in 8 rows
+    of 8 steps; and its colours, in 3 by 3 areas."""
+    image = _opened(data)
+    each = image.convert("L").resize((9, 8)).tobytes()
+    steps = [each[9 * y + x + 1] - each[9 * y + x] for y in range(8) for x in range(8)]
+    return steps, image.resize((3, 3)).tobytes()
+
+
+def shows_the_same(there: bytes, new: bytes) -> bool:
+    """Whether two pictures show the same, whatever their size and how they were saved; not
+    where one can't be read. Two covers of one flat colour each differ by their colours alone."""
+    try:
+        (steps, colours), (others, theirs) = _print(there), _print(new)
+    except Exception:  # whatever Pillow raises for a broken file
+        return False
+    turned = ((a > 0) != (b > 0) and abs(a - b) > STEP for a, b in zip(steps, others, strict=True))
+    if sum(turned) > ALIKE:
+        return False
+    off = [abs(a - b) for a, b in zip(colours, theirs, strict=True)]
+    return sum(off) <= NEAR * len(off)
+
+
+UNLIKE, LARGER_ONE, SAME, SMALLER = "unlike", "larger", "same", "smaller"
+
+
+def compare(there: bytes | None, new: bytes) -> str:
+    """How a picture found stands to the one there is, one of four. unlike: it shows another
+    and is at least as large (or there is none); larger: it shows the same and is larger by a
+    fifth; same: it is the one there, or shows the same and isn't larger by a fifth; smaller:
+    it can't be read, or has fewer pixels than the one there. The first two take its place."""
+    many = pixels(new)
+    if not many:
+        return SMALLER
+    had = pixels(there) if there else 0
+    if not there or not had:
+        return UNLIKE
+    if hashlib.sha256(there).digest() == hashlib.sha256(new).digest():
+        return SAME
+    if many < had:
+        return SMALLER
+    if shows_the_same(there, new):
+        return LARGER_ONE if many >= had * LARGER else SAME
+    return UNLIKE
 
 
 def takes_its_place(there: bytes | None, new: bytes) -> bool:
     """Whether a picture found takes the place of the one there is: never a smaller one, nor
     the same again unless it is larger."""
-    many = pixels(new)
-    if not many:
-        return False
-    had = pixels(there) if there else 0
-    if not there or not had:
-        return True
-    if hashlib.sha256(there).digest() == hashlib.sha256(new).digest():
-        return False
-    apart = sum(a != b for a, b in zip(_print(there), _print(new), strict=True))
-    return many >= had * LARGER if apart <= ALIKE else many >= had
+    return compare(there, new) in (UNLIKE, LARGER_ONE)
 
 
 def small(folder: Path | str, data: bytes) -> str | None:
@@ -245,7 +291,7 @@ class Store:
     def of(self, job: int) -> dict[str, dict[str, Any]]:
         """What a job found, by the subject, in the order it did."""
         rows = self.conn.execute("SELECT subject, said FROM came WHERE job = ? ORDER BY at", (job,))
-        return {str(subject): json.loads(said) for subject, said in rows.fetchall()}
+        return {str(subject): json.loads(said) for subject, said in rows.fetchall() if said}
 
     def tidy(self, now: float | None = None) -> None:
         """What is older than a refresh is shown for goes, and its pictures with it."""
@@ -255,6 +301,10 @@ class Store:
         with contextlib.suppress(OSError):
             for path in _files(self.pictures):
                 if path.stat().st_mtime < old:
+                    path.unlink(missing_ok=True)
+            # Covers looked at and not written (covering.stage) are kept a day.
+            for path in _files(self.pictures.parent / "staged"):
+                if path.stat().st_mtime < time.time() - STAGED_FOR:
                     path.unlink(missing_ok=True)
 
 

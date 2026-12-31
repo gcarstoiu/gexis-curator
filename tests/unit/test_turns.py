@@ -74,3 +74,37 @@ def test_the_log_says_where_an_actions_time_went() -> None:
         "; 14 written whole (61 s)"
     )
     assert _took({}) == ""
+
+
+async def test_what_is_kept_for_an_undo_is_done_in_a_thread_not_on_the_loop() -> None:
+    server = SlotServer(Limiter(), asyncio.get_running_loop())
+    server.calls["undo.keep"] = lambda _payload: threading.get_ident()
+    server.calls["match.heard"] = lambda _payload: threading.get_ident()
+    try:
+        here = threading.get_ident()
+        kept = await server._call("undo.keep", None)
+        other = await server._call("match.heard", None)
+        assert kept[0] == other[0] == "ok"
+        assert kept[1] != here and other[1] == here
+    finally:
+        server.close()
+
+
+async def test_what_two_workers_keep_at_once_is_kept_one_after_the_other() -> None:
+    """Two albums with one picture: its file is made once, and whole."""
+    server = SlotServer(Limiter(), asyncio.get_running_loop())
+    inside, most = [0], [0]
+
+    def keep(payload: int) -> int:
+        inside[0] += 1
+        most[0] = max(most[0], inside[0])
+        time.sleep(0.02)
+        inside[0] -= 1
+        return payload
+
+    server.calls["undo.keep"] = keep
+    try:
+        kept = await asyncio.gather(*(server._call("undo.keep", n) for n in range(6)))
+        assert kept == [("ok", n) for n in range(6)] and most[0] == 1
+    finally:
+        server.close()

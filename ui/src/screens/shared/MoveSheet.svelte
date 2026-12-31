@@ -66,16 +66,24 @@
     // gets a folder beside it (decision 0108).
     const { there, releases } = plan;
     const taken = new Map(shownLibrary()?.folder === plan.to ? Object.entries(there) : []);
+    // Where the library has a release already: an album of it stays, whatever its folder would
+    // be called.
+    const holds = new Map([...taken].filter(([, release]) => release).map(([folder, release]) => [release, folder]));
+    // A folder that holds two albums goes to a folder for each (decision 0077).
     const going = [
-      ...sure.map((r) => ({ from: r.folder, to: r.to[0] ?? r.folder, release: r.release?.release ?? '' })),
-      ...folders.map((from) => ({ from, to: after(from), release: releases[from] ?? '' })),
+      ...sure.flatMap((r) => [
+        { from: r.folder, to: r.to[0] ?? r.folder, release: r.release?.release ?? '', first: true, tagged: true },
+        ...(r.parts ?? []).map((p) => ({ from: r.folder, to: p.to[0] ?? r.folder, release: p.release?.release ?? '', first: false, tagged: true })),
+      ]),
+      ...folders.map((from) => ({ from, to: after(from), release: releases[from] ?? '', first: true, tagged: false })),
     ];
-    const all = going.map(({ from, to, release }) => {
+    const all = going.map(({ from, to, release, first, tagged }, i) => {
       const its = to ? taken.get(to) : undefined;
+      const twin = its === undefined && first ? (holds.get(release) ?? '') : '';
       const beside = !!its && !!release && its !== release;
-      const stays = its !== undefined && !beside;
+      const stays = (its !== undefined && !beside) || !!twin;
       if (its === undefined) taken.set(to, release);
-      return { from, to, same: to === from, stays, beside };
+      return { key: `${from}#${i}`, from, to, same: to === from, stays, beside, first, tagged, twin };
     });
     // Those that would stay come first, as they are what to look at.
     return [...all.filter((r) => r.stays), ...all.filter((r) => !r.stays)];
@@ -87,7 +95,8 @@
   const behind = $derived([
     ...sure.flatMap((r) => [
       ...r.unread.map((file) => ({ folder: r.folder, file, why: /** @type {const} */ ('unread'), of: null })),
-      ...r.extra.filter((name) => !r.gives.some((g) => g.file === name)).map((file) => ({ folder: r.folder, file, why: /** @type {const} */ ('extra'), of: r.release?.title ?? null })),
+      ...r.extra.filter((name) => !r.gives.some((g) => g.file === name)).map((file) => ({ folder: r.folder, file, why: /** @type {'copy' | 'extra'} */ (file in (r.copies ?? {}) ? 'copy' : 'extra'), of: r.release?.title ?? null })),
+      ...(r.strangers ?? []).map((file) => ({ folder: r.folder, file, why: /** @type {const} */ ('other'), of: null })),
     ]),
     ...(plan?.behind ?? []).filter((l) => going.has(l.folder)),
   ]);
@@ -96,18 +105,24 @@
   const beside = $derived(rows.filter((r) => r.beside).length);
   const renamed = $derived(rows.filter((r) => !r.same && !r.stays).length);
   const act = $derived(copy ? 'Copy' : 'Move');
-  const all = $derived(folders.length + sure.length);
+  // Albums, not folders: a folder may hold two, and each goes to a folder of its own.
+  const albumsOf = $derived(sure.reduce((sum, r) => sum + 1 + (r.parts?.length ?? 0), 0));
+  const all = $derived(folders.length + albumsOf);
   const only = $derived(all !== 1 ? '' : sure.length ? (sure[0].release?.title ?? sure[0].title) : (names.get(folders[0])?.title ?? ''));
-  const title = $derived(`${act} ${all === 1 ? only || 'this album' : albums(all)}`);
+  // Those that stay are asked for with the others, which settles them, and aren't announced.
+  const goes = $derived(all - stays || all);
+  const title = $derived(`${act} ${all === 1 ? only || 'this album' : albums(goes)}`);
   // Every byte is written again when copying, and between two mounts when moving.
   const written = $derived(!!plan && (copy || !plan.renames));
-  const bytes = $derived(rows.reduce((sum, r) => sum + (r.stays ? 0 : (plan?.sizes[r.from] ?? 0)), 0));
+  const bytes = $derived(rows.reduce((sum, r) => sum + (r.stays || !r.first ? 0 : (plan?.sizes[r.from] ?? 0)), 0));
   const room = $derived(!plan || !written || plan.free === null || plan.free > bytes);
+  const withTags = $derived(rows.filter((r) => r.tagged && !r.stays).length);
+  const kept = $derived(rows.filter((r) => !r.tagged && !r.stays).length);
   const tiles = $derived(
     [
-      { num: sure.length, label: sure.length === 1 ? 'gets its release’s tags' : 'get their release’s tags', hint: `${sure.length === 1 ? 'it has a match' : 'they have a match'}, or you picked ${sure.length === 1 ? 'it' : 'them'}` },
-      { num: folders.length, label: folders.length === 1 ? 'keeps its tags' : 'keep their tags', hint: `${folders.length === 1 ? 'it has' : 'they have'} a MusicBrainz ID already` },
-      { num: stays, label: stays === 1 ? 'stays' : 'stay', hint: `${stays === 1 ? 'its folder is' : 'their folders are'} in the library already` },
+      { num: withTags, label: withTags === 1 ? 'gets its release’s tags' : 'get their release’s tags', hint: `${withTags === 1 ? 'it has a match' : 'they have a match'}, or you picked ${withTags === 1 ? 'it' : 'them'}` },
+      { num: kept, label: kept === 1 ? 'keeps its tags' : 'keep their tags', hint: `${kept === 1 ? 'it has' : 'they have'} a MusicBrainz ID already` },
+      { num: stays, label: stays === 1 ? 'stays' : 'stay', hint: `${stays === 1 ? 'the library has it' : 'the library has them'} already` },
       { num: beside, label: beside === 1 ? 'goes beside another edition' : 'go beside another edition', hint: `in ${beside === 1 ? 'a folder of its own' : 'folders of their own'}` },
     ].filter((t) => t.num),
   );
@@ -116,7 +131,7 @@
     if (busy || !plan || !rows.length) return;
     busy = true;
     fault = '';
-    const results = [];
+    const results = /** @type {{ status: number, data: any }[]} */ ([]);
     if (sure.length) results.push(await api(`/api/libraries/${source.library}/use`, { proposals: sure.map((r) => r.proposal) }));
     if (folders.length) results.push(await moveAlbums(source.library, folders));
     busy = false;
@@ -126,10 +141,12 @@
       return;
     }
     // Worded before the sheet closes: once closed, it no longer has its source.
-    const said = startedOf({ name: { act, what: `${albums(all)} into the library` } });
+    const said = startedOf({ name: { act, what: `${albums(goes)} into the library` } });
     await pokeJobs();
     close();
-    say(`${said} · progress in Jobs`);
+    const sum = (/** @type {string} */ key) => results.reduce((total, r) => total + (r.data?.[key] ?? 0), 0);
+    const [there, going] = [sum('there'), sum('going')];
+    say([said, there ? `${n(there)} ${there === 1 ? 'was' : 'were'} in the library already, in ${there === 1 ? 'a folder' : 'folders'} of ${there === 1 ? 'another name' : 'other names'}, and stay` : '', going ? `${n(going)} ${going === 1 ? 'was' : 'were'} on ${going === 1 ? 'its' : 'their'} way already` : '', 'progress in Jobs'].filter(Boolean).join(' · '));
   }
 </script>
 
@@ -156,8 +173,8 @@
       {/if}
       {#if rows.length}<div class="ms-list">
         <div class="ms-row is-head"><span>Now, in {plan.folder}</span><span>After, in {plan.to}</span></div>
-        {#each rows.slice(0, cap) as r (r.from)}
-          <div class="ms-row"><span class="cq-path">{r.from}</span><span class="cq-path {r.same || r.stays ? 'is-same' : ''}">{r.stays ? `stays: ${r.to} is there already` : r.beside ? `${r.to} (…), beside another edition` : r.same ? 'same name' : r.to || 'by the library’s pattern'}</span></div>
+        {#each rows.slice(0, cap) as r (r.key)}
+          <div class="ms-row"><span class="cq-path">{r.from}</span><span class="cq-path {r.same || r.stays ? 'is-same' : ''}">{r.twin ? `stays: the library has it already, in ${r.twin}` : r.stays ? `stays: ${r.to} is there already` : r.beside ? `${r.to} (…), beside another edition` : r.same ? 'same name' : r.to || 'by the library’s pattern'}</span></div>
         {/each}
       </div>{/if}
       {#if rows.length > cap}
@@ -169,9 +186,12 @@
         Covers, booklets, lyrics, the artist’s own picture and whatever else {all === 1 ? 'its folder holds' : 'their folders hold'} go too, as they are.
         {#if !known && rows.length > 1}An album that is in <span class="cq-path">{plan.to}</span> already stays where it is; another edition of it goes beside it.{/if}
       </p>
+      {#if plan.pairs}
+        <p class="cq-sub" style="margin: 0;">{n(plan.pairs)} {plan.pairs === 1 ? 'copy of an album that goes' : 'copies of albums that go'} {plan.pairs === 1 ? 'stays' : 'stay'} where {plan.pairs === 1 ? 'it is' : 'they are'}: the better copy is {copy ? 'copied' : 'moved'}, and {plan.pairs === 1 ? 'the other is' : 'the others are'} left as {plan.pairs === 1 ? 'it was' : 'they were'}.</p>
+      {/if}
       {#if behind.length}
         <div class="ms-behind">
-          <p><strong>{staysSay(behind.filter((l) => l.why === 'unread').length, behind.filter((l) => l.why === 'extra').length)}</strong> <button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;" aria-expanded={which ? 'true' : 'false'} onclick={() => (which = !which)}>{which ? 'Hide' : 'Show which'}</button></p>
+          <p><strong>{staysSay(behind.filter((l) => l.why === 'unread').length, behind.filter((l) => l.why === 'extra').length, behind.filter((l) => l.why === 'other').length, behind.filter((l) => l.why === 'copy').length)}</strong> <button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;" aria-expanded={which ? 'true' : 'false'} onclick={() => (which = !which)}>{which ? 'Hide' : 'Show which'}</button></p>
           {#if which}<LeftList files={behind} />{/if}
         </div>
       {/if}
@@ -182,7 +202,7 @@
     {/if}
     {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
     <div class="cq-row">
-      <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !plan || !rows.length || !room} onclick={start}>{busy ? 'Starting…' : `${act} ${albums(all || 1)}`}</button>
+      <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !plan || !rows.length || !room} onclick={start}>{busy ? 'Starting…' : `${act} ${albums(goes || 1)}`}</button>
       <button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={close}>Cancel</button>
     </div>
   </div>

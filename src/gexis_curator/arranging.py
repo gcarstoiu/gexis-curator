@@ -270,7 +270,8 @@ def arranged(
     files, and which of them go where. homes: the albums in Library that get the tracks they miss
     (homes_of), before anything else; last: the highest number in the collection there is
     already. A song that fits no track of the edition chosen stays, and the second of two files
-    that would get one name does, and is said to (copies)."""
+    of one part, or of two parts that aren't both albums, that would get one name does, and is
+    said to (copies)."""
     by_release = {r: {c["file"]: c for c in each} for r, each in found["changes"].items()}
 
     def single(file: str, key: str) -> str:
@@ -336,15 +337,18 @@ def arranged(
     order = FIELDS + FILLED
     changes: list[dict[str, Any]] = []
     copies: list[str] = []
-    taken: set[str] = set()
-    for part in parts:
+    taken: dict[str, int] = {}
+    for n, part in enumerate(parts):
         kept = []
         for change in part.pop("changes"):
             to = (change["path"] or {}).get("to")
-            if to is not None and to.casefold() in taken:
+            # Two albums that ask for one folder get one each as they are written, so the
+            # second of a name is another album's track, and no copy.
+            by = taken.get((to or "").casefold()) if to is not None else None
+            if by is not None and (by == n or not (part["kind"] == parts[by]["kind"] == "album")):
                 copies.append(change["file"])
                 continue
-            taken.add((to or "").casefold())
+            taken.setdefault((to or "").casefold(), n)
             shaped = profiles.reshaped(change, forms, v23, order)
             kept.append({k: v for k, v in shaped.items() if k not in ("own", "recordings")})
         part["files"] = [c["file"] for c in kept]

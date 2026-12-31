@@ -122,6 +122,9 @@ _SONGS = {
     4: ("Album 4", "Artist 4", 2004, 7, 9),
     5: ("Album 5", "Artist 5", 2005, 7, 9),
 }
+# A test may give the fifth song's album to the third's artist (the worker is another process).
+if os.environ.get("KINDS_SONG_4_BY"):
+    _SONGS[4] = ("Album 4", os.environ["KINDS_SONG_4_BY"], 2004, 7, 9)
 
 
 # As Many's, in the disc folders of Discs.
@@ -304,6 +307,9 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     if params.get("leave"):
         return {"state": "left alone"}
     seen = {"acoustid": bool(params.get("acoustid")), "files": 1, "recordings": 0}
+    if params.get("several") and not params.get("whole"):
+        # Said by the user to hold several albums: its songs one by one, as Many's.
+        return {**seen, "state": "review", "candidates": [], "loose": {"found": True}, "sorted": {}}
     if subject == "Busy" or (Path(params.get("root") or "/none").parent / "busy").exists():
         raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
     # An album of two tracks with one of them: the other is Many's 3.mp3 (decision 0097).
@@ -733,3 +739,40 @@ def piece_of_sound(subject: str, params: Mapping[str, Any], slots: SlotClient) -
     tools = {"effnet": 1, "style_names": ["Rock---Indie", "Folk"]}
     vars(analysis).update(_track=track, _essentia=lambda _models: tools, PIECE=2)
     return analysis.analyse_album(subject, params, slots)
+
+
+def lookup(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """An album that asks a service: nothing answers while the file `down` lies beside the log,
+    the service refuses what is asked for an album called refused, and answers otherwise."""
+    host = params["host"]
+    if params.get("busy") and Path(params["busy"]).exists():
+        for _ in range(4):  # asked again, and refused each time
+            slots.slot(host)
+            slots.answered(host, 503)
+        raise RuntimeError("MusicBrainz answered HTTP 503")
+    if Path(params["down"]).exists():
+        for _ in range(3):  # asked again, as a look-up asks
+            slots.slot(host)
+            slots.answered(host, 0)
+        raise RuntimeError("MusicBrainz couldn't be reached (ConnectionError)")
+    slots.slot(host)
+    slots.answered(host, 200)
+    if subject == "refused":
+        raise RuntimeError("MusicBrainz answered HTTP 400")
+    _note(params, subject)
+    return {"state": "nothing"}
+
+
+def which(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """The worker an album was done in, and the mirror it was told of."""
+    time.sleep(params.get("sleep", 0))
+    return {"state": "nothing", "pid": os.getpid(), "musicbrainz": params.get("musicbrainz")}
+
+
+def shut(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """An album written, unless the library is read-only: the file `shut` says so."""
+    _note(params, subject)
+    if Path(params["shut"]).exists():
+        why = "Can’t be written: the folder is read-only. What was written was put back."
+        return {"state": "failed", "reason": why, "code": "readonly", "results": []}
+    return {"state": "applied"}

@@ -73,7 +73,7 @@ class World:
 
     def _coverartarchive_org(self, path: str, _query: Mapping[str, str]) -> Any:
         _, kind, release, *rest = path.split("/")
-        if kind != "release" or not UUID.match(release):
+        if kind not in ("release", "release-group") or not UUID.match(release):
             return 400  # as it answered for a release that isn't an ID, 25 December 2026
         if release not in self.known["covers"]:
             return None

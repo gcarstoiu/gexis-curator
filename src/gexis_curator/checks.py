@@ -561,8 +561,9 @@ BUILT_IN = (
     ),
     Check(
         "artwork",
-        "Albums without a front cover",
-        "A cover counts when it is embedded in every file and saved in the folder.",
+        "Albums whose front cover isn’t in every file and in the folder",
+        "A cover is whole when it is embedded in every file and saved in the folder. Home counts "
+        "an album that has a cover in its files or its folder.",
         artwork,
     ),
     Check(

@@ -15,6 +15,7 @@
   import { moving, sources, toIdentify, loadMoving } from './lib/moving.svelte.js';
   import { carryOn } from './lib/duplicates.svelte.js';
   import { listen, unlisten } from './lib/events.svelte.js';
+  import { down } from './lib/live.svelte.js';
   import { api, isOk } from './lib/api.js';
   import { session, told } from './lib/session.svelte.js';
   import { first } from './lib/first.svelte.js';
@@ -222,6 +223,7 @@
   {:else if outside}
     {#if route.page === 'login'}<LogIn done={() => say('Logged in')} />{:else}<Start done={startDone} />{/if}
   {:else}
+    {#if down.on}<div class="ap-down" role="alert">The curator isn’t answering. What you see is from {down.since}.</div>{/if}
     <div class="cq-frame">
       <aside class="cq-side" aria-label="Sections">
         <div class="cq-brand ap-brand" style="padding: 0 12px;"><img class="ap-logo" src="/icon.svg" alt="gexis" width="28" height="28" /><span>curator</span></div>
@@ -321,6 +323,9 @@
   /* In the page's flow, as wide as a page, its button ending where the page's content
      ends: the page's own top padding takes most of its height, so no heading moves under it. */
   .ap-wait { position: sticky; top: 0; z-index: 11; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 32px; border-bottom: 1px solid var(--line-faint); background: rgba(16, 26, 33, 0.94); backdrop-filter: blur(var(--blur-backdrop)); }
+  /* The curator doesn't answer: one line above everything, which stays in view. */
+  .ap-down { position: sticky; top: 0; z-index: 60; padding: 10px 32px; background: #3a2d14; border-bottom: 1px solid rgba(224, 167, 88, 0.6); color: var(--ink); font-size: 15px; font-weight: 600; }
+  @media (max-width: 900px) { .ap-down { padding: 10px 16px; } }
   .ap-waitlabel { font-size: 14px; color: var(--ink-muted); margin-right: 4px; }
   .ap-pill { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 14px 0 6px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
   .ap-pill b { font: 700 14px var(--font-mono); }

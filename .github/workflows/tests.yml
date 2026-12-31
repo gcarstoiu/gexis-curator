@@ -20,10 +20,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  service:
-    name: Service
+  # In four parts side by side: together they take longer than an hour.
+  parts:
+    name: Service, part ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -55,7 +60,26 @@ jobs:
       - name: Tiers 1 and 2, unit and integration tests
         env:
           CURATOR_WIKI: ${{ runner.temp }}/wiki
-        run: pytest -q tests/unit tests/integration
+          PART: ${{ matrix.part }}
+        # Each file is in one part: by size, dealt out there and back, so that they last alike.
+        run: |
+          set -o pipefail
+          git ls-files 'tests/unit/*' 'tests/integration/*' | grep '/test_[^/]*\.py$' > "$RUNNER_TEMP/all"
+          xargs ls -S < "$RUNNER_TEMP/all" \
+            | awk -v p="$PART" '{ n = (NR - 1) % 8; if ((n < 4 ? n : 7 - n) == p) print }' > "$RUNNER_TEMP/mine"
+          test -s "$RUNNER_TEMP/mine"
+          echo "$(wc -l < "$RUNNER_TEMP/mine") of $(wc -l < "$RUNNER_TEMP/all") files"
+          xargs pytest -q < "$RUNNER_TEMP/mine"
+
+  service:
+    name: Service
+    needs: parts
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        run: test "${{ needs.parts.result }}" = success
 
   screens:
     name: Screens

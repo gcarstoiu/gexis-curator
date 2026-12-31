@@ -218,8 +218,6 @@ async def test_each_loose_track_goes_to_its_own_album(
     body = {"folders": ["Artist 3/2003 - Album 3"], "album": {"genre": "Folk"}, "write": True}
     assert (await client.post("/api/libraries/1/edit", json=body)).status == 202
     await idle(client)
-    refused = await client.post(f"/api/jobs/{answer['job']['id']}/undo", json={})
-    assert (refused.status, (await refused.json())["error"]) == (409, "later")
     [later, _] = await changes(client, "Artist 3/2003 - Album 3")
     undo = {"folder": later["folder"]}
     assert (await client.post(f"/api/jobs/{later['job']}/undo", json=undo)).status == 202
@@ -229,6 +227,17 @@ async def test_each_loose_track_goes_to_its_own_album(
     assert (found["place"], brief(found)) == ("identify", LEFT)
     # An album of one track isn't taken for one not identified yet.
     assert await matched_again(client) == 0
+    # One written to since stays, and is named; the others go back.
+    assert (await client.post("/api/libraries/1/edit", json=body)).status == 202
+    await idle(client)
+    some = await client.post(f"/api/jobs/{answer['job']['id']}/undo", json={})
+    assert some.status == 202
+    assert [s["folder"] for s in (await some.json())["stays"]] == ["Artist 3/2003 - Album 3"]
+    await idle(client)
+    assert {p.split("/")[0] for p in held(music)} == {"Artist 3", "Many"}
+    [later, _] = await changes(client, "Artist 3/2003 - Album 3")
+    assert (await client.post(f"/api/jobs/{later['job']}/undo", json=undo)).status == 202
+    await idle(client)
     await undone(client, tmp_path, before, answer["job"]["id"])
 
 
@@ -667,3 +676,41 @@ async def test_what_an_earlier_version_found_is_looked_at_again(
     for statement in SCHEMA[38]:
         of.conn.execute(statement)
     assert "piles" in of.get(number)["detail"]["loose"]  # type: ignore[index]
+
+
+async def test_the_user_can_say_an_ordinary_folder_holds_several_albums(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    client = await started(aiohttp_client, tmp_path, folder="Plain")
+
+    async def plain() -> dict[str, Any]:
+        rows = (await (await client.get("/api/libraries/1/matches")).json())["rows"]
+        return next(r for r in rows if r["folder"] == "Plain")
+
+    async def hint(name: str, on: bool) -> int:
+        body = {"folder": "Plain", "hint": name, "on": on}
+        return (await client.post("/api/libraries/1/hints", json=body)).status
+
+    async def match() -> None:
+        assert (
+            await client.post("/api/libraries/1/match", json={"folders": ["Plain"]})
+        ).status == 202
+        await idle(client)
+
+    await match()
+    assert (await plain())["loose"] is None
+    # It holds several albums: its songs are identified one by one.
+    assert await hint("several", True) == 200
+    await match()
+    assert (await plain())["loose"]
+    # One album after all: it is matched as one again, and that stays said.
+    assert await hint("whole", True) == 200
+    await match()
+    assert (await plain())["loose"] is None
+    # And several again takes that back.
+    assert await hint("several", True) == 200
+    await match()
+    assert (await plain())["loose"]
+    assert await hint("several", False) == 200
+    await match()
+    assert (await plain())["loose"] is None

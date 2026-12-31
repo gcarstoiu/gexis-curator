@@ -61,3 +61,39 @@ def test_albums_whose_files_could_not_all_be_put_back_are_counted(
     first, second = (unit(f"A{n}", "not applied", why) for n, why in enumerate(whys))
     assert came([first])["changed"] == 0
     assert came([first, second])["changed"] == 1
+
+
+def test_folders_that_were_identified_are_not_failed_ones() -> None:
+    found = came(
+        [
+            unit("A", "sure"),
+            unit("B", "review"),
+            unit("C", "skipped"),
+            unit("D", "up to date"),
+            unit("E", "x", error="MusicBrainz is busy"),
+        ]
+    )
+    assert (found["failed"], found["written"]) == (1, 0)
+    assert [(w["kind"], w["subjects"]) for w in found["whys"]] == [("failed", ["E"])]
+
+
+def test_what_a_row_says_has_no_errno_and_no_address() -> None:
+    from gexis_curator.jobs import plain
+
+    assert plain("UnreadableFileError: [Errno 13] Permission denied: '/music/A/01 One.mp3'") == (
+        "01 One.mp3: the disk doesn’t let the curator in"
+    )
+    host = "HTTPConnectionPool(host='192.0.2.9', port=5000): Max retries exceeded with url: /ws"
+    assert plain(f"ConnectionError: {host}") == "A server couldn’t be reached."
+
+
+def test_a_mirror_is_named_not_addressed() -> None:
+    from gexis_curator import limits
+    from gexis_curator.jobs import plain
+
+    limits.MINE["192.0.2.5"] = "MusicBrainz (your mirror)"
+    try:
+        host = "HTTPConnectionPool(host='192.0.2.5', port=5000): Max retries exceeded with url: /"
+        assert plain(f"ConnectionError: {host}") == "MusicBrainz (your mirror) couldn’t be reached."
+    finally:
+        del limits.MINE["192.0.2.5"]

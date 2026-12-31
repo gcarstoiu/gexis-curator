@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from multiprocessing.connection import Client, Connection, Listener
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,8 @@ log = logging.getLogger(__name__)
 
 # The answer that lets a request leave; any other says why it may not.
 GO = "go"
+# The calls of a worker that are done in a thread, one at a time, by the start of their names.
+THREADED = ("undo.",)
 
 
 class SlotServer:
@@ -41,8 +44,11 @@ class SlotServer:
     def __init__(self, limiter: Limiter, loop: asyncio.AbstractEventLoop) -> None:
         self.limiter = limiter
         self.loop = loop
-        # Calls workers may make, by name; each runs in the service's event loop.
+        # Calls workers may make, by name; each runs in the service's event loop, but those named
+        # in THREADED, which run in a thread of their own, one after another as they came: two
+        # albums with one picture would else write its file at once.
         self.calls: dict[str, Callable[[Any], Any]] = {}
+        self.keeper = ThreadPoolExecutor(max_workers=1, thread_name_prefix="undo")
         self.folder = Path(tempfile.mkdtemp(prefix="curator-slots-"))  # mode 0700
         self.address = str(self.folder / "slots")
         self.authkey = secrets.token_bytes(32)
@@ -70,36 +76,46 @@ class SlotServer:
     def _serve(self, conn: Connection) -> None:
         # How long this connection's last request waited for its turn, for the log.
         waited: float | None = None
+        # The turn whose request has no answer yet, and its host.
+        sent: tuple[str, int] | None = None
         try:
             while True:
                 message = conn.recv()
                 if message[0] == "slot":
-                    _, host, urgent = message
+                    _, host, urgent, *rest = message
                     began = time.monotonic()
                     turn = asyncio.run_coroutine_threadsafe(
-                        self.limiter.slot(host, urgent=urgent), self.loop
+                        self.limiter.slot(host, urgent=urgent, job=rest[0] if rest else None),
+                        self.loop,
                     )
                     try:
-                        turn.result()
+                        token = turn.result()
                     except AskedToWait as error:
                         conn.send(str(error))
                         continue
+                    if sent is not None:  # one asked for and not answered: the worker went on
+                        self.loop.call_soon_threadsafe(self.limiter.dropped, *sent)
+                    sent = (host, token)
                     waited = time.monotonic() - began
                     conn.send(GO)
                 elif message[0] == "answered":
                     _, host, status, wait, *rest = message
                     took = rest[0] if rest else None
+                    given = sent[1] if sent is not None and sent[0] == host else None
                     self.loop.call_soon_threadsafe(
-                        self.limiter.answered, host, status, wait, took, waited
+                        self.limiter.answered, host, status, wait, took, waited, given
                     )
-                    waited = None
+                    waited, sent = None, None
                 elif message[0] == "call":
                     _, name, payload = message
                     done = asyncio.run_coroutine_threadsafe(self._call(name, payload), self.loop)
                     conn.send(done.result())
-        except EOFError, OSError, RuntimeError:
+        except EOFError, OSError, RuntimeError, CancelledError:
             pass  # the worker stopped, or the service is stopping
         finally:
+            if sent is not None:
+                with contextlib.suppress(RuntimeError):
+                    self.loop.call_soon_threadsafe(self.limiter.dropped, *sent)
             conn.close()
 
     async def _call(self, name: str, payload: Any) -> tuple[str, Any]:
@@ -107,6 +123,10 @@ class SlotServer:
         if handler is None:
             return ("error", f"no call named {name}")
         try:
+            # What is kept for an Undo writes files and waits for the disk, once for each album
+            # of a long job: the loop doesn't wait for it.
+            if name.startswith(THREADED):
+                return ("ok", await self.loop.run_in_executor(self.keeper, handler, payload))
             return ("ok", handler(payload))
         except Exception as error:
             log.exception("A worker's %s call failed", name)
@@ -121,6 +141,7 @@ class SlotServer:
             wake.settimeout(1)
             wake.connect(self.address)
         self.listener.close()
+        self.keeper.shutdown()  # what is being kept is kept
         shutil.rmtree(self.folder, ignore_errors=True)
 
 
@@ -140,6 +161,8 @@ class SlotClient:
         # Why a request of the unit may not leave, where one mayn't: what it fails with, as
         # what asked for it says only that a service couldn't be reached.
         self.asked_to_wait = ""
+        # The job whose unit this worker is on, which the service tells with it.
+        self.job: int | None = None
 
     def _conn(self) -> Connection:
         conn: Connection | None = getattr(self._local, "conn", None)
@@ -151,7 +174,7 @@ class SlotClient:
     def slot(self, host: str, *, urgent: bool | None = None) -> None:
         """Block until a request to this host may leave."""
         conn = self._conn()
-        conn.send(("slot", host, self.urgent if urgent is None else urgent))
+        conn.send(("slot", host, self.urgent if urgent is None else urgent, self.job))
         if (answer := conn.recv()) != GO:
             self.asked_to_wait = str(answer)
             raise AskedToWait(self.asked_to_wait)

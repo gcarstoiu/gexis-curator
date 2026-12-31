@@ -45,11 +45,15 @@ let loadedAt = 0;
 export const loadProposals = single(async () => {
   const library = current();
   if (!library) return;
-  const { status, data } = await api(`/api/libraries/${library.id}/proposals?states=edited`);
+  const at = `/api/libraries/${library.id}/proposals`;
+  // What an action found and hasn't written is the list (decision 0081). The counts say whether
+  // there is any, and the list is asked for only then.
+  let { status, data } = await api(`${at}?${match.loaded ? 'counts=1' : 'states=edited'}`);
+  if (isOk(status) && !data.proposals && data.counts.edited) ({ status, data } = await api(`${at}?states=edited`));
   // Another page or library since: what it is about is asked for by itself.
   if (current()?.id !== library.id) return;
   if (isOk(status)) {
-    match.proposals = data.proposals;
+    match.proposals = data.proposals ?? [];
     match.counts = data.counts;
     match.identify = data.identify ?? 0;
     changed = match.mark = data.changed;
@@ -113,13 +117,8 @@ export function follow() {
     if (!library || stillLoading()) return;
     if (sourcesOf(shownLibrary()).length) refreshMoving();
     if (!busy || !match.loaded) return loadProposals();
-    const { status, data } = await api(`/api/libraries/${library.id}/proposals?counts=1`);
-    if (!isOk(status) || current()?.id !== library.id) return;
-    match.counts = data.counts;
-    match.identify = data.identify ?? 0;
-    match.mark = data.changed;
-    const wait = match.proposals.length > LONG ? EVERY : 0;
-    if (LISTS.includes(route.page) && data.changed !== changed && Date.now() - loadedAt >= wait) await loadProposals();
+    // The same as when the service says something changed: the counts, and the list when it has.
+    return refresh();
   };
   step().finally(() => {
     clearTimeout(timer);
@@ -135,7 +134,7 @@ let later;
  * follow does: when the service says the library's proposals changed (events.svelte.js),
  * and when a job ends. A long list waits out its 10 seconds, then is read.
  */
-export async function refresh() {
+export const refresh = single(async () => {
   const library = current();
   if (!library) return;
   if (!match.loaded) return loadProposals();
@@ -149,7 +148,7 @@ export async function refresh() {
   clearTimeout(later);
   if (wait <= 0) await loadProposals();
   else later = setTimeout(refresh, wait);
-}
+});
 
 whenJobsEnd(refresh);
 
@@ -173,7 +172,7 @@ export function region(code) {
 
 // beets' penalty names, as the review queue says them.
 const PENALTIES = /** @type {Record<string, string>} */ ({
-  album: 'title', artist: 'artist', album_id: 'release', tracks: 'tracks', track_title: 'track titles',
+  album: 'title', artist: 'artist', album_id: 'release', tracks: 'number of tracks', track_title: 'track titles',
   track_length: 'lengths', track_index: 'track numbers', track_id: 'recordings', year: 'year',
   country: 'country', label: 'label', catalognum: 'catalogue number', media: 'format', mediums: 'discs',
   missing_tracks: 'missing tracks', unmatched_tracks: 'unmatched files', albumdisambig: 'edition',
@@ -185,7 +184,7 @@ export function differs(penalties) {
   const names = Object.entries(penalties)
     .sort((a, b) => b[1] - a[1])
     .map(([key]) => PENALTIES[key] ?? key.replaceAll('_', ' '));
-  return names.length ? names.join(', ') : 'nothing';
+  return names.join(', ');
 }
 
 // The fields a proposal changes, as the check-and-write sheets name them.

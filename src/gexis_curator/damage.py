@@ -105,6 +105,22 @@ class _Album:
     numbers: tuple[int, ...]
 
 
+@dataclass(frozen=True)
+class _OfFiles:
+    """What the files alone say of the albums with damaged files: those files, by album; all the
+    files of each album in order (disc, track, name); and the albums whose tags say they are
+    single tracks of many albums."""
+
+    by_album: Mapping[str, list[dict[str, Any]]]
+    listed: Mapping[str, list[tuple[int, int, str]]]
+    by_tags: frozenset[str]
+
+
+def _is_set(value: Any) -> bool:
+    """Whether a value read from a proposal's detail by the database says anything."""
+    return value not in (None, 0, "", "{}", "[]")
+
+
 # The most tracks an album's row shows one by one.
 SHOWN = 60
 
@@ -114,6 +130,10 @@ class DamageService:
         self.libraries, self.matches, self.settings = libraries, matches, settings
         self.conn = libraries.conn
         self._said = 0  # how often a choice was made
+        self._of: dict[int, tuple[str, _OfFiles]] = {}
+        # The damaged files of each library and the folders that hold them, as a mark and the
+        # folders, by what the library's folders were then.
+        self._hurt: dict[int, tuple[int, str, list[str]]] = {}
         self._files: dict[int, tuple[str, dict[str, _Album]]] = {}
         self._kept: dict[int, tuple[str, dict[str, Damaged]]] = {}
 
@@ -158,10 +178,53 @@ class DamageService:
             (library, folder, name, aside),
         )
 
+    def _hurt_in(self, library: int) -> tuple[str, list[str]]:
+        """What is known of the files that don't play, and of the folders that hold them, as one
+        text: each damaged file as it is, and every file of those folders with its tags, which say
+        what they hold. And the folders. A library with none is read once more only when its
+        folders change: it is a scan of its files."""
+        stamp = self.libraries.stamps.get(library, 0)
+        kept = self._hurt.get(library)
+        if kept is None or kept[0] != stamp:
+            # Exactly what is known of each damaged file, as one text.
+            hurt = self.conn.execute(
+                "SELECT group_concat(folder || char(0) || name || char(0) || size || char(0)"
+                " || mtime_ns || char(0) || COALESCE(wrong, '') || char(0) || COALESCE(played, '')"
+                " || char(0) || COALESCE(error, ''), char(1)) FROM (SELECT * FROM files"
+                " WHERE library_id = ? AND (error IS NOT NULL OR wrong IS NOT NULL)"
+                " ORDER BY folder, name)",
+                (library,),
+            ).fetchone()[0]
+            folders: list[str] = []
+            where = ""
+            if hurt:
+                folders = [
+                    str(r[0])
+                    for r in self.conn.execute(
+                        "SELECT DISTINCT folder FROM files WHERE library_id = ?"
+                        " AND (error IS NOT NULL OR wrong IS NOT NULL) ORDER BY folder",
+                        (library,),
+                    )
+                ]
+                # Every file of those folders, with its tags, which say what the folder holds.
+                where = self.conn.execute(
+                    "SELECT group_concat(folder || char(0) || name || char(0) || size || char(0)"
+                    " || mtime_ns || char(0) || COALESCE(tags, ''), char(1)) FROM"
+                    " (SELECT * FROM files WHERE library_id = ? AND folder IN"
+                    " (SELECT value FROM json_each(?)) ORDER BY folder, name)",
+                    (library, json.dumps(folders)),
+                ).fetchone()[0]
+            kept = self._hurt[library] = (stamp, f"{hurt}#{where}", folders)
+        return kept[1], kept[2]
+
     def _read(self, library: int) -> str:
-        """Changes with what is known of the files."""
+        """Changes with what is known of the files. With none that is damaged, nothing of the
+        library's proposals or other folders matters."""
+        mark, folders = self._hurt_in(library)
+        if not folders:
+            return "none"
         _counts, proposals = self.matches.proposals.counts(library)
-        return f"{self.libraries.stamps.get(library, 0)}#{proposals}"
+        return f"{mark}#{proposals}#{self.libraries.shapes.get(library, 0)}"
 
     def stamp(self, library: int) -> str:
         """Changes with anything that changes what is damaged, or what happens to it."""
@@ -178,7 +241,7 @@ class DamageService:
             if files is None or files[0] != read:
                 files = self._files[library] = (read, self._found(library))
             kept = self._kept[library] = (stamp, self._chosen(library, files[1]))
-        return kept[1]
+        return dict(kept[1])
 
     def _chosen(self, library: int, albums: Mapping[str, _Album]) -> dict[str, Damaged]:
         said: dict[str, dict[str, int]] = defaultdict(dict)
@@ -198,17 +261,27 @@ class DamageService:
             )
         return out
 
-    def _found(self, library: int) -> dict[str, _Album]:
+    def _of_files(self, library: int) -> _OfFiles:
+        """What is known of the files alone, kept until the library's files or the files left
+        be change (the proposals are asked about apart, in _found)."""
+        left = self.conn.execute(
+            "SELECT group_concat(folder || char(0) || name, char(1)) FROM"
+            " (SELECT folder, name FROM ignored WHERE library_id = ? ORDER BY folder, name)",
+            (library,),
+        ).fetchone()[0]
+        key = f"{self._hurt_in(library)[0]}#{left}#{self.libraries.shapes.get(library, 0)}"
+        kept = self._of.get(library)
+        if kept is None or kept[0] != key:
+            kept = self._of[library] = (key, self._graded(library))
+        return kept[1]
+
+    def _graded(self, library: int) -> _OfFiles:
         album_of = {
             piece: album
             for album, pieces in self.libraries.discs(library).items()
             for piece in pieces
         }
         untold = self.libraries.untold(library)
-        # What is in the library already is that one's to tell of.
-        gone = {
-            b["folder"] for b in self.matches.proposals.briefs(library) if b["detail"].get("copied")
-        }
         by_album: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for f in self.libraries.wrong(library):
             wrong = f["wrong"] or {}
@@ -217,40 +290,66 @@ class DamageService:
             if not grade or wrong.get("kind") == "disk" or f["name"] in untold.get(f["folder"], ()):
                 continue
             album = album_of.get(f["folder"], f["folder"])
-            if album in gone:
-                continue
             disc = "" if album == f["folder"] else f["folder"].rsplit("/", 1)[-1] + "/"
             by_album[album].append({**f, **wrong, "grade": grade, "name": disc + f["name"]})
         if not by_album:
+            return _OfFiles({}, {}, frozenset())
+        by_tags, listed = self._shapes(library, by_album, album_of)
+        return _OfFiles(by_album, listed, by_tags)
+
+    def _found(self, library: int) -> dict[str, _Album]:
+        base = self._of_files(library)
+        if not base.by_album:
             return {}
-        loose, listed = self._shapes(library, by_album, album_of)
+        # Of the proposals only which are copied already, and which are of single tracks.
+        # What is in the library already is that one's to tell of.
+        gone: set[str] = set()
+        known: dict[str, bool] = {}
+        for folder, state, copied, held in self.conn.execute(
+            "SELECT folder, state, json_extract(detail, '$.copied'),"
+            " json_extract(detail, '$.loose') FROM proposals WHERE library_id = ?",
+            (library,),
+        ):
+            if _is_set(copied):
+                gone.add(folder)
+            if state != "new":
+                known[folder] = _is_set(held)
+        one = self.libraries.hinted(library, "whole")
         out = {}
-        for folder, files in sorted(by_album.items()):
-            names = [name for _disc, _track, name in listed[folder]]
-            tracks = [track for _disc, track, _name in listed[folder]]
+        for folder, files in sorted(base.by_album.items()):
+            # Its files may be gone since they were listed: the library was removed meanwhile.
+            if folder in gone or (listed := base.listed.get(folder)) is None:
+                continue
+            names = [name for _disc, _track, name in listed]
+            tracks = [track for _disc, track, _name in listed]
             own = all(tracks) and tracks != list(range(1, len(tracks) + 1))
             hurt = {str(f["name"]) for f in files}
+            loose = folder not in one and known.get(folder, folder in base.by_tags)
             out[folder] = _Album(
                 tuple(files),
                 len(names),
-                folder in loose,
+                loose,
                 {name: n for n, name in enumerate(names, 1) if name in hurt},
-                tuple(tracks) if own and folder not in loose else (),
+                tuple(tracks) if own and not loose else (),
             )
         return out
 
     def _shapes(
         self, library: int, folders: Iterable[str], album_of: Mapping[str, str]
-    ) -> tuple[set[str], dict[str, list[tuple[int, int, str]]]]:
-        """Which of the folders hold single tracks of many albums (decision 0097): as identifying
-        found, or by their tags where it hasn't yet. And the files each holds, in order: its
-        disc, its track and its name."""
+    ) -> tuple[frozenset[str], dict[str, list[tuple[int, int, str]]]]:
+        """Which of the folders have tags that say they hold single tracks of many albums
+        (decision 0097), where identifying hasn't found that yet. And the files each holds, in
+        order: its disc, its track and its name."""
         wanted, tags = set(folders), defaultdict(list)
         listed: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
         disc = 1
+        # Only the folders that hold any: the tags of every file of a large library are many.
+        pieces = self.libraries.discs(library)
+        held = sorted({p for f in wanted for p in (pieces.get(f) or [f])})
         for folder, name, text in self.conn.execute(
-            "SELECT folder, name, tags FROM files WHERE library_id = ? ORDER BY folder, name",
-            (library,),
+            "SELECT folder, name, tags FROM files WHERE library_id = ?"
+            " AND folder IN (SELECT value FROM json_each(?)) ORDER BY folder, name",
+            (library, json.dumps(held)),
         ):
             if (held := album_of.get(folder, folder)) in wanted:
                 its = json.loads(text) if text else {}
@@ -262,16 +361,11 @@ class DamageService:
                 part = "" if held == folder else folder.rsplit("/", 1)[-1] + "/"
                 listed[held].append((disc, number, part + name))
                 tags[held].append({"album": its.get("album"), "artist": its.get("artist")})
-        found = {b["folder"]: b for b in self.matches.proposals.briefs(library)}
-        one = self.libraries.hinted(library, "whole")
-        loose = set()
-        for folder in wanted - one:
-            if (known := found.get(folder)) is not None and known["state"] != "new":
-                if (known.get("detail") or {}).get("loose"):
-                    loose.add(folder)
-            elif folder not in album_of.values() and recognised(tags[folder], []):
-                loose.add(folder)
-        return loose, {folder: sorted(files) for folder, files in listed.items()}
+        whole = set(album_of.values())
+        by_tags = frozenset(
+            folder for folder in wanted if folder not in whole and recognised(tags[folder], [])
+        )
+        return by_tags, {folder: sorted(files) for folder, files in listed.items()}
 
     def marks(self, library: int) -> Marks:
         """What stays where it is: only of a folder a library's music comes from. Elsewhere
@@ -361,6 +455,14 @@ async def show(request: web.Request) -> web.Response:
             (number,),
         ).fetchone()
         worst = Counter(a.worst for a in albums.values())
+        # How many files of a mixed folder went before it was found damaged.
+        went = dict(
+            service.conn.execute(
+                "SELECT folder, json_extract(detail, '$.loose.went') FROM proposals"
+                " WHERE library_id = ? AND json_extract(detail, '$.loose.went') > 0",
+                (number,),
+            ).fetchall()
+        )
         rows = [
             {
                 "folder": a.folder,
@@ -376,6 +478,7 @@ async def show(request: web.Request) -> web.Response:
                 "at": sorted(a.at.values()),
                 "aside": sorted(a.at[n] for n in a.names if n in a.at),
                 **({"numbers": a.numbers} if a.numbers and a.tracks <= SHOWN else {}),
+                **({"went": went[a.folder]} if a.folder in went else {}),
             }
             for a in sorted(albums.values(), key=lambda a: (-a.worst, a.folder.casefold()))
         ]

@@ -34,16 +34,19 @@ _hidden: set[str] = set()
 _words: set[str] = set()
 # A shorter one, such as "all", is a word of the log's own.
 WORD = 4
+SHORT = 3
 
 log = logging.getLogger(__name__)
 
 
 def hide(value: str, whole: bool = False) -> None:
-    """Never let this value reach a log; whole: one that is no secret, as a whole word."""
-    if whole and len(value) >= WORD:
-        _words.add(value)
-    elif value and not whole:
-        _hidden.add(value)
+    """Never let this value reach a log; whole: one that is no secret, as a whole word. So is a
+    secret of a letter or two, typed by mistake: hidden within words, it took them all apart."""
+    if whole:
+        if len(value) >= WORD:
+            _words.add(value)
+    elif value:
+        (_hidden if len(value) >= SHORT else _words).add(value)
 
 
 def scrub(text: str) -> str:

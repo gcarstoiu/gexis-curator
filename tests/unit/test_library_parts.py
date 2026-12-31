@@ -473,6 +473,19 @@ def test_what_is_kept_between_requests_follows_every_change(tmp_path: Path) -> N
         "credits": [("a", "Band")],
         "release": "r",
     }
+    # Each answer is the asker's own, however deep it is changed (F8 point 2).
+    asked = libraries.credited(library)
+    asked[-1]["credits"].clear()
+    asked[-1]["release"] = "changed"
+    asked.clear()
+    assert libraries.credited(library)[-1] == {
+        "folder": "Elsewhere",
+        "credits": [("a", "Band")],
+        "release": "r",
+    }
+    counts = libraries._counted(library)
+    counts["files"] = -1
+    assert libraries._counted(library)["files"] != -1
     libraries.left(library, "Elsewhere", [])
     assert libraries.folders(library) == ["Album/CD1"]
     assert [c["folder"] for c in libraries.credited(library)] == ["Album/CD1"]

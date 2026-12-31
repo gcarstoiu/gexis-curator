@@ -499,14 +499,16 @@ class UndoStore:
         ).fetchone()
         return str(when), json.loads(tried) if tried else None
 
-    def copied(self, job: int, folder: str) -> int:
-        """How many files an Undo of a copy deletes."""
+    def copied(self, job: int, folder: str, only: Collection[int] | None = None) -> int:
+        """How many files an Undo of a copy deletes; only: of these records."""
+        which = " AND id IN (SELECT value FROM json_each(?))" if only is not None else ""
+        given = (job, folder, *([json.dumps(sorted(only))] if only is not None else []))
         return int(
             self.conn.execute(
-                "SELECT COUNT(*) FROM undo WHERE job_id = ? AND folder = ? AND action = 'copy'"
+                "SELECT COUNT(*) FROM undo WHERE job_id = ? AND folder = ? AND action = 'copy'"  # noqa: S608
                 " AND state IN ('kept', 'written')"
-                " AND json_extract(detail, '$.of_the_artist') IS NULL",
-                (job, folder),
+                f" AND json_extract(detail, '$.of_the_artist') IS NULL{which}",
+                given,
             ).fetchone()[0]
         )
 
@@ -521,13 +523,17 @@ class UndoStore:
             )
         ]
 
-    def can(self, job: int, folder: str) -> bool:
-        """Whether what a job wrote to an album can still be undone."""
+    def can(self, job: int, folder: str, only: Collection[int] | None = None) -> bool:
+        """Whether what a job wrote to an album can still be undone; only: of these records."""
+        return self._any("+state IN ('kept', 'written')", job, folder, only)
+
+    def _any(self, state: str, job: int, folder: str, only: Collection[int] | None) -> bool:
+        which = " AND id IN (SELECT value FROM json_each(?))" if only is not None else ""
+        given = (job, folder, *([json.dumps(sorted(only))] if only is not None else []))
         return (
             self.conn.execute(
-                "SELECT 1 FROM undo WHERE job_id = ? AND folder = ?"
-                " AND +state IN ('kept', 'written') LIMIT 1",
-                (job, folder),
+                f"SELECT 1 FROM undo WHERE job_id = ? AND folder = ? AND {state}{which} LIMIT 1",  # noqa: S608
+                given,
             ).fetchone()
             is not None
         )
@@ -545,18 +551,35 @@ class UndoStore:
             is not None
         )
 
-    def begun_back(self, job: int, folder: str) -> bool:
+    def begun_back(self, job: int, folder: str, only: Collection[int] | None = None) -> bool:
         """Whether some of an album's records were put back, and not yet forgotten."""
-        return (
-            self.conn.execute(
-                "SELECT 1 FROM undo WHERE job_id = ? AND folder = ? AND state = 'undone' LIMIT 1",
-                (job, folder),
-            ).fetchone()
-            is not None
-        )
+        return self._any("state = 'undone'", job, folder, only)
 
-    def records(self, job: int, folder: str) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
-        """An album's open records, newest first, and the images they use."""
+    def outline(self, job: int, folder: str) -> list[dict[str, Any]]:
+        """An album's open records without their bytes: number, action, paths, whether a
+        folder was made by the job, and whether it is a file of the artist's."""
+        rows = self.conn.execute(
+            "SELECT id, action, path_before, path_after, json_extract(detail, '$.made'),"
+            " json_extract(detail, '$.of_the_artist') IS NOT NULL FROM undo"
+            " WHERE job_id = ? AND folder = ? AND state IN ('kept', 'written') ORDER BY id",
+            (job, folder),
+        ).fetchall()
+        keys = ("id", "action", "before", "after", "made", "artist")
+        return [dict(zip(keys, row, strict=True)) for row in rows]
+
+    def sources(self, records: Collection[int]) -> list[tuple[str | None, str | None]]:
+        """Where each of these records' files were (a copy's: its original), and where they went."""
+        rows = self.conn.execute(
+            "SELECT COALESCE(path_before, json_extract(detail, '$.of')), path_after FROM undo"
+            " WHERE id IN (SELECT value FROM json_each(?)) AND action != 'folder'",
+            (json.dumps(sorted(records)),),
+        ).fetchall()
+        return [(row[0], row[1]) for row in rows]
+
+    def records(
+        self, job: int, folder: str, only: Collection[int] | None = None
+    ) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
+        """An album's open records, newest first, and the images they use; only: of these."""
         rows = self.conn.execute(
             "SELECT id, action, path_before, path_after, detail, head, tail, pages, images,"
             " state, job_id, folder FROM undo WHERE job_id = ? AND folder = ?"
@@ -564,6 +587,8 @@ class UndoStore:
             " ORDER BY id DESC",
             (job, folder),
         ).fetchall()
+        if only is not None:
+            rows = [row for row in rows if row[0] in only]
         records, images = [], {}
         for row in rows:
             record = dict(

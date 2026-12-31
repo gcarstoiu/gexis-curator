@@ -5,6 +5,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { failed, sentence } from '../../lib/toast.svelte.js';
   import { again, tell } from '../../lib/mixed.svelte.js';
+  import Asking from '../shared/Asking.svelte';
 
   /** @typedef {import('../../lib/mixed.svelte.js').Song} Song */
   /** @typedef {import('../../lib/loose.svelte.js').Way} Way */
@@ -20,6 +21,8 @@
   let cap = $state(STEP);
   /** The file a song is looked for, by what, and what came. @type {{ file: string, title: string, artist: string, busy: boolean, songs: Hit[] | null, fault: string } | null} */
   let finding = $state(null);
+  /** The song being named, as the file and the recording, until the answer is there. */
+  let naming = $state('');
 
   /** @param {Song} s @param {Way} to */
   function into(s, to) {
@@ -48,12 +51,12 @@
     void told([s.file], { to: !value ? null : cut < 0 ? value : [value.slice(0, cut), value.slice(cut + 1)] });
   }
 
-  /** A song to look for, by what the file's name says. @param {string} file */
-  function find(file) {
+  /** A song to look for, by its own title, else by what the file's name says. @param {string} file @param {string} [own] */
+  function find(file, own) {
     if (finding?.file === file) return void (finding = null);
     const words = (file.split('/').pop() ?? file).replace(/\.[^.]+$/, '').replace(/^\d{1,3}[\s._-]+/, '').replace(/_/g, ' ');
     const cut = words.indexOf(' - ');
-    finding = { file, title: (cut < 0 ? words : words.slice(cut + 3)).trim(), artist: cut < 0 ? '' : words.slice(0, cut).trim(), busy: false, songs: null, fault: '' };
+    finding = { file, title: own ?? (cut < 0 ? words : words.slice(cut + 3)).trim(), artist: cut < 0 ? '' : words.slice(0, cut).trim(), busy: false, songs: null, fault: '' };
   }
   async function search() {
     if (!finding || finding.busy) return;
@@ -66,16 +69,25 @@
   /** Which song a file is; null takes that back. @param {string} file @param {string | null} recording */
   const nameSong = (file, recording) =>
     press(async () => {
-      const result = await api(`/api/proposals/${pid}/sort/song`, { file, recording });
-      if (!isOk(result.status)) {
-        const why = sentence(result, 'That song couldn’t be read. Try again.');
-        if (finding?.file === file) finding = { ...finding, fault: why };
-        else failed(result, 'That wasn’t kept');
-        return;
+      naming = `${file}:${recording ?? ''}`;
+      try {
+        await name_(file, recording);
+      } finally {
+        naming = '';
       }
-      finding = null;
-      await Promise.all([again(), changed()]);
     });
+  /** @param {string} file @param {string | null} recording */
+  async function name_(file, recording) {
+    const result = await api(`/api/proposals/${pid}/sort/song`, { file, recording });
+    if (!isOk(result.status)) {
+      const why = sentence(result, 'That song couldn’t be read. Try again.');
+      if (finding?.file === file) finding = { ...finding, fault: why };
+      else failed(result, 'That wasn’t kept');
+      return;
+    }
+    finding = null;
+    await Promise.all([again(), changed()]);
+  }
   /** @param {string} file */
   const parts = (file) => [file.slice(0, file.lastIndexOf('/') + 1), file.slice(file.lastIndexOf('/') + 1)];
   const all = $derived(songs.length + look.length);
@@ -89,12 +101,13 @@
       {@render name(s.file)}
       <div>
         {#if s.stray}{[s.title, s.artist].filter(Boolean).join(' · ')}<small>On no track of {s.album ?? 'its album'}</small>
+        {:else if s.against}<b class="ms-ask">{s.against.sound} or {s.against.tags}?</b><small>{[s.artist, `its sound is the first by ${s.score}%, its own title says the second`].filter(Boolean).join(' · ')}</small>
         {:else if s.title}<b class="ms-ask">Is it {s.title}?</b><small>{[s.artist, `its sound fits by ${s.score}%`].filter(Boolean).join(' · ')}</small>
-        {:else}<b class="ms-ask">Not recognised</b><small>Neither its sound nor its name is known</small>{/if}
+        {:else}<b class="ms-ask">Not recognised</b><small>Its sound isn’t known. Find looks for it by its name</small>{/if}
       </div>
       <div class="ms-acts">
-        {#if s.title && !s.stray}<button type="button" class="cq-btn cq-btn--quiet" disabled={busy} aria-label="Yes, {s.file} is {s.title}" onclick={() => told([s.file], { as: 'right' })}>Yes</button>{/if}
-        <button type="button" class="cq-btn cq-btn--quiet" aria-expanded={finding?.file === s.file} aria-label="Find the song {s.file} is" disabled={busy} onclick={() => find(s.file)}>Find…</button>
+        {#if s.title && !s.stray}<button type="button" class="cq-btn cq-btn--quiet" disabled={busy} aria-label="Yes, {s.file} is {s.title}" onclick={() => told([s.file], { as: 'right' })}>{s.against ? 'The first' : 'Yes'}</button>{/if}
+        <button type="button" class="cq-btn cq-btn--quiet" aria-expanded={finding?.file === s.file} aria-label={s.against ? `The second: find ${s.against.tags}` : `Find the song ${s.file} is`} disabled={busy} onclick={() => find(s.file, s.against?.tags)}>{s.against ? 'The second…' : 'Find…'}</button>
         {#if along}<button type="button" class="cq-btn cq-btn--quiet" disabled={busy} aria-label="{act} {s.file} as it is" onclick={() => told([s.file], { as: 'asis' })}>{act} as it is</button>{/if}
         <button type="button" class="cq-btn cq-btn--ghost" disabled={busy} aria-label="Leave {s.file} out" onclick={() => told([s.file], { as: 'left' }, `${parts(s.file)[1]} is left where it is`, { files: [s.file], as: null })}>Leave out</button>
       </div>
@@ -103,10 +116,11 @@
           <input class="cq-input" aria-label="Title" placeholder="Title" maxlength="300" bind:value={finding.title} />
           <input class="cq-input" aria-label="Artist" placeholder="Artist" maxlength="300" bind:value={finding.artist} />
           <button type="submit" class="cq-btn cq-btn--primary" disabled={finding.busy || busy || !finding.title.trim()}>{finding.busy ? 'Looking…' : 'Search'}</button>
+          {#if finding.busy}<p><Asking what="Looking on MusicBrainz…" /></p>{/if}
           {#each finding.songs ?? [] as hit (hit.recording)}
             <div class="ms-hit">
               <div><b>{hit.title}</b> · {hit.artist}<small>{[`from ${hit.album}${hit.year ? ` (${hit.year})` : ''}`, hit.length ? `${Math.floor(hit.length / 60)}:${String(hit.length % 60).padStart(2, '0')}` : '', hit.says].filter(Boolean).join(' · ')}</small></div>
-              <button type="button" class="cq-btn cq-btn--quiet" disabled={busy} aria-label="It is {hit.title}, by {hit.artist}" onclick={() => nameSong(s.file, hit.recording)}>It is this one</button>
+              <button type="button" class="cq-btn cq-btn--quiet" disabled={busy} aria-label="It is {hit.title}, by {hit.artist}" onclick={() => nameSong(s.file, hit.recording)}>{#if naming === `${s.file}:${hit.recording}`}<Asking what="Looking it up…" compact />{:else}It is this one{/if}</button>
             </div>
           {/each}
           {#if finding.songs && !finding.songs.length}<p class="cq-hint" role="status">MusicBrainz has no song by that name. {finding.artist.trim() ? 'Check how both are spelled.' : 'Type the artist too.'}</p>{/if}
@@ -127,7 +141,7 @@
             {#each others(s) as [value, says] (value)}<option {value}>{says}</option>{/each}
             <option value="stay">Leave it here</option>
           </select>
-          {#if s.found}<button type="button" class="cq-btn cq-btn--ghost" disabled={busy} aria-label="{s.file} isn’t {s.title}" onclick={() => nameSong(s.file, null)}>Not this song</button>{/if}
+          {#if s.found}<button type="button" class="cq-btn cq-btn--ghost" disabled={busy} aria-label="{s.file} isn’t {s.title}" onclick={() => nameSong(s.file, null)}>{#if naming === `${s.file}:`}<Asking what="Looking it up…" compact />{:else}Not this song{/if}</button>{/if}
         {/if}
       </div>
     </div>

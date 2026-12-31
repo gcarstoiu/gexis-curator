@@ -98,6 +98,7 @@ def main(
             continue
         _, kind, subject, params = message
         params = {k: ahead.pop(k, []) if v == MORE else v for k, v in params.items()}
+        slots.job = params.pop("_job", None)
         names.set(str(subject))
         slots.take()
         try:

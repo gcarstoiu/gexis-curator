@@ -10,3 +10,64 @@ export const idleWait = () => (live.connected ? 60000 : 20000);
 /** The wait before the next ask, or a minute for a tab nobody looks at: it asks at once when
  *  it is looked at again (events.svelte.js). @param {number} wait */
 export const paceOf = (wait) => (document.hidden ? Math.max(wait, 60000) : wait);
+
+// The curator itself not answering: after 5 seconds of nothing, every page says so in one line
+// at the top, with the time of its last answer; it asks for a sign of life every 3 seconds, and
+// once there is one the line goes and what is open is read again (whenBack). A refusal is an
+// answer: only a call that got none counts.
+export const SILENCE = 5000;
+export const down = $state({ on: false, since: '', back: 0 });
+let lastAnswer = Date.now();
+let firstSilence = 0;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let silence;
+/** @type {ReturnType<typeof setInterval> | undefined} */
+let probe;
+/** @type {Array<() => unknown>} */
+const readAgain = [];
+
+/** Read again, when the curator is back. @param {() => unknown} fn */
+export const whenBack = (fn) => void readAgain.push(fn);
+
+/** A time of day as 08:09. @param {number} at */
+const timeOf = (at) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+/** Every call tells here whether the curator answered it at all (api.js). @param {boolean} got */
+export function answered(got) {
+  if (got) {
+    lastAnswer = Date.now();
+    firstSilence = 0;
+    clearTimeout(silence);
+    silence = undefined;
+    if (down.on) {
+      down.on = false;
+      down.back += 1;
+      clearInterval(probe);
+      probe = undefined;
+      for (const fn of readAgain) fn();
+    }
+    return;
+  }
+  firstSilence ||= Date.now();
+  if (silence || down.on) return;
+  silence = setTimeout(
+    () => {
+      silence = undefined;
+      down.since = timeOf(lastAnswer);
+      down.on = true;
+      probe = setInterval(() => void fetch('/api/session', { credentials: 'same-origin' }).then(() => answered(true), () => answered(false)), 3000);
+    },
+    Math.max(0, SILENCE - (Date.now() - firstSilence)),
+  );
+}
+
+// The service's own words when it can't keep or read its records (the disk is full: 507
+// "room", or "records"), which a list that couldn't be read says instead of "didn't answer";
+// gone again once the same call is answered.
+export const refused = $state({ path: '', text: '' });
+
+/** @param {string} path @param {number} status @param {Record<string, any>} data */
+export function refusal(path, status, data) {
+  if (['room', 'records'].includes(data?.error) && typeof data.message === 'string') [refused.path, refused.text] = [path, data.message];
+  else if (status >= 200 && status < 300 && refused.path === path) [refused.path, refused.text] = ['', ''];
+}

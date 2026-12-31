@@ -40,6 +40,8 @@
       { id: 'next', label: 'Up next', items: groups.waiting },
     ].filter((s) => s.items.length),
   );
+  /** When a finished group ended, in words. @param {Group} g */
+  const endedSays = (g) => ({ today: 'at', yesterday: 'yesterday at', earlier: 'on' })[day(g.end)] + ' ' + groupStamp(g);
   const everyGroup = $derived([...groups.live, ...groups.waiting]);
   const watching = $derived(watchLine());
 
@@ -256,9 +258,9 @@
       name: s.name,
       done: s.done,
       left: s.left ?? '–',
-      pace: j.state === 'paused' ? 'paused' : s.until ? `asks to wait until ${clock(s.until)}` : s.busy ? (s.every >= 1 ? `busy · retry every ${Math.round(s.every)} s` : 'busy') : pace(s.every),
-      paceCls: j.state !== 'paused' && s.busy ? 'cq-warn' : '',
-      time: j.state === 'paused' ? '–' : s.left === 0 ? 'done' : s.busy ? 'unknown' : s.seconds_left == null ? '–' : span(s.seconds_left),
+      pace: j.state === 'paused' ? 'paused' : s.until ? `asks to wait until ${clock(s.until)}` : s.busy ? (s.every >= 1 ? `busy · retry every ${Math.round(s.every)} s` : 'busy') : s.waiting ? 'waiting for an answer' : pace(s.every),
+      paceCls: j.state !== 'paused' && (s.busy || s.waiting) ? 'cq-warn' : '',
+      time: j.state === 'paused' ? '–' : s.left === 0 ? 'done' : s.busy || s.waiting ? 'unknown' : s.seconds_left == null ? '–' : span(s.seconds_left),
     }));
   /** @param {Job} j */
   const slowed = (j) => (j.state === 'paused' ? [] : (j.services ?? []).filter((s) => s.busy && !s.until).map((s) => s.name));
@@ -504,7 +506,7 @@
   <div class="cq-pagehead">
     <div style="min-width: 0;">
       <h1 class="cq-h1">Jobs</h1>
-      <p class="cq-sub" style="margin: 4px 0 0;">What runs now, and what waits to. What was written is in each album’s Changes, in Library, with Undo.</p>
+      <p class="cq-sub" style="margin: 4px 0 0;">What runs now, and what waits to run. What was written is in each album’s Changes, in Library, with Undo.</p>
     </div>
     {#if watching}
       <p class="jb-watch"><span class="jb-dot is-run"></span><span>Watching <span class="cq-path">{watching.folder}</span> {watching.every}</span></p>
@@ -514,7 +516,7 @@
   {#if lib.jobsLoaded && !sections.length}
     <section class="cq-card">
       <h2 class="cq-h2">Nothing runs now</h2>
-      <p class="cq-hint" style="margin: 0;">Checks, identifying, look-ups and writing show here while they run.</p>
+      <p class="cq-hint" style="margin: 0;">Checks, identifying, look-ups and writing show here while they run.{#if groups.done[0]}{' '}The last one, {groupTitle(groups.done[0])}, ended {endedSays(groups.done[0])}. What it wrote is in each album’s Changes, in Library.{/if}</p>
     </section>
   {/if}
 

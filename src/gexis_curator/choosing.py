@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from .loose import Limits
+from .loose import AGAINST, Limits
 
 
 class Choices(NamedTuple):
@@ -35,7 +35,11 @@ def unsure(song: Mapping[str, Any], limits: Limits) -> bool:
     tags name the same song is sure."""
     if song["how"] != "sound" or song["score"] is None or song["agrees"]:
         return False
-    return round(float(song["score"]) * 100) < limits.sure
+    score = round(float(song["score"]) * 100)
+    # One whose own title names another song is not sure up to a high score, whatever is asked.
+    if song.get("against") and score < AGAINST:
+        return True
+    return score < limits.sure
 
 
 def alike(found: Mapping[str, Any], key: str, names: Sequence[str]) -> list[list[str]]:

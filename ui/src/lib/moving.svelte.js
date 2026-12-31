@@ -11,9 +11,9 @@ import { size } from './applying.svelte.js';
  * @typedef {{ library: number, folder: string, copy_to: string, mode: 'move' | 'copy', there: boolean, ready: number,
  *   stayed: number, working: number, copied: number, behind: number, identify: number, sure: number, stuck: number, aside: number, waits: number, back: boolean }} Source
  * @typedef {{ albums: number, tracks: number, covers: number, made: number, scans: number, lyrics: number, artist: number, other: number, bytes: number, owners?: number }} Carried what went with the albums, by kind (0104)
- * @typedef {{ folder: string, file: string, why: 'unread' | 'aside' | 'extra', of: string | null }} Left a music file that stays, and why
+ * @typedef {{ folder: string, file: string, why: 'unread' | 'aside' | 'extra' | 'copy' | 'other' | 'after', of: string | null }} Left a music file that stays, and why
  * @typedef {{ mode: 'move' | 'copy', folder: string, to: string, ready: string[], stayed: { folder: string, reason: string }[],
- *   hurt: string[], without: Record<string, number>, behind: Left[], waiting: number, sizes: Record<string, number>, free: number | null, renames: boolean, there: Record<string, string>, releases: Record<string, string> }} Plan
+ *   hurt: string[], without: Record<string, number>, behind: Left[], waiting: number, pairs?: number, sizes: Record<string, number>, free: number | null, renames: boolean, there: Record<string, string>, releases: Record<string, string> }} Plan
  */
 
 export const moving = $state({
@@ -74,19 +74,27 @@ export const toIdentify = () => (sources().length ? sources().reduce((n, s) => n
 
 const files = (/** @type {number} */ n) => `${n.toLocaleString('en-GB')} music ${n === 1 ? 'file' : 'files'}`;
 
-/** How many music files stay where they are, and why; '' where none does (0101). @param {number} unread @param {number} extra */
-export function staysSay(unread, extra) {
-  const all = unread + extra;
+/** How many music files stay where they are, and why; '' where none does (0101). @param {number} unread @param {number} extra @param {number} [other] */
+export function staysSay(unread, extra, other = 0, second = 0) {
+  const all = unread + extra + other + second;
   if (!all) return '';
-  const fit = extra === 1 ? 'fits no track of its album’s release' : 'fit no track of their album’s release';
-  const why = !extra ? `${unread === 1 ? 'It' : 'They'} can’t be read` : !unread ? `${extra === 1 ? 'It' : 'They'} ${fit}` : `${unread.toLocaleString('en-GB')} can’t be read, and ${extra.toLocaleString('en-GB')} ${fit}`;
+  const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
+  const kinds = [
+    [unread, 'can’t be read', 'can’t be read'],
+    [second, 'is a second copy of a track that goes', 'are second copies of tracks that go'],
+    [extra, 'fits no track of its album’s release', 'fit no track of their album’s release'],
+    [other, 'doesn’t look like its track', 'don’t look like their tracks'],
+  ].filter(([x]) => x);
+  const alone = kinds.length === 1;
+  const said = kinds.map(([x, one, many]) => (alone ? `${x === 1 ? 'It' : 'They'} ${x === 1 ? one : many}` : `${n(/** @type {number} */ (x))} ${x === 1 ? one : many}`));
+  const why = alone ? said[0] : `${said.slice(0, -1).join(', ')}, and ${said[said.length - 1]}`;
   return `${files(all)} ${all === 1 ? 'stays' : 'stay'} behind. ${why}.`;
 }
 /** Why one file stayed. @param {Left} left */
-export const whyLeft = (left) => (left.why === 'unread' ? 'It can’t be read' : left.why === 'aside' ? 'It is damaged, and was set aside' : left.of ? `It fits no track of ${left.of}` : 'It fits no track of the album');
+export const whyLeft = (left) => (left.why === 'unread' ? 'It can’t be read' : left.why === 'aside' ? 'It is damaged, and was set aside' : left.why === 'after' ? 'It came after the album was copied' : left.why === 'other' ? 'It doesn’t look like the track it was on' : left.why === 'copy' ? 'It is a second copy of a track of the album' : left.of ? `It fits no track of ${left.of}` : 'It fits no track of the album');
 
 /** What is still only in the folder music comes from. @param {number} source
- *  @returns {Promise<{ folder: string, files: Left[], identify: number, stayed: number, ready: number, carried: Carried } | null>} */
+ *  @returns {Promise<{ folder: string, files: Left[], identify: number, stayed: number, ready: number, carried: Carried, aside: number, waits: number } | null>} */
 export async function whatIsLeft(source) {
   const { status, data } = await api(`/api/libraries/${source}/left`);
   return isOk(status) ? /** @type {any} */ (data) : null;

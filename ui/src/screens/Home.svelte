@@ -9,7 +9,7 @@
   import { say } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, current, identifyIn, sourcesOf, latestCheck, checkLibrary, checkSaid, describeLibrary, showLibrary, when, loadReport, endedMark } from '../lib/library.svelte.js';
+  import { lib, current, identifyIn, sourcesOf, latestCheck, checkLibrary, checkSaid, checkFailed, describeLibrary, showLibrary, when, loadReport, endedMark } from '../lib/library.svelte.js';
   import { size } from '../lib/applying.svelte.js';
   import CheckSheet from './shared/CheckSheet.svelte';
   import ListWait from './shared/ListWait.svelte';
@@ -22,6 +22,7 @@
   import { ACTIONS, COLOR, icon, standing, waiting } from '../lib/actions.js';
   import { runs } from '../lib/runs.svelte.js';
   import { follower } from '../lib/paced.js';
+  import { lasting } from '../lib/lasting.js';
   import Report from './home/Report.svelte';
   import EmptyNotice from './shared/EmptyNotice.svelte';
   import MovingCard from './library/MovingCard.svelte';
@@ -320,7 +321,7 @@
       lyricsCard(f),
       {
         title: 'Covers and pictures',
-        note: 'Albums with a front cover; album artists with a picture in their folder.',
+        note: 'Albums with a front cover, in their files or their folder; album artists with a picture in their folder.',
         kind: 'bars',
         rows: rows([
           ['Album covers', f.covers, { field: 'cover', values: ['folder', 'files', 'both'] }, f.albums],
@@ -331,12 +332,18 @@
     ];
     return out;
   });
+  /** The playing time of the library as a tile: under a minute says so, as everywhere else. @param {number} seconds */
+  const music = (seconds) => {
+    if (seconds < 60) return [lasting(seconds), 'of music'];
+    const [n, one] = seconds >= 3600 ? [Math.round(seconds / 3600), 'hour'] : [Math.round(seconds / 60), 'minute'];
+    return [fmt(n), `${one}${n === 1 ? '' : 's'} of music`];
+  };
   const hero = $derived(
     facts?.tracks
       ? [
           [fmt(facts.albums), facts.albums === 1 ? 'album' : 'albums'],
           [fmt(facts.tracks), facts.tracks === 1 ? 'track' : 'tracks'],
-          facts.seconds >= 3600 ? [fmt(Math.round(facts.seconds / 3600)), 'hours of music'] : [fmt(Math.round(facts.seconds / 60)), 'minutes of music'],
+          music(facts.seconds),
           [size(facts.bytes), 'on disk'],
           [share(facts.lossless, facts.tracks), 'lossless'],
           [share(facts.hires, facts.tracks), 'hi-res'],
@@ -356,6 +363,7 @@
       c.pick ? `${c.pick} to pick a release for` : '',
       c.loose ? `${c.loose} mixed ${c.loose === 1 ? 'folder' : 'folders'}` : '',
       c.none ? `${c.none} with no match` : '',
+      c.failed ? `${c.failed} couldn’t be looked up` : '',
       c.edited ? `${c.edited} edited by hand` : '',
       c.new ? `${c.new} not identified yet` : '',
     ].filter(Boolean);
@@ -451,7 +459,7 @@
         <p class="ho-facts">{[...(hero.length ? [] : [count(library.counts.albums, 'album'), count(library.counts.files, 'track'), size(library.counts.bytes)]), described.mode, `read by ${described.players}`].join('\u00a0· ')}</p>
       {/if}
       <p class="cq-hint" style="margin-top: 4px;">
-        {#if check?.finished}Checked {when(check.finished)} · the check writes nothing{:else if check?.active}Checking now · nothing is changed{:else if lib.jobsLoaded}Not checked yet{/if}
+        {#if check?.finished && checkFailed(check.scan)}Couldn’t be checked {when(check.finished)}: its folder couldn’t be read{:else if check?.finished}Checked {when(check.finished)} · the check writes nothing{:else if check?.active}Checking now · nothing is changed{:else if lib.jobsLoaded}Not checked yet{/if}
       </p>
       {#if check?.finished && leftOut}<p class="cq-hint" style="margin-top: 4px;">{leftOut.about} <button type="button" class="cq-linkbtn" style="text-decoration: underline;" onclick={() => show('bins')}>Show them</button></p>{/if}
     </div>

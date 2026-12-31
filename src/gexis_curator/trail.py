@@ -131,6 +131,16 @@ class After:
     crossed: bool = False
 
 
+@dataclass(frozen=True)
+class Part:
+    """One album of a write that several albums came from, to be undone alone: its folder; the
+    records to take back with it; and of these, the records of its own files."""
+
+    home: Home
+    records: frozenset[int]
+    own: frozenset[int]
+
+
 @dataclass
 class _Place:
     """The files that had one path, one after another: what was written next to each, and
@@ -296,20 +306,23 @@ class Trail:
 
     # ── What came after ─────────────────────────────────────────────────────────────────
 
-    def after(self, job: int, folder: str) -> After:
+    def after(self, job: int, folder: str, only: Part | None = None) -> After:
         """What was written to an album since a job wrote to it, followed through every place
-        its files had."""
+        its files had. only: one album of a write that several came from; what was written
+        to the others is none of its."""
         with at_once(self.conn):
-            return self._after(job, folder)
+            return self._after(job, folder, only)
 
-    def _after(self, job: int, folder: str) -> After:
+    def _after(self, job: int, folder: str, only: Part | None = None) -> After:
         first = self._write(job, folder)
+        if only is not None:
+            first = replace(first, rows=[r for r in first.rows if r.id in only.own])
         out = After()
         if not first.rows:
             return out
         for step in _steps(first.rows):
             out.files.update({r.last: r for r in step})
-        homes = dict.fromkeys(self._where(first), first.began)
+        homes = dict.fromkeys([only.home] if only is not None else self._where(first), first.began)
         # The writes that are the album's; and those of another that came to a folder it had.
         seen, others = {(job, folder)}, set[tuple[int, str]]()
         # What comes next of each file (0: its path, and its record), and in each folder (1:
@@ -467,6 +480,7 @@ class Trail:
                 if (now := self._at(path).now) is not None:
                     files[path] = now
         homes: dict[Home, int] = {(library, folder): _ALL for folder in folders}
+        asked = set(homes)
         seen: dict[tuple[int, str], Write] = {}
         out: list[Write] = []
         used = set[tuple[int, str]]()  # the records the files were followed through
@@ -503,6 +517,9 @@ class Trail:
                 # It took another album out of here: what is older is that one's too.
                 for each in [h for h in homes if self._part_of(h, write)]:
                     homes.pop(each)
+                continue
+            if home not in asked and not carried and (write.copies or write.result.get("loose")):
+                # Another album, taken out of the folder this one came from, or copied from it.
                 continue
             write.own = by_folder
             # A file beside the tracks alone, such as the artist's picture that came with
