@@ -647,7 +647,11 @@ class UndoStore:
             "SELECT COUNT(DISTINCT job_id || ':' || folder) FROM undo"
             " WHERE state IN ('kept', 'written')"
         ).fetchone()[0]
-        images = sum(p.stat().st_size for p in self.images.iterdir() if not p.name.startswith("."))
+        images = 0
+        for path in self.images.iterdir():
+            if not path.name.startswith("."):
+                with contextlib.suppress(OSError):  # one removed meanwhile counts nothing
+                    images += path.stat().st_size
         return {"bytes": records + images, "albums": int(albums)}
 
     def _bytes(self) -> int:

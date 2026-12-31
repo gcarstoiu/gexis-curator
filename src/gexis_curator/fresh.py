@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
@@ -236,6 +237,7 @@ class Store:
     """What each refresh found, by its job and the album's folder or the artist's MusicBrainz ID."""
 
     def __init__(self, folder: Path) -> None:
+        self._lock = threading.RLock()
         self.pictures = folder / "pictures"
         try:
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -247,65 +249,76 @@ class Store:
 
     def _open(self, path: Path | str) -> None:
         self.conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
-        self.conn.execute("PRAGMA journal_mode = WAL")
-        self.conn.execute(
+        self._sql("PRAGMA journal_mode = WAL")
+        self._sql(
             "CREATE TABLE IF NOT EXISTS came (job INTEGER, subject TEXT, at REAL, said TEXT,"
             " PRIMARY KEY (job, subject))"
         )
-        self.conn.execute(
+        self._sql(
             "CREATE TABLE IF NOT EXISTS runs (name TEXT PRIMARY KEY, library INTEGER, at REAL,"
             " said TEXT)"
         )
 
+    def _sql(self, sql: str, args: Sequence[Any] = ()) -> list[tuple[Any, ...]]:
+        """One statement, its rows read at once: pages open at the same time ask from several
+        threads, and one connection isn't theirs together."""
+        with self._lock:
+            return self.conn.execute(sql, args).fetchall()
+
     def keep_run(self, name: str, library: int, said: Mapping[str, Any]) -> None:
         """A refresh: what of, and its jobs by what each looks for."""
-        self.conn.execute(
+        self._sql(
             "INSERT INTO runs VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET"
             " said = excluded.said",
             (name, library, time.time(), json.dumps(said)),
         )
 
     def run(self, name: str) -> tuple[int, dict[str, Any]] | None:
-        row = self.conn.execute("SELECT library, said FROM runs WHERE name = ?", (name,)).fetchone()
-        return (int(row[0]), json.loads(row[1])) if row else None
+        rows = self._sql("SELECT library, said FROM runs WHERE name = ?", (name,))
+        return (int(rows[0][0]), json.loads(rows[0][1])) if rows else None
 
     def last(self, library: int) -> str | None:
         """A library's latest refresh."""
-        row = self.conn.execute(
+        rows = self._sql(
             "SELECT name FROM runs WHERE library = ? ORDER BY at DESC LIMIT 1", (library,)
-        ).fetchone()
-        return str(row[0]) if row else None
+        )
+        return str(rows[0][0]) if rows else None
 
     def note(self, job: int, subject: str, said: Mapping[str, Any]) -> None:
-        self.conn.execute(
+        self._sql(
             "INSERT OR REPLACE INTO came VALUES (?, ?, ?, ?)",
             (job, subject, time.time(), json.dumps(said)),
         )
 
     def rehoused(self, job: int, old: str, new: str) -> None:
         """An album a finished job wrote is known by another folder now (Jobs.rehoused)."""
-        self.conn.execute(
+        self._sql(
             "UPDATE OR REPLACE came SET subject = ? WHERE job = ? AND subject = ?", (new, job, old)
         )
 
     def of(self, job: int) -> dict[str, dict[str, Any]]:
         """What a job found, by the subject, in the order it did."""
-        rows = self.conn.execute("SELECT subject, said FROM came WHERE job = ? ORDER BY at", (job,))
-        return {str(subject): json.loads(said) for subject, said in rows.fetchall() if said}
+        rows = self._sql("SELECT subject, said FROM came WHERE job = ? ORDER BY at", (job,))
+        return {str(subject): json.loads(said) for subject, said in rows if said}
 
     def tidy(self, now: float | None = None) -> None:
         """What is older than a refresh is shown for goes, and its pictures with it."""
         old = (now or time.time()) - KEPT_FOR
-        self.conn.execute("DELETE FROM came WHERE at < ?", (old,))
-        self.conn.execute("DELETE FROM runs WHERE at < ?", (old,))
-        with contextlib.suppress(OSError):
-            for path in _files(self.pictures):
-                if path.stat().st_mtime < old:
-                    path.unlink(missing_ok=True)
-            # Covers looked at and not written (covering.stage) are kept a day.
-            for path in _files(self.pictures.parent / "staged"):
-                if path.stat().st_mtime < time.time() - STAGED_FOR:
-                    path.unlink(missing_ok=True)
+        self._sql("DELETE FROM came WHERE at < ?", (old,))
+        self._sql("DELETE FROM runs WHERE at < ?", (old,))
+        # Covers looked at and not written (covering.stage) are kept a day.
+        for folder, before in (
+            (self.pictures, old),
+            (self.pictures.parent / "staged", time.time() - STAGED_FOR),
+        ):
+            try:
+                listed = _files(folder)
+            except OSError:
+                continue
+            for path in listed:
+                with contextlib.suppress(OSError):  # one gone meanwhile
+                    if path.stat().st_mtime < before:
+                        path.unlink(missing_ok=True)
 
 
 FRESH_KEY = web.AppKey("fresh", Store)

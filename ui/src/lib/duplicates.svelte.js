@@ -9,6 +9,7 @@ import { startedOf } from './jobNames.js';
 import { say, fail, failed } from './toast.svelte.js';
 import { size } from './applying.svelte.js';
 import { andList } from './players.svelte.js';
+import { isCurators } from './live.svelte.js';
 
 /**
  * @typedef {{ tracks: number, extras: string[], unreadable?: string[], cover: { px: number, kept: number | null } | null, move: { files: number, bytes: number } }} Lost
@@ -289,12 +290,15 @@ async function followed(doing) {
   following = doing.job;
   for (;;) {
     const { status, data } = await api(`/api/libraries/${doing.library}/duplicates/deleted/${doing.job}`);
-    if (status === 404) break;
+    if (status === 404 && isCurators(data)) break; // a proxy's 404 is no word of the curator's
     if (isOk(status) && data.ended) {
       tell(data.copies);
       break;
     }
-    if (status === 401) return; // logged out: told after the next login
+    if (status === 401) {
+      following = 0; // logged out: told after the next login
+      return;
+    }
     await new Promise((r) => setTimeout(r, 1500));
   }
   if (following === doing.job) following = 0;

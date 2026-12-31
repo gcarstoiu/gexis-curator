@@ -294,8 +294,12 @@ SCHEMA: list[list[str]] = [
         """INSERT INTO library_profiles (id, name, mode, players, favour, template, id3, settings,
             created)
         SELECT l.id,
-            l.name || CASE WHEN EXISTS (SELECT 1 FROM libraries o WHERE o.name = l.name
-                AND o.id < l.id AND o.watched_for IS NULL) THEN ' (' || l.id || ')' ELSE '' END,
+            CASE WHEN NOT EXISTS (SELECT 1 FROM libraries o WHERE o.name = l.name
+                AND o.id < l.id AND o.watched_for IS NULL) THEN l.name
+            -- A name that is there is made another by the id, unless that is there too.
+            WHEN NOT EXISTS (SELECT 1 FROM libraries o WHERE o.name = l.name || ' (' || l.id || ')')
+                THEN l.name || ' (' || l.id || ')'
+            ELSE l.name || ' (' || l.id || '-' || hex(randomblob(4)) || ')' END,
             l.mode, l.players, l.favour, l.template, l.id3,
             (SELECT json_group_object(key, json(value)) FROM settings WHERE key IN
                 ('match.threshold', 'match.sure', 'sources.order', 'lyrics.on',

@@ -32,9 +32,9 @@ from typing import Any
 from aiohttp import web
 
 from . import job_names, trail
-from .away import away
 from .answers import worked_out
 from .applying import cover_name, dimensions
+from .away import away
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, TRACKS, disc_of, track_of
 from .deleting import (
@@ -1067,17 +1067,22 @@ def delete_hooks(service: DuplicateService) -> Hooks:
                     ),
                 }
         detail = dict(detail)
-        if detail.get("state") == "deleted" and detail.get("gone") and plan is not None:
-            if not _proves_gone(service, library, plan):
-                # Not there is no proof of deleted while the library's own folder may be away.
-                # Its plan stays: the start of the service looks at it again.
-                said = (
-                    "the library’s folder wasn’t all there to look at, so it isn’t known whether"
-                    " the copy was deleted. Is its disk or share connected? Nothing was forgotten;"
-                    " the curator looks at it again once the library is back."
-                )
-                service.deletions.ended(row["id"], {"state": INTERRUPTED, "reason": said})
-                return f"Interrupted: {said}"
+        unproven = (
+            detail.get("state") == "deleted"
+            and detail.get("gone")
+            and plan is not None
+            and not _proves_gone(service, library, plan)
+        )
+        if unproven:
+            # Not there is no proof of deleted while the library's own folder may be away. Its
+            # plan stays: the start of the service looks at it again.
+            said = (
+                "the library’s folder wasn’t all there to look at, so it isn’t known whether"
+                " the copy was deleted. Is its disk or share connected? Nothing was forgotten;"
+                " the curator looks at it again once the library is back."
+            )
+            service.deletions.ended(row["id"], {"state": INTERRUPTED, "reason": said})
+            return f"Interrupted: {said}"
         # Whether the copy kept still waits in Identify.
         detail.setdefault("waits", bool(plan) and plan["keep_place"] == "identify")
         service.deletions.ended(row["id"], detail)

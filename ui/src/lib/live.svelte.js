@@ -26,6 +26,21 @@ let probe;
 /** @type {Array<() => unknown>} */
 const readAgain = [];
 
+/** Statuses a proxy gives for a curator that is down. @param {number} status */
+export const isProxys = (status) => [404, 502, 503, 504].includes(status);
+
+/** Whether a body is the curator's own words for a refusal: JSON with an error. @param {Record<string, any>} data */
+export const isCurators = (data) => typeof data?.error === 'string';
+
+/** What a response says as JSON; null where it isn't. @param {Response} r */
+async function bodyOf(r) {
+  try {
+    return JSON.parse(await r.text());
+  } catch {
+    return null;
+  }
+}
+
 /** Read again, when the curator is back. @param {() => unknown} fn */
 export const whenBack = (fn) => void readAgain.push(fn);
 
@@ -55,7 +70,7 @@ export function answered(got) {
       silence = undefined;
       down.since = timeOf(lastAnswer);
       down.on = true;
-      probe = setInterval(() => void fetch('/api/session', { credentials: 'same-origin' }).then(() => answered(true), () => answered(false)), 3000);
+      probe = setInterval(() => void fetch('/api/session', { credentials: 'same-origin' }).then(async (r) => answered(!isProxys(r.status) || isCurators(await bodyOf(r))), () => answered(false)), 3000);
     },
     Math.max(0, SILENCE - (Date.now() - firstSilence)),
   );
