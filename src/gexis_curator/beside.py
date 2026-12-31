@@ -38,11 +38,17 @@ def _audio(folder: Path, inside: bool = True) -> list[Path]:
     found = []
     folders = [f for f in sorted(folder.iterdir()) if f.is_dir()] if inside else []
     for here in (folder, *folders):
-        found += [
-            path
-            for path in sorted(here.iterdir())
-            if path.suffix.lower() in AUDIO and not left_out(path.name) and path.is_file()
-        ]
+        try:
+            found += [
+                path
+                for path in sorted(here.iterdir())
+                if path.suffix.lower() in AUDIO and not left_out(path.name) and path.is_file()
+            ]
+        except OSError:
+            if here == folder:
+                raise
+            # A folder inside that can't be read (a share's own, a scans folder) holds no music
+            # the curator knows of; the music beside it is still there.
     return found
 
 

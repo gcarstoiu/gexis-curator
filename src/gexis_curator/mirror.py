@@ -63,7 +63,14 @@ class Mirror:
 
 def address(text: str) -> Mirror | None:
     text = text.strip()
-    if not _ADDRESS.fullmatch(text) or not urlsplit(text).hostname:
+    if not _ADDRESS.fullmatch(text):
+        return None
+    try:
+        parts = urlsplit(text)
+        if not parts.hostname:
+            return None
+        parts.port  # noqa: B018  (raises for a port that is none)
+    except ValueError:  # a bracket too many or too few, a port of letters
         return None
     return Mirror(text.rstrip("/"))
 

@@ -87,7 +87,8 @@ def _parts(name: str) -> list[str]:
     if re.search(rf"-{_YEAR}(?:-\w+)?$", name) and " " not in name:
         # Artist_Name-Album_Name-WEB-2008-GROUP
         pieces = [_spaced(p) for p in name.split("-")]
-        return [p for p in pieces[:2] if p]
+        if named := [p for p in pieces[:2] if p]:
+            return named  # else a name of dashes and a year: read as any
     text = " ".join(_BESIDE.sub(" ", _spaced(name)).split())
     pieces = [
         p for p in (p.strip(" .-") for p in _DASH.split(f" {text} ".replace(" - ", "  -  "))) if p
