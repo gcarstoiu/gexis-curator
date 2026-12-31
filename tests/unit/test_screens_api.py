@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pytest
 
-API = Path(__file__).parents[2] / "ui" / "src" / "lib" / "api.js"
+LIB = Path(__file__).parents[2] / "ui" / "src" / "lib"
+API = LIB / "api.js"
 NODE = shutil.which("node")
 
 
@@ -28,6 +29,9 @@ def answers() -> list[tuple[str, int, str | None, bool]]:
         ("proxy error", 502, "<html>Bad gateway</html>", False),
         ("refused", 409, '{"error": "state"}', False),
         ("unreachable", 0, "", True),
+        ("curator unavailable", 503, '{"error": "unavailable"}', False),
+        ("proxy busy", 503, "<html>Service Unavailable</html>", False),
+        ("proxy 404", 404, "<html>Not found</html>", False),
     ]
 
 
@@ -36,6 +40,13 @@ def test_an_answer_that_breaks_off_is_not_an_empty_answer(tmp_path: Path) -> Non
     text = API.read_text()
     code = text[text.index("export async function api") : text.index("/**\n * Whether the service")]
     code = code.replace("export ", "")
+    live = (LIB / "live.svelte.js").read_text()
+    code = (
+        live[live.index("/** Statuses") : live.index("/** What a response says")].replace(
+            "export ", ""
+        )
+        + code
+    )
     script = (
         "const go = () => {}; const session = {}; const heard = [];\n"
         "const answered = (it) => heard.push(it); const refusal = () => {};\n"
@@ -60,7 +71,7 @@ console.log(JSON.stringify({{ out, heard }}));
     )  # fmt: skip
     said = json.loads(done.stdout)
     # A proxy that answers for the curator, or no connection: it isn't there.
-    assert said["heard"] == [True, True, True, True, True, False, True, False]
+    assert said["heard"] == [True, True, True, True, True, False, True, False, True, False, False]
     seen = {name: (r["status"], r["data"]) for name, r in said["out"]}
     assert seen == {
         "json": (200, {"rows": [1, 2]}),
@@ -71,4 +82,7 @@ console.log(JSON.stringify({{ out, heard }}));
         "proxy error": (502, {}),
         "refused": (409, {"error": "state"}),
         "unreachable": (0, {}),
+        "curator unavailable": (503, {"error": "unavailable"}),
+        "proxy busy": (503, {}),
+        "proxy 404": (404, {}),
     }

@@ -161,7 +161,7 @@ def test_the_jobs_are_asked_again_though_one_read_failed() -> None:
     assert (
         "async function readJobs()" in text
         and "finally {" in text.split("async function read()")[1][:400]
-    )  # noqa: E501
+    )
 
 
 def test_a_list_that_wasnt_read_is_asked_for_whole_again() -> None:
