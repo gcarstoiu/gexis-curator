@@ -19,7 +19,7 @@
 
   const NONE = 'No artist tag';
   const every = $derived.by(() => {
-    /** @type {Map<string, { key: string, id: string, name: string, who: import('../../lib/artists.svelte.js').Artist | null, n: number, added: string, shared: number, with: Set<string>, pictured: boolean, own: boolean }>} */
+    /** @type {Map<string, { key: string, id: string, name: string, who: import('../../lib/artists.svelte.js').Artist | null, n: number, added: string, shared: number, with: Set<string>, pictured: boolean, own: boolean, error?: string }>} */
     const map = new Map();
     for (const a of albums) {
       const credited = creditedOf(a, NONE);
@@ -28,7 +28,7 @@
         let e = map.get(key);
         if (!e) {
           const who = c.name === NONE ? null : whoOf(c);
-          e = { key, id: who?.mbid ?? c.id, name: who?.name || c.name, who, n: 0, added: '', shared: 0, with: new Set(), pictured: c.name === NONE || byVarious(a) || (!!who && !!artistPicture(who)), own: c.name !== NONE && !byVarious(a) };
+          e = { key, id: who?.mbid ?? c.id, name: (who?.error ? '' : who?.name) || c.name, who, error: who?.error, n: 0, added: '', shared: 0, with: new Set(), pictured: c.name === NONE || byVarious(a) || !!who?.error || (!!who && !!artistPicture(who)), own: c.name !== NONE && !byVarious(a) };
           map.set(key, e);
         }
         e.n += 1;
@@ -43,7 +43,7 @@
     const shown = new Set(albums.map((a) => a.folder));
     for (const who of artistInfo.list) {
       if (!who.error || !who.albums.some((f) => shown.has(f))) continue;
-      map.set(who.mbid, { key: who.mbid, id: who.mbid, name: who.name, who, n: who.albums.filter((f) => shown.has(f)).length, added: '', shared: 0, with: new Set(), pictured: true, own: true });
+      if (!map.has(who.mbid)) map.set(who.mbid, { key: who.mbid, id: who.mbid, name: who.name, who, n: who.albums.filter((f) => shown.has(f)).length, added: '', shared: 0, with: new Set(), pictured: true, own: true, error: who.error });
     }
     return [...map.values()];
   });
@@ -92,7 +92,7 @@
         <span class="ag-pic is-none" style="background: radial-gradient(circle at 35% 30%, {shade(e.name)}, #14232c);" aria-hidden="true">{e.name === NONE ? '?' : initials(e.name)}</span>
       {/if}
       <span class="ag-name">{e.name}</span>
-      <span class="ag-meta {e.who?.error ? 'cq-warn' : ''}">{e.who?.error ? 'Couldn’t be read · ' : ''}{e.n} {e.n === 1 ? 'album' : 'albums'}{e.shared && e.shared === e.n ? `, with ${[...e.with].join(' & ')}` : ''}{e.who?.ways ? ` · written ${e.who.ways.length} ways` : ''}</span>
+      <span class="ag-meta {e.error ? 'cq-warn' : ''}">{e.error ? 'Couldn’t be read · ' : ''}{e.n} {e.n === 1 ? 'album' : 'albums'}{e.shared && e.shared === e.n ? `, with ${[...e.with].join(' & ')}` : ''}{e.who?.ways ? ` · written ${e.who.ways.length} ways` : ''}</span>
     </button>
   {/each}
 </div>
@@ -114,6 +114,7 @@
   .ag-tile:focus-visible .ag-pic { outline: 2px solid var(--accent-lms); outline-offset: 3px; }
   .ag-name { font-weight: 700; font-size: 15px; color: var(--ink); overflow-wrap: anywhere; }
   .ag-meta { font-size: 13px; color: var(--ink-quiet); }
+  .ag-meta.cq-warn { color: var(--accent-warn); }
   @media (max-width: 640px) {
     .ag-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 10px; }
     .ag-pic.is-none { font-size: 18px; }

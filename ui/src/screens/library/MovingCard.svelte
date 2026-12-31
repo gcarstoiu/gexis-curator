@@ -106,6 +106,9 @@
     border: 1px solid rgba(143, 196, 216, 0.5);
     background: rgba(143, 196, 216, 0.08);
   }
+  .mv p.cq-warn {
+    color: var(--accent-warn);
+  }
   .mv.is-few {
     border-color: var(--line-strong);
     background: var(--fill-card);

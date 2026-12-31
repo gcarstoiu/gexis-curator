@@ -1374,7 +1374,7 @@ def _shown(service: DuplicateService, library: Mapping[str, Any], detail: bool) 
         """Its folders are listed, and none can go."""
 
         def stand(_: Exception) -> dict[str, Any]:
-            copies = [
+            copies: list[dict[str, Any]] = [
                 {
                     "folder": c.folder,
                     "place": c.place,

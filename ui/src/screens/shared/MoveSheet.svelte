@@ -15,6 +15,7 @@
   import { startedOf } from '../../lib/jobNames.js';
   import { size, leftOutCouldnt } from '../../lib/applying.svelte.js';
   import { onTop } from '../../lib/onTop.js';
+  import { answerTo } from '../../lib/live.svelte.js';
 
   /** folders: the albums whose tags name their release already; sure: those that get its tags.
    *  @type {{ source: { library: number, folder: string, copy_to: string, mode: 'move' | 'copy' }, folders: string[],
@@ -33,7 +34,8 @@
     dialog?.focus();
     const [found, listed] = await Promise.all([movePlan(source.library), api(`/api/libraries/${source.library}/albums`)]);
     if (!found || !isOk(listed.status)) {
-      fault = 'What would go couldn’t be read. Close this and try again.';
+      const told = answerTo(`/api/libraries/${source.library}/move`)?.text ?? '';
+      fault = `What would go couldn’t be read. ${told ? `${told.charAt(0).toUpperCase()}${told.slice(1)} ` : ''}Close this and try again.`;
       return;
     }
     names = new Map(listed.data.albums.map((/** @type {any} */ a) => [a.folder, a]));

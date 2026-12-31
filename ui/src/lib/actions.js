@@ -59,6 +59,8 @@ export const waiting = (library) => ({
  */
 export function couldUse(a, id, ctx) {
   if (ctx.wait?.[id]) return false;
+  // Nothing is known of an album that couldn't be read: no action is suggested for it.
+  if (a.error) return false;
   // Its disc folders, its tracks in other folders and a second album in its folder too.
   // Loose tracks kept together keep their folder and their names (decision 0097).
   // They have no cover of their own to look for either.

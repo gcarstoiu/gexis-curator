@@ -142,6 +142,7 @@
   const held = $derived.by(() => {
     const going = loading();
     if (going?.finding) return 'loading';
+    if (library?.error) return 'couldn’t be read';
     const n = going ? going.read : (sources().length ? moving.own.albums : (library?.counts.albums ?? 0));
     return `${n.toLocaleString('en-GB')} ${n === 1 ? 'album' : 'albums'}${going ? ' so far' : ''}`;
   });

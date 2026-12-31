@@ -295,7 +295,7 @@
   }
   /** @param {Album} a */
   function meta(a) {
-    return [a.artist || 'No artist tag', a.year].filter(Boolean).join(' · ');
+    return [a.artist || (a.error ? '' : 'No artist tag'), a.year].filter(Boolean).join(' · ');
   }
   const artists = $derived(new Set(identified.filter((a) => a.artist && !byVarious(a)).flatMap((a) => creditedOf(a).map((c) => keyOf(c, whoOf)))).size);
   const checkedAt = $derived(check?.finished ?? lib.report?.created ?? null);
@@ -685,7 +685,7 @@
       <div class="rl-main">
         <div class="cq-stack" style="gap: 6px;">
           <h1 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{titled(album)}</h1>
-          {#if credited.length > 1}<AlbumArtists folder={album?.folder ?? ''} title={album?.title ?? ''} part="credits" open={byArtist} />{:else if album.artist}<button type="button" class="lb-artistlink" onclick={() => byArtist()}>{album.artist}</button>{:else}<span class="cq-hint">No artist tag</span>{/if}
+          {#if credited.length > 1}<AlbumArtists folder={album?.folder ?? ''} title={album?.title ?? ''} part="credits" open={byArtist} />{:else if album.artist}<button type="button" class="lb-artistlink" onclick={() => byArtist()}>{album.artist}</button>{:else if !album.error}<span class="cq-hint">No artist tag</span>{/if}
           <span class="cq-hint" style="overflow-wrap: anywhere;">{[album.year, album.genre, count(album.files, 'track'), minutes(album.seconds), album.formats.join(', ')].filter(Boolean).join(' · ')}</span>
         </div>
         <div class="cq-stack" style="gap: 6px;">
@@ -952,7 +952,7 @@
                       {@render markOf(a)}
                       {#if w}<span class="lb-why">{w}</span>{/if}
                     </span>
-                    <span class="lb-c">{a.artist || 'No artist tag'}</span>
+                    <span class="lb-c">{a.artist || (a.error ? '' : 'No artist tag')}</span>
                     <span class="lb-c lb-num">{a.year ?? '—'}</span>
                     <span class="lb-c">{a.genre || '—'}</span>
                     <span class="lb-c lb-num">{a.files}</span>

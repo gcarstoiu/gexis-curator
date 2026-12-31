@@ -23,7 +23,7 @@
   });
 
   const releases = $derived(copies.detail ? inLibrary(copies.detail).filter((r) => !only || r.copies.some((c) => only.has(c.folder))) : null);
-  const views = $derived((releases ?? []).map((r) => ({ release: r, view: viewOf(r) })));
+  const views = $derived((releases ?? []).map((r) => ({ release: r, view: viewOf(r), meta: [r.artist, r.year, r.media, r.copies.some((c) => c.couldnt) ? '' : count(r.tracks, 'track')].filter(Boolean).join(' · ') })));
   const items = $derived(views.flatMap((v) => v.view.items));
   const files = $derived(views.reduce((n, v) => n + v.view.files, 0));
   const bytes = $derived(views.reduce((n, v) => n + v.view.bytes, 0));
@@ -65,7 +65,7 @@
       <div class="du-relhead">
         <div style="min-width: 0;">
           <span class="du-title">{v.release.title}</span>
-          <span class="du-meta">· {[v.release.artist, v.release.year, v.release.media, v.release.copies.some((c) => c.couldnt) ? '' : count(v.release.tracks, 'track')].filter(Boolean).join(' · ')}</span>
+          {#if v.meta}<span class="du-meta">· {v.meta}</span>{/if}
         </div>
         <button type="button" class="cq-btn cq-btn--ghost" disabled={v.release.copies.some((c) => c.couldnt)} onclick={() => keep(v.release)}>{v.release.copies.length === 2 ? 'Keep both' : `Keep all ${v.release.copies.length}`}</button>
       </div>

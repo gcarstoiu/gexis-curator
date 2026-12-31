@@ -120,7 +120,6 @@ def listed(
         folder: str,
         summary: Mapping[str, Any],
         brief: Mapping[str, Any] | None,
-        bad: str | None = None,
     ) -> dict[str, Any]:
         first = (discs.get(folder) or [folder])[0]
         cover, added = covers.get(first, (None, None))
@@ -151,8 +150,6 @@ def listed(
         return {
             "folder": folder,
             **shown(summary),
-            # An album that couldn't be worked out is listed, and says so.
-            **({"error": bad} if bad else {}),
             **(_NO_YEAR if brief and brief["detail"].get("collection") else {}),
             "words": counts,
             "cover_file": cover,
@@ -219,7 +216,39 @@ def listed(
                 "wrong": 0,
                 "played": False,
             }
-            return album_row(folder, blank, None, COULDNT_SAYS)
+            # Made of nothing that can fail again: the fault that brought it here may be in
+            # anything album_row reads.
+            return {
+                "folder": folder,
+                **blank,
+                "words": None,
+                "cover_file": None,
+                "added": None,
+                "state": None,
+                "proposal": None,
+                "unwritten": None,
+                "place": "library",
+                "loose": False,
+                "hurt": 0,
+                "of": 0,
+                "discs": 0,
+                "strays": 0,
+                "split": 0,
+                "rename": False,
+                "to": None,
+                "unsure": False,
+                "beside": False,
+                "stays": None,
+                "edition": "",
+                "bare": False,
+                "twice": False,
+                "found": False,
+                "looked": None,
+                "analysed": None,
+                "asked": [],
+                "written": None,
+                "error": COULDNT_SAYS,
+            }
 
         return row
 

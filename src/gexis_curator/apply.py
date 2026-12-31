@@ -2771,6 +2771,13 @@ async def use_many(request: web.Request) -> web.Response:
         )
     held, chosen = len(chosen) - len(free), free
     if usable and not chosen:
+        if len(usable_not_told) == len(usable):
+            return refuse(
+                "couldnt",
+                "the curator couldn’t work out whether they can be used. Their files are as they "
+                "were. Identify them again, or use them one by one.",
+                409,
+            )
         return refuse(
             "changed",
             "their files changed since they were identified. Identify them again first.",

@@ -118,7 +118,7 @@ export function loudnessLine(t) {
 
 /** What a file's tags hold that can't be shown: said as it is, and left as it is. @param {string[] | undefined} fields */
 export function unshownLine(fields) {
-  const names = [...new Set((fields ?? []).map((f) => (LABELS[f] ?? f).toLocaleLowerCase()))];
+  const names = [...new Set((fields ?? []).map((f) => LABELS[f] ?? f))];
   if (!names.length) return '';
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
   const said = list.charAt(0).toLocaleUpperCase() + list.slice(1);
