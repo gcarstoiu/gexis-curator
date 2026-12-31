@@ -38,6 +38,7 @@ import re
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -45,6 +46,7 @@ from urllib.parse import quote, urlsplit
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from . import covering, fanart, theaudiodb
+from .alone import alone
 from .apply import APPLY_KEY, queue_cover
 from .applying import dimensions, dimensions_in
 from .artists import (
@@ -54,6 +56,7 @@ from .artists import (
     IMAGE_HOSTS,
     LARGEST,
     NO_BIO,
+    UNREAD,
     WIDTH,
     WIKIDATA,
     _musicbrainz,
@@ -798,6 +801,8 @@ def _artist(request: web.Request, mbid: str) -> dict[str, Any] | web.Response:
     entry = album_artists(service.credited(library["id"])).get(mbid)
     if entry is None:
         return refuse("not found", NO_ARTIST, 404)
+    if entry.get("error"):
+        return refuse("unread", UNREAD, 409)
     return {"library": library, "entry": entry}
 
 
@@ -1056,7 +1061,15 @@ async def artist_sources(request: web.Request) -> web.Response:
     entry = found["entry"]
     writes = list(files_of(topic, bool(entry.get("tracks")))) if entry["folder"] else []
     # Whose the ones in the artist's folder are: a choice doesn't replace the user's unasked.
-    there = await asyncio.to_thread(whose, request.app[ARTISTS_KEY], found["library"], entry, topic)
+    there = await asyncio.to_thread(
+        alone,
+        partial(whose, request.app[ARTISTS_KEY], found["library"], entry, topic),
+        lambda _: {"own": [], "first": None, "error": UNREAD},
+        log,
+        "An artist's folder couldn't be looked at",
+        found["library"]["id"],
+        entry["mbid"],
+    )
     return web.json_response({"sources": sources, "writes": writes, **there})
 
 

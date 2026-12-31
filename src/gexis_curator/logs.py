@@ -551,9 +551,15 @@ class Pipeline(logging.Handler):
                 return
             if record is None:
                 return
-            logger = logging.getLogger(record.name)
-            if logger.isEnabledFor(record.levelno):
-                logger.handle(record)
+            try:
+                logger = logging.getLogger(record.name)
+                if logger.isEnabledFor(record.levelno):
+                    logger.handle(record)
+            except Exception:
+                # One record that can't be handled doesn't end the worker logs for good.
+                logging.getLogger(__name__).debug(
+                    "A worker's log record couldn't be handled", exc_info=True
+                )
 
     def stop_workers(self) -> None:
         if self._queue is not None:

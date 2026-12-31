@@ -19,10 +19,12 @@ import logging
 import sqlite3
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from aiohttp import web
 
+from .alone import alone
 from .db import whole
 from .proposals import FOUND, MATCH_KEY, MatchService, paths_of
 from .settings import Settings
@@ -69,9 +71,20 @@ def _written(conn: sqlite3.Connection) -> dict[str, str]:
             if isinstance(folder, str):
                 out[folder] = max(out.get(folder, ""), str(finished))
         # Where it wrote beside the album's own folder; an Undo of it does so again.
-        others = [*json.loads(read or "[]"), *(o["folder"] for o in json.loads(sorted_to or "[]"))]
+        others = alone(
+            partial(_beside, read, sorted_to),
+            lambda _: [],
+            log,
+            "What a job wrote beside an album couldn't be read",
+            str(subject),
+        )
         out.update({str(folder): _ALWAYS for folder in others if folder != subject})
     return out
+
+
+def _beside(read: str | None, sorted_to: str | None) -> list[str]:
+    """The folders a job wrote into beside an album's own, as it kept them."""
+    return [*json.loads(read or "[]"), *(o["folder"] for o in json.loads(sorted_to or "[]"))]
 
 
 def _known(found: Mapping[str, Any]) -> set[str]:
@@ -141,7 +154,15 @@ def find(service: MatchService) -> list[Changed]:
         pieces = libraries.discs(library).get(folder) or [folder]
         if when is None or any(written.get(f, "") > when for f in (folder, *pieces)):
             continue
-        if (which := _which(service, library, folder, pieces, seen, when)) is not None:
+        which = alone(
+            partial(_which, service, library, folder, pieces, seen, when),
+            lambda _: None,
+            log,
+            "What changed in a folder couldn't be told",
+            library,
+            folder,
+        )
+        if which is not None:
             out.append(Changed(library, folder, seen, *which))
     return out
 

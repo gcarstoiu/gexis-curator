@@ -16,10 +16,13 @@ import logging
 import os
 import time
 from collections.abc import Callable, Coroutine
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
+
+from .alone import aalone
 
 log = logging.getLogger(__name__)
 
@@ -151,7 +154,13 @@ class Covers:
             while self.later:
                 name = next(iter(self.later))
                 key, read = self.later.pop(name)
-                await self._come(key, name, read)
+                # One cover that can't be made leaves the others to be made.
+                await aalone(
+                    partial(self._come, key, name, read),
+                    lambda _: False,
+                    log,
+                    "A cover couldn't be made",
+                )
         finally:
             self.at_it -= 1
 

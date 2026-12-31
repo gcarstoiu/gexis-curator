@@ -24,12 +24,14 @@ import threading
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from . import capitals, plays
+from .alone import alone
 from .along import has_the_name, is_its_own
 from .answers import worked_out
 from .away import away, says
@@ -48,6 +50,7 @@ _NAME_TAGS = frozenset(
 )
 
 log = logging.getLogger(__name__)
+LIBRARY_COULDNT = "The curator couldn’t read this library. Its files are as they were."
 # What happens to a library's files: written where they are, or its albums go into another
 # folder, moved or copied (decision 0092).
 MODES = ("inplace", "copy", "move")
@@ -498,7 +501,18 @@ class Libraries:
         """Every library; without its counts, which read the whole index, when they
         aren't needed."""
         rows = self.conn.execute(self._ROW + " ORDER BY l.id").fetchall()
-        return [self._shown(row, counts) for row in rows if row[0] not in self.leaving]
+        # One library's row that can't be read stands as itself, saying so, beside the others.
+        return [
+            alone(
+                partial(self._shown, row, counts),
+                partial(_unread_library, row, counts),
+                log,
+                "A library couldn't be read",
+                row[0],
+            )
+            for row in rows
+            if row[0] not in self.leaving
+        ]
 
     def get(self, library: int) -> dict[str, Any] | None:
         row = self.conn.execute(self._ROW + " WHERE l.id = ?", (library,)).fetchone()
@@ -1118,7 +1132,7 @@ class Libraries:
             return was
 
         def says(w: Mapping[str, Any]) -> bool:
-            return bool(w["played"] or json.loads(w["wrong"] or "{}").get("left"))
+            return bool(w["played"] or (plays.wrong_of(w["wrong"]) or {}).get("left"))
 
         return [w for w in was if w["folder"] != folder or w["read_at"] < began[0] or says(w)]
 
@@ -1193,7 +1207,7 @@ class Libraries:
                 "length": length or 0,
                 "error": error,
                 "unread": error is not None,
-                "wrong": json.loads(wrong) if wrong else None,
+                "wrong": plays.wrong_of(wrong),
                 "played": played,
                 # Not so where what was found is to be looked at again.
                 "looked": bool(looked),
@@ -1564,7 +1578,7 @@ class Libraries:
             (library, folder),
         )
         found = [dict(zip(columns, row, strict=True)) for row in rows]
-        return [{**f, "tags": json.loads(f["tags"])} for f in found]
+        return [{**f, "tags": _kept_dict(f["tags"]) or {}} for f in found]
 
     def _follow(
         self, library: int, gone: str, into: int, folder: str, files: list[dict[str, Any]]
@@ -1671,6 +1685,7 @@ class Libraries:
         albums: dict[str, dict[str, Any]] = {}
         for folder, name, fmt, length, tags, images, front, error, extra, *known in rows:
             wrong, played, looked = known
+            kept_tags = _kept_dict(tags)
             album = albums.setdefault(
                 folder, {"folder": folder, "cover": covers.get(folder), "files": []}
             )
@@ -1679,12 +1694,13 @@ class Libraries:
                     "name": name,
                     "format": fmt,
                     "length": length,
-                    "tags": json.loads(tags),
+                    "tags": kept_tags if kept_tags is not None else {},
                     "images": images,
                     "front": bool(front),
-                    "error": error,
-                    "extra": json.loads(extra) if extra else None,
-                    "wrong": json.loads(wrong) if wrong else None,
+                    # Tags that can't be read from the index make a file one that can't be read.
+                    "error": error or (UNREAD_TAGS if kept_tags is None else None),
+                    "extra": _kept_dict(extra) if extra else None,
+                    "wrong": plays.wrong_of(wrong),
                     "played": played,
                     # Not so where what is wrong with it is to be looked at again.
                     "looked": bool(looked),
@@ -2197,6 +2213,49 @@ class LibraryService:
         ]
 
 
+UNREAD_TAGS = "Its tags can’t be read from what the curator kept. Check the library again."
+
+
+def _kept_dict(text: str | None) -> dict[str, Any] | None:
+    """What the index kept of a file as a record; None where it can't be read as one."""
+    try:
+        found = json.loads(text or "")
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def _unread_library(row: tuple[Any, ...], counts: bool, _error: Exception) -> dict[str, Any]:
+    """A library whose row can't be read: its number and name, empty, and that it couldn't be."""
+    library: dict[str, Any] = {
+        "id": row[0],
+        "name": str(row[1] or ""),
+        "folder": str(row[2] or ""),
+        "mode": str(row[3] or "inplace"),
+        "copy_to": None,
+        "players": [],
+        "template": None,
+        "id3": None,
+        "favour": None,
+        "watched_for": None,
+        "every": None,
+        "source_for": None,
+        "loose": "albums",
+        "gone": False,
+        "empty": False,
+        "profile": None,
+        "error": LIBRARY_COULDNT,
+    }
+    if counts:
+        library["counts"] = {"albums": 0, "files": 0, "bytes": 0, "stale": 0, "wrong": 0}
+    return library
+
+
+def _unshown_library(library: dict[str, Any], _error: Exception) -> dict[str, Any]:
+    """What a library is as the service keeps it, where what the screens add to it failed."""
+    return {**library, "error": LIBRARY_COULDNT}
+
+
 async def list_folders(request: web.Request) -> web.Response:
     return web.json_response({"folders": request.app[SERVICE_KEY].offered()})
 
@@ -2218,7 +2277,13 @@ async def list_libraries(request: web.Request) -> web.Response:
     }
     shown = []
     for lib in every:
-        out = service.shown(lib)
+        out = alone(
+            partial(service.shown, lib),
+            partial(_unshown_library, lib),
+            log,
+            "A library couldn't be shown",
+            lib["id"],
+        )
         if lib["id"] in watches:
             out["watch"] = watches[lib["id"]]
         shown.append(out)

@@ -18,16 +18,20 @@ import asyncio
 import csv
 import io
 import json
+import logging
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 from aiohttp import web
 
+from .alone import alone
 from .answers import worked_out
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
+from .counting import COULDNT_SAYS as COULDNT
 from .hear import CLEARLY, HARDLY, PROBABLY, SILENT
 from .library import Libraries
 from .loose import recognised
@@ -35,6 +39,8 @@ from .playing import HEALTH_KEY
 from .plays import clock
 from .proposals import MatchService
 from .settings import Settings
+
+log = logging.getLogger(__name__)
 
 # What happens to each level of damage, by library, as the user chose on the page. Before 0127
 # there was one level from which on an album was set aside, which is read as those choices.
@@ -251,13 +257,28 @@ class DamageService:
             said[folder][name] = aside
         levels = self.levels(library)
         out = {}
-        for folder, a in albums.items():
+
+        def chosen(folder: str, a: _Album) -> Damaged:
             how, names = _what(a.files, a.loose, levels, said.get(folder, {}))
             by_hand = bool(said.get(folder))
             if how in (COPY, TRACKS):
                 names |= {str(f["name"]) for f in a.files if f["unread"]}
-            out[folder] = Damaged(
-                folder, a.files, a.tracks, a.loose, how, by_hand, names, a.at, a.numbers
+            return Damaged(folder, a.files, a.tracks, a.loose, how, by_hand, names, a.at, a.numbers)
+
+        def waits(folder: str, a: _Album) -> Callable[[Exception], Damaged]:
+            """What can't be told of it is no choice: it waits, whole, and nothing of it goes."""
+            return lambda _: Damaged(
+                folder, a.files, a.tracks, a.loose, WAITS, False, frozenset(), a.at, a.numbers
+            )
+
+        for folder, a in albums.items():
+            out[folder] = alone(
+                partial(chosen, folder, a),
+                waits(folder, a),
+                log,
+                "What happens to a damaged album couldn't be worked out",
+                library,
+                folder,
             )
         return out
 
@@ -283,15 +304,47 @@ class DamageService:
         }
         untold = self.libraries.untold(library)
         by_album: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for f in self.libraries.wrong(library):
+
+        def graded(f: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
             wrong = f["wrong"] or {}
             grade = wrong.get("grade") or (SILENT if f["unread"] and not wrong.get("plays") else 0)
             # A disk that fails says nothing of its files; and what the user left is told no more.
             if not grade or wrong.get("kind") == "disk" or f["name"] in untold.get(f["folder"], ()):
-                continue
+                return None
             album = album_of.get(f["folder"], f["folder"])
             disc = "" if album == f["folder"] else f["folder"].rsplit("/", 1)[-1] + "/"
-            by_album[album].append({**f, **wrong, "grade": grade, "name": disc + f["name"]})
+            return album, {**f, **wrong, "grade": grade, "name": disc + f["name"]}
+
+        def unread(
+            f: Mapping[str, Any],
+        ) -> Callable[[Exception], tuple[str, dict[str, Any]] | None]:
+            """A file whose record can't be made sense of is one that doesn't play: its album
+            waits for the user's choice, and is not copied."""
+
+            def stand(_: Exception) -> tuple[str, dict[str, Any]] | None:
+                album = album_of.get(str(f.get("folder")), str(f.get("folder")))
+                name = str(f.get("name"))
+                found = {
+                    "name": name,
+                    "grade": SILENT,
+                    "why": "It couldn’t be read.",
+                    "unread": True,
+                }
+                return album, {**found, "folder": f.get("folder"), "length": 0, "size": 0}
+
+            return stand
+
+        for f in self.libraries.wrong(library):
+            one = alone(
+                partial(graded, f),
+                unread(f),
+                log,
+                "A damaged file couldn't be read",
+                f.get("folder") or "",
+                f.get("name") or "",
+            )
+            if one is not None:
+                by_album[one[0]].append(one[1])
         if not by_album:
             return _OfFiles({}, {}, frozenset())
         by_tags, listed = self._shapes(library, by_album, album_of)
@@ -316,22 +369,39 @@ class DamageService:
                 known[folder] = _is_set(held)
         one = self.libraries.hinted(library, "whole")
         out = {}
-        for folder, files in sorted(base.by_album.items()):
+
+        def album_of(folder: str, files: list[dict[str, Any]]) -> _Album | None:
             # Its files may be gone since they were listed: the library was removed meanwhile.
             if folder in gone or (listed := base.listed.get(folder)) is None:
-                continue
+                return None
             names = [name for _disc, _track, name in listed]
             tracks = [track for _disc, track, _name in listed]
             own = all(tracks) and tracks != list(range(1, len(tracks) + 1))
             hurt = {str(f["name"]) for f in files}
             loose = folder not in one and known.get(folder, folder in base.by_tags)
-            out[folder] = _Album(
+            return _Album(
                 tuple(files),
                 len(names),
                 loose,
                 {name: n for n, name in enumerate(names, 1) if name in hurt},
                 tuple(tracks) if own and not loose else (),
             )
+
+        def unknown(files: list[dict[str, Any]]) -> Callable[[Exception], _Album | None]:
+            """Its damaged files are known, and nothing else of it: it waits for a choice."""
+            return lambda _: _Album(tuple(files), len(files), False, {}, ())
+
+        for folder, files in sorted(base.by_album.items()):
+            found = alone(
+                partial(album_of, folder, files),
+                unknown(files),
+                log,
+                "An album with damaged files couldn't be worked out",
+                library,
+                folder,
+            )
+            if found is not None:
+                out[folder] = found
         return out
 
     def _shapes(
@@ -352,12 +422,12 @@ class DamageService:
             (library, json.dumps(held)),
         ):
             if (held := album_of.get(folder, folder)) in wanted:
-                its = json.loads(text) if text else {}
+                its = _tags(text)
                 # One that can't be read has no tags: its name says its number, and it is on the
                 # disc the file before it is on.
                 fresh = not listed[held]
-                disc = int(its.get("disc") or 0) or (1 if fresh or its else disc)
-                number = int(its.get("track") or 0) or _numbered(name)
+                disc = _count(its.get("disc")) or (1 if fresh or its else disc)
+                number = _count(its.get("track")) or _numbered(name)
                 part = "" if held == folder else folder.rsplit("/", 1)[-1] + "/"
                 listed[held].append((disc, number, part + name))
                 tags[held].append({"album": its.get("album"), "artist": its.get("artist")})
@@ -379,6 +449,23 @@ class DamageService:
             elif found.names:
                 files[folder] = found.names
         return Marks(frozenset(whole), files)
+
+
+def _tags(text: str | None) -> dict[str, Any]:
+    """A file's tags as kept; none where they can't be read."""
+    try:
+        found = json.loads(text) if text else {}
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _count(value: Any) -> int:
+    """A number a tag holds, as "3" or 3; 0 where it holds none."""
+    try:
+        return int(value or 0)
+    except TypeError, ValueError:
+        return 0
 
 
 def _numbered(name: str) -> int:
@@ -433,6 +520,28 @@ def of_file(f: Mapping[str, Any], found: Damaged) -> dict[str, Any]:
     }
 
 
+def _file_of(f: Mapping[str, Any], found: Damaged) -> dict[str, Any]:
+    """A damaged file as the page shows it; one that can't be shown, as one that can't be read."""
+    return alone(
+        partial(of_file, f, found),
+        lambda _: {
+            "name": str(f.get("name") or ""),
+            "format": "",
+            "length": 0,
+            "size": 0,
+            "grade": SILENT,
+            "why": "The curator couldn’t read this file’s record.",
+            "at_track": 0,
+            "how": None,
+            "stays": True,
+        },
+        log,
+        "A damaged file couldn't be shown",
+        found.folder,
+        f.get("name") or "",
+    )
+
+
 async def show(request: web.Request) -> web.Response:
     """The albums of a library with damaged files, how many there are of each level of damage,
     and what happens to them; with folder, that album's files."""
@@ -447,7 +556,7 @@ async def show(request: web.Request) -> web.Response:
         albums = service.albums(number)
         if folder is not None:
             one = albums.get(folder)
-            return {"files": [of_file(f, one) for f in one.files] if one is not None else []}
+            return {"files": [_file_of(f, one) for f in one.files] if one is not None else []}
         named = service.libraries.named(number)
         grades = Counter(int(f["grade"]) for a in albums.values() for f in a.files)
         files, played, last = service.conn.execute(
@@ -463,8 +572,9 @@ async def show(request: web.Request) -> web.Response:
                 (number,),
             ).fetchall()
         )
-        rows = [
-            {
+
+        def row_of(a: Damaged) -> dict[str, Any]:
+            return {
                 "folder": a.folder,
                 "title": (named.get(a.folder) or {}).get("title") or "",
                 "artist": (named.get(a.folder) or {}).get("artist") or "",
@@ -480,6 +590,33 @@ async def show(request: web.Request) -> web.Response:
                 **({"numbers": a.numbers} if a.numbers and a.tracks <= SHOWN else {}),
                 **({"went": went[a.folder]} if a.folder in went else {}),
             }
+
+        def unlisted(a: Damaged) -> Callable[[Exception], dict[str, Any]]:
+            """The album is there, damaged, waiting, and says what it can."""
+            return lambda _: {
+                "folder": a.folder,
+                "title": "",
+                "artist": "",
+                "loose": False,
+                "tracks": a.tracks,
+                "damaged": len(a.files),
+                "worst": SILENT,
+                "how": WAITS,
+                "by_hand": False,
+                "at": [],
+                "aside": [],
+                "error": COULDNT,
+            }
+
+        rows = [
+            alone(
+                partial(row_of, a),
+                unlisted(a),
+                log,
+                "A damaged album couldn't be listed",
+                number,
+                a.folder,
+            )
             for a in sorted(albums.values(), key=lambda a: (-a.worst, a.folder.casefold()))
         ]
         return {
@@ -552,6 +689,12 @@ COLUMNS = (
 _HAPPENS = {COPY: "goes into the library", "aside": "set aside", None: "not chosen yet"}
 
 
+def _unlisted_row(album: Damaged, f: Mapping[str, Any], _error: Exception) -> list[Any]:
+    """A damaged file whose record can't be made sense of: its row says so."""
+    name = _cell(str(f.get("name", "")))
+    return [_cell(album.folder), name, "", "", "", "", "", COULDNT, ""]
+
+
 def _cell(text: str) -> str:
     """A name a spreadsheet would take for a formula, kept from it."""
     return f"'{text}" if text[:1] in ("=", "+", "@") else text
@@ -568,20 +711,32 @@ async def listed(request: web.Request) -> web.Response:
         out = io.StringIO()
         table = csv.writer(out)
         table.writerow(COLUMNS)
+
+        def row_of(album: Damaged, f: Mapping[str, Any]) -> list[Any]:
+            return [
+                _cell(album.folder),
+                _cell(str(f["name"])),
+                SAYS[f["grade"]],
+                f.get("count", ""),
+                f.get("lost", ""),
+                f.get("longest", ""),
+                clock(f["at"]) if "at" in f else "",
+                f.get("why") or f.get("error") or "",
+                _HAPPENS[album.of(str(f["name"]))] if library["source_for"] else "",
+            ]
+
         for album in service.albums(int(library["id"])).values():
             for f in album.files:
-                row = [
-                    _cell(album.folder),
-                    _cell(str(f["name"])),
-                    SAYS[f["grade"]],
-                    f.get("count", ""),
-                    f.get("lost", ""),
-                    f.get("longest", ""),
-                    clock(f["at"]) if "at" in f else "",
-                    f.get("why") or f.get("error") or "",
-                    _HAPPENS[album.of(str(f["name"]))] if library["source_for"] else "",
-                ]
-                table.writerow(row)
+                table.writerow(
+                    alone(
+                        partial(row_of, album, f),
+                        partial(_unlisted_row, album, f),
+                        log,
+                        "A damaged file couldn't be listed",
+                        album.folder,
+                        f.get("name") or "",
+                    )
+                )
         return "﻿" + out.getvalue()
 
     text = await asyncio.to_thread(made)
