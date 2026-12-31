@@ -76,6 +76,8 @@ def read_file(path: Path, opened: dict[str, mend.Mended | None] | None = None) -
     entry: dict[str, Any] = {"name": path.name, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
     try:
         media = _opened(path)
+    except Overlong:
+        raise
     except Exception as error:  # what else a damaged file makes the tag layer stumble over
         entry["error"] = f"{type(error).__name__}: {error}"
         entry["read_v"] = TRIED
@@ -89,6 +91,8 @@ def read_file(path: Path, opened: dict[str, mend.Mended | None] | None = None) -
         }
         length = round(float(media.length or 0), 3)
         sort = media.type
+    except Overlong:
+        raise
     except Exception as error:  # a header that is damaged where the tag layer doesn't mind
         entry["error"] = f"{type(error).__name__}: {error}"
         entry["read_v"] = TRIED
@@ -281,6 +285,15 @@ def read_folder(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
                     files.append(read_file(root / subject / name, opened))
             except FileNotFoundError:
                 continue  # gone since it was listed
+            except Overlong as error:
+                # Not known to be damaged: it stopped, or it is slow. The next check reads it once
+                # more, as one the disk didn't give (library._NEEDS), and nothing else is tried
+                # on it now (_begun).
+                size, mtime = seen
+                files.append(
+                    {"name": name, "size": size, "mtime_ns": mtime, "error": str(error)}
+                    | {"read_v": TRIED - 1, "slow": True}
+                )
             except OSError as error:
                 size, mtime = seen
                 files.append(
@@ -300,7 +313,9 @@ def _begun(
     until = time.monotonic() + LONG
     for f in files:
         path = folder / f["name"]
-        if "error" in f:
+        if f.pop("slow", False):
+            f["wrong"] = None  # it stood: nothing is read of it again before the next check
+        elif "error" in f:
             f["wrong"] = faults.why(path, until)
         else:
             f["wrong"] = plays.ends(path, f["length"]) or begun.get(path)

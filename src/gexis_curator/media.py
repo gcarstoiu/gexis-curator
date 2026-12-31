@@ -15,7 +15,6 @@ import contextlib
 import signal
 import struct
 import threading
-import time
 import weakref
 from collections.abc import Iterator
 from typing import Any
@@ -30,9 +29,8 @@ from mediafile.utils import Image
 # share, which takes minutes. A file that takes longer than this has stopped, not slowed.
 BASE = 120.0
 RATE = 2 << 20
-# How long a file must have been read before Pause or Cancel may end it: files take milliseconds,
-# so one that has been at it this long is not one that is nearly done.
-QUIET = 30.0
+# How often the alarm comes again, until the reading is left.
+AGAIN = 5.0
 
 
 class PictureUnreadable(ValueError):
@@ -148,12 +146,8 @@ def install() -> None:
 
 
 class Overlong(TimeoutError):
-    """A file that wasn't read in the time its size explains, or that was given up on once
-    the user paused or cancelled the job and it had been at it for a long time."""
-
-
-# When the file now being read was begun, in the worker's main thread: none, none being read.
-_BEGUN: list[float | None] = [None]
+    """A file that wasn't read in the time its size explains. It isn't known to be damaged:
+    it is read again at the next check."""
 
 
 def how_long(size: int) -> float:
@@ -163,14 +157,6 @@ def how_long(size: int) -> float:
 
 def _alarm(_signal: int, _frame: object) -> None:
     raise Overlong("The file wasn’t read in a time its size explains, and is left as unread.")
-
-
-def give_up(_signal: int, _frame: object) -> None:
-    """The service asks that the file now being read, if it has been at it long, is let go of."""
-    if (began := _BEGUN[0]) is not None and time.monotonic() - began >= QUIET:
-        raise Overlong(
-            "The file was let go of as the job was paused or cancelled, and is left as unread."
-        )
 
 
 @contextlib.contextmanager
@@ -186,14 +172,14 @@ def within(size: int) -> Iterator[None]:
         yield
         return
     old = signal.signal(signal.SIGALRM, _alarm)
-    _BEGUN[0] = time.monotonic()
-    signal.setitimer(signal.ITIMER_REAL, how_long(size))
+    # Again every few seconds: the first Overlong may be swallowed by a handler on its way
+    # (it is an OSError), and the file would stand for ever after all.
+    signal.setitimer(signal.ITIMER_REAL, how_long(size), AGAIN)
     try:
         yield
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, old)
-        _BEGUN[0] = None
 
 
 def tagged(opened: Any, field: str, default: Any = None) -> Any:

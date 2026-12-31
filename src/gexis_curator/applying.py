@@ -828,7 +828,9 @@ def _edit(
             else:
                 setattr(media, tag["field"], tag["to"])
         if cover is not None:
-            others = [i for i in media.images or [] if i.type != ImageType.front]
+            # What isn't an image (a damaged picture mediafile read all the same) can't be written
+            # back: it is replaced as any picture is.
+            others = [i for i in media.images or [] if i.type != ImageType.front and i.mime_type]
             if isinstance(media.mgfile, MP4):
                 # MP4 doesn't say what a picture is of: the first is the cover, as players
                 # take it, and one like the new cover needn't be there again.

@@ -19,7 +19,6 @@ import logging
 import multiprocessing
 import os
 import re
-import signal
 import sqlite3
 import threading
 import time
@@ -1113,8 +1112,6 @@ class Worker:
         self.talking = threading.Lock()
         self.ending = threading.Lock()
         self.ended = False
-        # Whether it has answered once: before that it may not have set its signals up.
-        self.ready = False
 
     async def run(
         self, kind: str, subject: str, params: Mapping[str, Any]
@@ -1140,15 +1137,7 @@ class Worker:
                     params[key] = MORE
             self.conn.send(("unit", kind, subject, params))
             reply: tuple[str, Any, dict[str, int]] = self.conn.recv()
-            self.ready = True
             return reply
-
-    def give_up(self) -> None:
-        """Asked to let go of the file it has been reading for long, if it is on one (Pause and
-        Cancel): the file is one that can't be read, and the rest of its folder goes on."""
-        if self.ready and self.talking.locked() and (pid := self.process.pid):
-            with contextlib.suppress(OSError):
-                os.kill(pid, signal.SIGUSR2)
 
     def tell(self) -> None:
         """Asked to stop once it is done with what it is on."""
@@ -1561,10 +1550,6 @@ class Scheduler:
         changed = self.jobs.get(number)
         name = job_names.said(changed["name"]) if changed else "a job"
         log.info("Job %d %s: %s", number, said, name, extra={"job": number})
-        if action != "resume" and changed:
-            for key, busy in list(self.workers.items()):
-                if key.split("#")[0] == str(changed["library"]):
-                    busy.give_up()
         if action == "cancel" and number not in self.under_way:
             await self.has_stopped(number)
         self.poke()

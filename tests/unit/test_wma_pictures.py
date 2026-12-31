@@ -3,8 +3,10 @@
 zero bytes past the end of the data, without end, and a check stood at the file for ever. The
 picture is then one that can't be read, and costs itself only."""
 
+import contextlib
 import multiprocessing
 import shutil
+import sqlite3
 import struct
 import time
 from pathlib import Path
@@ -14,7 +16,7 @@ import mutagen
 import pytest
 from mutagen.asf import ASFByteArrayAttribute  # type: ignore[attr-defined]
 
-from gexis_curator import media, scan
+from gexis_curator import library, media, scan
 
 SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 
@@ -97,17 +99,35 @@ def test_a_file_that_never_comes_to_an_end_costs_itself_only(
     assert time.monotonic() - began < 10
     by = {f["name"]: f for f in done["files"]}
     assert "error" in by["1.wma"] and "error" not in by["2.wma"]
+    # Not known to be damaged: the next check reads it once more, as one the disk didn't give.
+    assert by["1.wma"]["read_v"] < scan.TRIED and "slow" not in by["1.wma"]
+    assert by["1.wma"].get("wrong") is None
+    conn = sqlite3.connect(":memory:")
+    again = "SELECT " + library._AGAIN.replace("?", str(scan.READ_VERSION))
+    for error, read_v, expected in (("x", scan.TRIED, 0), ("x", by["1.wma"]["read_v"], 1)):
+        row = conn.execute(f"{again} FROM (SELECT ? AS error, ? AS read_v)", (error, read_v))
+        assert row.fetchone()[0] == expected
 
 
-def test_a_file_read_for_long_is_let_go_of_as_a_job_is_paused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_reader_that_swallows_the_first_alarm_is_ended_by_the_next(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    shutil.copyfile(SILENCE / "silence.wma", tmp_path / "1.wma")
-    monkeypatch.setattr(media, "QUIET", 0.0)
-    with pytest.raises(media.Overlong), media.within(1000):
-        media.give_up(0, None)
+    """Overlong is an OSError: a handler on its way may take it, and the file would stand."""
+    monkeypatch.setattr(media, "BASE", 0.3)
+    monkeypatch.setattr(media, "AGAIN", 0.3)
+    began = time.monotonic()
+    with pytest.raises(media.Overlong), media.within(0):
+        with contextlib.suppress(OSError):
+            while True:
+                pass
+        while True:
+            pass
+    assert time.monotonic() - began < 5
 
 
-def test_a_file_read_for_a_short_time_is_not_let_go_of() -> None:
-    with media.within(1000):
-        media.give_up(0, None)
+def test_no_alarm_comes_after_the_reading() -> None:
+    import signal
+
+    with media.within(0):
+        pass
+    assert signal.getitimer(signal.ITIMER_REAL)[0] == 0
