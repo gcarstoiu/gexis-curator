@@ -11,7 +11,7 @@ import { size } from './applying.svelte.js';
 import { andList } from './players.svelte.js';
 
 /**
- * @typedef {{ tracks: number, extras: string[], cover: { px: number, kept: number | null } | null, move: { files: number, bytes: number } }} Lost
+ * @typedef {{ tracks: number, extras: string[], unreadable?: string[], cover: { px: number, kept: number | null } | null, move: { files: number, bytes: number } }} Lost
  * @typedef {{ folder: string, place: 'identify' | 'library', instead: string | null, among: string | null, beside: string | null,
  *   formats: string[], lossless: boolean, depth: number, rate: number, kbps: number, tracks: number,
  *   missing: number[][], silent?: string[], unsure?: string[], how: string | null, why: string, unkeepable: string,
@@ -155,6 +155,7 @@ export function flagsOf(d, k, lost) {
   else if (d.lossless && k.lossless && (d.depth > k.depth || (d.depth === k.depth && d.rate > k.rate))) out.push({ cls: 'is-red', text: `Higher resolution, ${quality(d)}; the copy kept is ${quality(k)}` });
   else if (!d.lossless && !k.lossless && d.kbps > k.kbps) out.push({ cls: 'is-red', text: `Higher bit rate, ${quality(d)}; the copy kept is ${quality(k)}` });
   if (lost?.extras.length) out.push({ cls: 'is-warn', text: `Only this copy has ${named(lost.extras)}` });
+  if (lost?.unreadable?.length) out.push({ cls: 'is-warn', text: `${named(lost.unreadable)} couldn’t be read to compare, so ${lost.unreadable.length === 1 ? 'it counts' : 'they count'} as different` });
   if (lost?.cover) out.push({ cls: 'is-warn', text: lost.cover.kept ? `A larger cover, ${lost.cover.px} px; the kept copy’s is ${lost.cover.kept} px` : `Only this copy has a cover, ${lost.cover.px} px` });
   return out;
 }

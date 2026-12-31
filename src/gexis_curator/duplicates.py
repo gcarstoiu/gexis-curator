@@ -754,17 +754,31 @@ class DuplicateService:
         same: dict[int, list[str]] = {}
         for path, size in theirs.extras.items():
             same.setdefault(size, []).append(path)
-        only = []
-        here, there = open_folder(root, copy.folder), open_folder(root, other.folder)
+        only: list[str] = []
+        unreadable: list[str] = []
+        here = there = -1  # a folder gone meanwhile: nothing can be compared, all counts as lost
+        try:
+            here = open_folder(root, copy.folder)
+            there = open_folder(root, other.folder)
+        except OSError:
+            for opened in (here, there):
+                if opened >= 0:
+                    os.close(opened)
+            here = there = -1
         try:
             for path, size in mine.extras.items():
                 alike = same.get(size) or []
-                if alike and sha_in(here, path) in {sha_in(there, p) for p in alike}:
-                    continue
+                if alike and here >= 0:
+                    try:
+                        if sha_in(here, path) in {sha_in(there, p) for p in alike}:
+                            continue
+                    except OSError:
+                        unreadable.append(path)  # no proof it is the same: it counts as different
                 only.append(path)
         finally:
-            os.close(here)
-            os.close(there)
+            if here >= 0:
+                os.close(here)
+                os.close(there)
         cover = mine.cover
         larger = bool(cover and cover["px"] > (theirs.cover or {"px": 0})["px"])
         moved = [*only, *([cover["from"]] if larger and cover and cover["from"] else [])]
@@ -772,6 +786,7 @@ class DuplicateService:
         return {
             "tracks": len(other.lacks(copy)),
             "extras": only,
+            "unreadable": unreadable,
             "cover": {"px": cover["px"], "kept": (theirs.cover or {}).get("px")}
             if larger and cover
             else None,
