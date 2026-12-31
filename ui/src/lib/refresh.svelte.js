@@ -14,10 +14,12 @@ import { fail, failed, takeBack } from './toast.svelte.js';
  * @typedef {'covers' | 'pictures' | 'biographies' | 'lyrics' | 'tags' | 'sound'} Kind
  * @typedef {{ of: 'all' | 'some' | 'album' | 'artist', folders?: string[], artist?: string }} Scope
  * @typedef {{ kind: Kind, n: number, unit: 'album' | 'artist' | 'track', seconds: number, from: string[], off: string }} Planned
- * @typedef {{ kind: Kind, state: 'waiting' | 'going' | 'done' | 'stopped', done: number, total: number, new: number, same: number,
- *   kept: number, failed: { why: string, n: number }[] }} Came
+ * @typedef {{ state: 'none' | 'unused' | 'away', why: string, has: boolean, n: number, albums: { folder: string, title: string, artist: string }[] }} Said what a refresh of covers
+ *   found for no album, found and couldn't use (why: for each, its reason), or couldn't ask (why: the service and what helps); n: how many albums, albums: the first of them; has: they have a cover of their own, which stays.
+ * @typedef {{ kind: Kind, state: 'waiting' | 'going' | 'done' | 'stopped', done: number, total: number, new: number, same: number, larger?: number,
+ *   kept: number, failed: { why: string, n: number }[], said: Said[] }} Came
  * @typedef {{ id: string, kind: Kind, title: string, artist: string, source: string, rows: { field: string, was: string, to: string }[],
- *   before: string | null, after: string | null, stands: boolean, can: boolean, n: number }} Entry stands: whether the source's is in place now; can: whether that can be undone still.
+ *   before: string | null, after: string | null, stands: boolean, can: boolean, n: number, note?: string }} Entry stands: whether the source's is in place now; can: whether that can be undone still.
  * @typedef {{ group: string, state: 'going' | 'done' | 'stopped', mine: boolean, of: Scope['of'], name: string, done: number, total: number,
  *   kinds: Came[], changes: Entry[], kept: Entry[], more: number, standing: number }} Refresh more: not listed; standing: how many can be undone, listed or not.
  */
@@ -62,6 +64,8 @@ export const over = (r) => (r.of === 'all' ? 'the whole library' : r.name || (r.
 
 /** How many are new, over all its kinds. @param {Refresh} r */
 export const news = (r) => r.kinds.reduce((n, k) => n + k.new, 0);
+/** How many albums a covers refresh found no usable cover for, or couldn't ask about, by what it says of them: not those whose own cover stays. @param {Refresh} r @param {Said['state'][]} states */
+export const unsaid = (r, ...states) => r.kinds.reduce((n, k) => n + k.said.filter((g) => states.includes(g.state) && (g.state === 'away' || !g.has)).reduce((x, g) => x + g.n, 0), 0);
 /** @param {Refresh} r */
 export const percent = (r) => (r.total ? Math.min(100, Math.round((100 * r.done) / r.total)) : 0);
 
@@ -174,6 +178,15 @@ async function change(path, body, waits, not) {
   }
   await pokeJobs();
   soon(600);
+}
+
+/** The albums a service couldn't be asked about, asked once more: a refresh of those, followed in place of this. */
+export async function askAgain() {
+  const library = refresh.library;
+  const result = await api(`${at(library)}/${refresh.group}/again`, {});
+  if (!isOk(result.status)) return failed(result, 'They weren’t asked again', 'refresh');
+  follow(library, result.data.group);
+  await Promise.all([again(), pokeJobs()]);
 }
 
 /** What was there before the refresh, back in place. @param {Entry} e */

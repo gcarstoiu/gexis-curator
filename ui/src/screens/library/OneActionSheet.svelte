@@ -3,6 +3,7 @@
      would change for this album, writes it, and shows what it wrote, with Undo. Clean up lists
      the old tags first and removes those ticked. -->
 <script>
+  import { lasting } from '../../lib/lasting.js';
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { startedOf } from '../../lib/jobNames.js';
@@ -53,7 +54,7 @@
   // Sound: about how long one album takes on one core (Finding 011, as Settings → Sound).
   const soundTakes = $derived.by(() => {
     const seconds = files * (sound.models === 'ready' ? 9.1 : 4.0);
-    return seconds < 60 ? 'less than a minute' : `about ${count(Math.round(seconds / 60), 'minute')}`;
+    return lasting(seconds);
   });
   const working = $derived(
     {

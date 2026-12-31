@@ -4,6 +4,7 @@
 
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -96,3 +97,57 @@ def test_thousands_of_old_jobs_cost_nothing(jobs: Jobs) -> None:
         jobs.facts()
     assert len(shown) == RECENT + 1
     assert (time.perf_counter() - began) / 10 < 0.05
+
+
+def test_nothing_that_shows_a_job_changes_the_one_kept(jobs: Jobs) -> None:
+    """Whoever is handed a finished job may change it (the jobs list takes `sort` out of its
+    params): the next to ask gets it whole (F8 point 2)."""
+    number = put(
+        jobs,
+        "apply",
+        "finished",
+        OLD.format(1),
+        sort={"/m/a": {"groups": [1, 2]}},
+        names={"x": "y"},
+        listing=[{"id": 1}],
+    )
+    whole = json.loads(json.dumps(jobs.get(number)))
+
+    def spoil(job: dict[str, Any]) -> None:
+        job["params"].pop("sort", None)
+        job["params"]["names"]["z"] = "w"
+        job["params"]["listing"].append({"id": 2})
+        job["params"]["added"] = 1
+        job["units"]["total"] = 99
+        job["outcomes"]["x"] = 1
+
+    asks: list[Callable[[], dict[str, Any] | None]] = [
+        lambda: jobs.get(number),
+        lambda: next(j for j in jobs.all() if j["id"] == number),
+        lambda: next(j for j in jobs.shown() if j["id"] == number),
+    ]
+    for ask in asks:
+        got = ask()
+        assert got is not None
+        spoil(got)
+        assert ask() == whole
+
+
+def test_what_the_user_started_within_a_day_is_sent_however_many_came_after(jobs: Jobs) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+
+    def ago(minutes: int) -> str:
+        return (now - timedelta(minutes=minutes)).isoformat()
+
+    mine = [put(jobs, "artist-files", "finished", ago(600 + n), "1:you") for n in range(40)]
+    older = put(jobs, "artist-files", "finished", ago(3 * 24 * 60), "1:you")
+    other = [put(jobs, "edit", "finished", ago(5), queue="1:copy") for _ in range(RECENT + 50)]
+    # A release picked for each of many albums, a job each: only the last of them.
+    picks = [put(jobs, "pick", "finished", ago(1), "1:you") for _ in range(RECENT + 300)]
+    shown = {job["id"] for job in jobs.shown()}
+    assert set(mine) <= shown
+    # Nothing of another's, or of a day ago, but the last that ended.
+    assert older not in shown and not shown & set(other)
+    assert len(shown & set(picks)) == RECENT

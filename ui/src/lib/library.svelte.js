@@ -18,14 +18,14 @@ import { nameOf, startedOf } from './jobNames.js';
  *   players: string[], player_names: string[], favour: string | null, id3: string, template: string | null,
  *   set_by: number | null, several: Several,
  *   counts: { albums: number, files: number, bytes: number, stale?: number, wrong?: number }, profile: { id: number, name: string } | null,
- *   empty?: boolean, watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null,
+ *   empty?: boolean, gone?: boolean, watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null, own?: string,
  *   loose: import('./loose.svelte.js').Way }} Library
  * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null, unopened?: string[] }} Watch
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,
- *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, until?: string | null, seconds_left: number | null }[],
+ *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, until?: string | null, waiting?: boolean, seconds_left: number | null }[], waiting_for?: string[],
  *   seconds_left?: number | null, params?: Record<string, any>, outcomes?: Record<string, number>,
- *   found?: number, wrong?: number, waiting?: string, away?: string, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
+ *   came?: { albums: number, part: number, not: number, songs: number }, found?: number, wrong?: number, waiting?: string, away?: string, unanswered?: string, undoing?: { all: boolean, folders: string[], says: string }, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
  * @typedef {{ album: string, message: string, title?: string, artist?: string, file?: string, folders?: string[] }} Finding
  * @typedef {{ section: string, title: string, about: string, source: string, findings: Finding[], error: string | null }} Section
  * @typedef {{ section: string, title: string, about: string, found: { name: string, why: string }[] }} Outside
@@ -137,7 +137,8 @@ export async function loadLibraries() {
       // The folder a library's music comes from is that library, and works as its profile says
       // (decision 0092).
       const home = l.source_for ? all.find((t) => t.id === l.source_for) : null;
-      return home ? { ...l, name: home.name, profile: home.profile, players: home.players, player_names: home.player_names, template: home.template } : l;
+      // Its own name, as the service gives it ("Music (old folder)"), tells it from the library where both are listed.
+      return home ? { ...l, own: l.name, name: home.name, profile: home.profile, players: home.players, player_names: home.player_names, template: home.template } : l;
     });
     session.first = !!data.first;
   }
@@ -310,12 +311,18 @@ export function activity() {
   const { done, total } = running.units;
   const pct = `${total ? Math.round((100 * done) / total) : 0}%`;
   const paused = running.state === 'paused';
+  // What it waits for: a service that doesn't answer, or one it asked and has no answer from yet.
+  const names = [...new Set([...(running.services ?? []).filter((s) => (s.busy && !s.until) || s.waiting).map((s) => s.name), ...(running.waiting_for ?? [])])];
+  const holds = paused ? '' : running.unanswered || (names.length ? `Waiting for ${names.join(' and ')}` : '');
   return {
     state: paused ? 'paused' : 'running', running: !paused, finding: false, pct, bar: paused ? 'cq-bar--idle' : '', chip: paused ? '' : 'cq-chip--ok',
     line: `${nameOf(running)} · ${paused ? 'paused at ' : ''}${done} of ${total}`,
-    sub: `${done} of ${total} ${running.kind === 'delete-copies' ? 'folders' : 'albums'} · ${running.kind === 'match' ? (running.params?.apply ? 'those with a match are written when it ends' : 'nothing is written') : running.kind === 'delete-copies' ? 'it can’t be undone' : 'undo kept for every file'}`,
+    sub: `${done} of ${total} ${running.kind === 'delete-copies' ? 'folders' : 'albums'} · ${holds || (running.kind === 'match' ? (running.params?.apply ? 'those with a match are written when it ends' : 'nothing is written') : running.kind === 'delete-copies' ? 'it can’t be undone' : 'undo kept for every file')}`,
   };
 }
+
+/** A check that read nothing, as the library's folder couldn't be read. @param {Job} scan */
+export const checkFailed = (scan) => !scan.units.done && scan.units.failed > 0;
 
 /** The check's progress as the shell, Home and Jobs show it. */
 export function progress() {
@@ -325,6 +332,9 @@ export function progress() {
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
   const act = loading() ? `Loading ${current()?.name ?? ''}`.trim() : 'Checking';
   const read = `${n(scan.units.done)} of ${n(scan.units.total)} ${scan.units.total === 1 ? 'folder' : 'folders'} read`;
+  if (!active && checkFailed(scan)) {
+    return { state: 'finished', running: false, finding: false, pct: '100%', bar: 'cq-bar--idle', chip: '', line: `Couldn’t be checked · ${when(check.finished)}`, sub: 'Its folder couldn’t be read. What the curator knows of it is kept.' };
+  }
   if (!active) {
     return { state: 'finished', running: false, finding: false, pct: '100%', bar: '', chip: 'cq-chip--ok', line: `Checked · ${when(check.finished)}`, sub: `${scan.units.done} ${scan.units.done === 1 ? 'album' : 'albums'} read · nothing changed · finished ${when(check.finished)}` };
   }

@@ -314,7 +314,8 @@ async def test_an_undo_a_fault_stopped_half_way_stays_offered(curator: Curator) 
     came = (await curator.undo(job))["tide"]
     assert came["state"] == "partly undone"
     assert came["left"] == [
-        "2 files couldn’t be put back: the curator may not write there. Undo tries them again."
+        "01 Song 1.flac and 02 Song 2.flac (2 files) couldn’t be put back: the curator may "
+        "not write there. Undo tries them again."
     ]
     [change] = await curator.changes(1, "Band/2001 - Tide")
     assert change["tried"]["why"] == "the curator may not write there" and change["tried"]["when"]
@@ -396,8 +397,10 @@ async def test_a_folder_taken_apart_and_its_second_album(curator: Curator) -> No
         assert [c["job"] for c in await curator.changes(1, folder)] == [rename, use]
     edit = await curator.write(1, bute, album={"genre": "Folk"})
     assert [c["job"] for c in await curator.changes(1, ayr)] == [rename, use]
+    # The album written to since stays, named; the other goes back.
     status, answer = await curator.asked(f"/api/jobs/{rename}/undo", {"folder": "Mixed"})
-    assert (status, answer["error"]) == (409, "later")
+    assert status == 202 and [s["folder"] for s in answer["stays"]] == [bute]
+    await curator.idle()
     for job in (edit, rename, use):
         assert set(map(str, (await curator.undo(job)).values())) == {str(UNDONE)}
     assert snapshot(curator.music) == before
@@ -912,7 +915,14 @@ async def test_undone_in_any_order_an_album_is_where_it_was(curator: Curator, ho
         for step in order:
             job = covers[folder] if step == 1 else writes[step]
             [under] = {folder, to[folder]} & set(undo.folders(job))
-            assert await curator.undo(job, under) == {under: UNDONE}, (order, step)
+            came = await curator.undo(job, under)
+            # The first write undone under the last, which gave its genre another value: that
+            # stays, and is said.
+            if came[under] != UNDONE:
+                [why] = came[under].pop("said")
+                assert step == 0 and came[under] == UNDONE, (order, step, came)
+                assert "a later change gave" in why, (order, step, came)
+            assert list(came) == [under], (order, step)
         if used:
             assert (known_as(curator, folder) or {}).get("state") == "applied", order
             assert await curator.undo(used, folder) == {folder: UNDONE}, order
@@ -1086,3 +1096,62 @@ async def test_what_changes_nothing_leaves_an_album_as_it_was(curator: Curator) 
     assert [c["job"] for c in await curator.changes(1, "tide")] == [first]
     assert await curator.undo(first) == {"tide": UNDONE}
     assert known_as(curator, "tide") is None and snapshot(curator.music) == before
+
+
+def state(jobs: Any, number: int) -> str:
+    job = jobs.get(number)
+    assert job is not None
+    return str(job["state"])
+
+
+# ── An Undo waits for work on its own album only ─────────────────────────────────
+
+
+async def test_an_undo_doesnt_wait_for_the_rename_of_another_album(curator: Curator) -> None:
+    album(curator.music / "ebb", "Ebb")
+    album(curator.music / "neap", "Neap", tracks=4)
+    await curator.up(apply="slow_apply")
+    await curator.add()
+    await curator.ask("1/edit", {"folders": ["ebb"], "album": {"genre": "Folk"}})
+    await curator.idle()
+    await curator.ask("1/apply", {})
+    await curator.idle()
+    first = curator.last()
+    # Another album's names, written from the preview, which takes a while: on the same queue.
+    await curator.ask("1/edit", {"folders": ["neap"], "album": {"genre": "Folk"}, "rename": True})
+    await curator.idle()
+    await curator.ask("1/apply", {})
+    jobs = curator.jobs
+    slow = curator.last()
+    while state(jobs, slow) != "running":
+        await asyncio.sleep(0.02)
+    assert (jobs.get(first) or {})["library"] == (jobs.get(slow) or {})["library"] == "1"
+    began = (await curator.ask(f"/api/jobs/{first}/undo", {}))["job"]["id"]
+    for _ in range(100):
+        if state(jobs, began) == "finished":
+            break
+        await asyncio.sleep(0.05)
+    # Back while the other album is still being renamed.
+    assert state(jobs, began) == "finished" and state(jobs, slow) == "running"
+    await curator.idle()
+
+
+async def test_an_undo_says_what_it_waits_for(curator: Curator) -> None:
+    album(curator.music / "ebb", "Ebb", tracks=4)
+    await curator.up(apply="slow_apply")
+    await curator.add()
+    await curator.ask("1/edit", {"folders": ["ebb"], "album": {"genre": "Folk"}})
+    await curator.idle()
+    await curator.ask("1/apply", {})
+    await curator.idle()
+    first = curator.last()
+    # The same album's names are being written: the Undo goes on once that has ended.
+    await curator.ask("1/edit", {"folders": ["ebb"], "album": {"genre": "Rock"}, "rename": True})
+    await curator.idle()
+    await curator.ask("1/apply", {})
+    slow = curator.last()
+    while state(curator.jobs, slow) != "running":
+        await asyncio.sleep(0.02)
+    answer = await curator.ask(f"/api/jobs/{first}/undo", {})
+    assert answer["job"]["params"]["waits"] == ["write edits and new names to 1 album"]
+    await curator.idle()

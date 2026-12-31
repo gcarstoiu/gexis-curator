@@ -387,8 +387,11 @@ async def test_one_that_can_t_go_stays_and_says_why(
     old, new = share(tmp_path) / "old", tmp_path / "share" / "new"
     before = snapshot(old / WRONG)
     taken = new / "Band/2001 - Wrong"
-    taken.mkdir(parents=True)
+    # Another album's music, there first (a folder with only notes in it is no album: the
+    # album goes into it).
+    album(taken, "Elsewhere", None)
     (taken / "mine.txt").write_text("here first")
+    held_before = snapshot(taken)
     for path in (old / RIGHT).glob("*.mp3"):
         media = MediaFile(str(path))
         media.title = None
@@ -397,8 +400,8 @@ async def test_one_that_can_t_go_stays_and_says_why(
     client = await service(aiohttp_client, tmp_path)
     await add(client, tmp_path, mode)
     await moved(client)
-    assert albums_in(new) == ["Band/2001 - Discs"]
-    assert snapshot(old / WRONG) == before and list(taken.iterdir()) == [taken / "mine.txt"]
+    assert albums_in(new) == ["Band/2001 - Discs", "Band/2001 - Wrong"]
+    assert snapshot(old / WRONG) == before and snapshot(taken) == held_before
     held = await source(client)
     assert (held["ready"], held["stayed"]) == (0, 2)
     why = {

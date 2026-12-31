@@ -74,7 +74,12 @@ _ACTS = {
 def _rows(params: Mapping[str, Any]) -> str:
     """What of mixed folders a job writes (decision 0129): albums, single songs."""
     each = (int(params.get("rows") or 0), "album"), (int(params.get("songs") or 0), "single song")
-    return _listed([_count(n, one) for n, one in each if n] or ["songs"])
+    said = [_count(n, one) for n, one in each if n]
+    kept = params.get("kept") or []
+    if kept:
+        # A folder kept together is one collection, whatever its songs.
+        said.append(f"{_count(len(kept), 'collection')} of {_count(sum(kept), 'song')}")
+    return _listed(said or ["songs"])
 
 
 def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
@@ -97,6 +102,8 @@ def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     if params.get("place"):
         # Those a library's music comes from (decision 0092), with what else waited for them.
         return "Copy" if params["place"] == "copy" else "Move", into
+    if params.get("moves") and "rename" in what:
+        return "Move", into
     if what == ["identify"] and (params.get("moves") or params.get("copies")):
         # A watched folder's albums: tagged, named and moved into the library it is watched
         # for; or those of the folder its music comes from, moved or copied.
@@ -113,16 +120,22 @@ def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
 
 
 def _undo(params: Mapping[str, Any], total: int) -> tuple[str, str]:
-    albums = _count(total, "album")
+    # One album of a job's several, or the albums the job wrote (not its folders), where its
+    # results say so.
+    one = bool(params.get("album"))
+    albums = _count(1 if one else int(params.get("groups") or total), "album")
     if params.get("cover_only"):
         return "Undo the cover of", albums
     if params.get("quarantine"):
         return "Take files out of quarantine for", _count(total, "folder")
     what = ordered(params.get("what") or [])
     if "move" in what or "copy" in what:
-        return "Undo the move of" if "move" in what else "Remove the copies of", albums
+        copies = "Remove the copy of" if one else "Remove the copies of"
+        return "Undo the move of" if "move" in what else copies, albums
     if what == ["sort"]:
-        return "Put back songs of", _count(total, "folder")
+        return "Put back songs of", albums if one or params.get("groups") else _count(
+            total, "folder"
+        )
     return f"Undo {written(params.get('what') or [])} in", albums
 
 

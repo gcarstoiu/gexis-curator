@@ -2,6 +2,7 @@
 """Rows of a folder of loose tracks (decision 0129) while something else happens to it: another
 row is written, undone or cancelled, or the library, the damage or the disk changes."""
 
+import asyncio
 import json
 import shutil
 from pathlib import Path
@@ -147,7 +148,9 @@ async def test_names_taken_in_the_library_are_told_with_the_row(
     _, answer = await away.ask(rows=[{"key": "Whole"}])
     assert (result(away, answer)["state"], result(away, answer)["code"]) == ("not applied", "there")
     [whole] = (await away.row())["loose"]["piles"]
-    assert whole["fault"].startswith("Files of these names")
+    assert whole["fault"] == (
+        "Duo/2001 - Whole is in the library already, and isn’t known to be another album."
+    )
     jobs = (await (await away.client.get("/api/jobs")).json())["jobs"]
     [listed] = [j for j in jobs if j["id"] == answer["job"]["id"]]
     assert listed["outcomes"] == {"not applied": 1}
@@ -217,8 +220,11 @@ async def test_a_file_gone_since_it_was_asked_for_is_told(
         await away.identified()
     await idle(away.client)
     why = result(away, answer)["reason"]
-    [whole] = (await away.row())["loose"]["piles"]
-    assert (why.startswith("1.mp3 is gone"), whole["fault"], held(away.new)) == (True, why, {})
+    loose = (await away.row())["loose"]
+    # Two files are no group any more: they are single songs, and what came of it says why.
+    assert (loose["piles"], loose["loose"]["files"]) == ([], 5)
+    assert why.startswith("1.mp3 is gone") and held(away.new) == {}
+    assert [(c["title"], c["went"], c["why"]) for c in loose["came"]] == [("Whole", 0, why)]
 
 
 async def test_songs_kept_together_in_place_take_all_there_are(
@@ -306,3 +312,41 @@ async def test_a_song_left_out_of_a_folder_done_with_can_be_listed_again(
     assert [f for f, (kind, _) in (await away.files()).items() if kind == "left"] == ["5.mp3"]
     assert (await away.ask("/say", files=["5.mp3"], **{"as": None}))[0] == 200
     assert ((await away.row())["state"], await to_do(away)) == ("review", 1)
+
+
+async def test_a_library_removed_while_its_rows_are_worked_out_keeps_nothing(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away = await begun(aiohttp_client, tmp_path)
+    book = away.client.app[APPLY_KEY].book
+    number = (await away.row())["proposal"]
+    before = away.client.app[APPLY_KEY].proposals.get(number)
+    assert before is not None
+    folder = book.folder(before)
+    assert folder is not None
+    # Its folder was read; the library is gone by the time its summary is made.
+    book.folder = lambda *_a, **_k: folder  # type: ignore[method-assign]
+    book.libraries.found = lambda _n: None  # type: ignore[method-assign,assignment]
+    assert book.summed(before) == {}
+    assert book.refresh(number) == {}
+    after = away.client.app[APPLY_KEY].proposals.get(number)
+    assert after is not None and after["detail"] == before["detail"]
+
+
+async def test_the_same_group_asked_for_twice_at_once_goes_once(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away = await begun(aiohttp_client, tmp_path)
+    at = f"/api/proposals/{(await away.row())['proposal']}/sort"
+    with Held(away):
+        both = await asyncio.gather(
+            *(away.client.post(at, json={"rows": [{"key": "Whole"}]}) for _ in range(2))
+        )
+        answers = [(r.status, await r.json()) for r in both]
+        assert sorted(status for status, _ in answers) == [202, 409]
+        [(_, one)] = [a for a in answers if a[0] == 202]
+        # The answer says what the folder's row is from now on.
+        assert one["loose"] == (await away.row())["loose"]
+        assert one["loose"]["on"] == 3
+    await idle(away.client)
+    assert len(held(away.new)) == 3

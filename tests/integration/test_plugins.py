@@ -197,7 +197,8 @@ async def test_only_secrets_and_longer_texts_are_kept_out_of_the_log(
     client = await logged_in(aiohttp_client, config_dir)
     changes = {"token": "zq", "style": "Quuxly", "when": "zed", "server": "zork.lan"}
     line = "azqb Quuxly zed zork.lan zork.lanes"
-    clean = "a[key]b Quuxly zed [key] zork.lanes"
+    # One of two letters only as a word of its own: they are in many words.
+    clean = "azqb Quuxly zed [key] zork.lanes"
     for key, value in changes.items():
         body = {"key": key, "value": value}
         assert (await client.post("/api/plugins/example/settings", json=body)).status == 200

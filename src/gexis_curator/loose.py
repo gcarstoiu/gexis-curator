@@ -9,6 +9,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
+from functools import lru_cache
 from typing import Any, NamedTuple
 
 # From this many albums, or artists where no album is named, a folder can be loose tracks.
@@ -87,7 +88,13 @@ FEWEST, LEAST = 2, 0.25
 
 def plain(name: Any) -> str:
     """A title to compare: letters and digits only, whatever the accents and the case."""
-    flat = unicodedata.normalize("NFKD", str(name or "")).casefold()
+    return _plain(str(name or ""))
+
+
+@lru_cache(maxsize=65536)
+def _plain(name: str) -> str:
+    """The same few thousand names are compared again with each change to a mixed folder."""
+    flat = unicodedata.normalize("NFKD", name).casefold()
     return "".join(c for c in flat if c.isalnum())
 
 
@@ -436,6 +443,8 @@ def sorted_out(
                 **placed[name],
                 **about(change),
                 "agrees": agrees(tags[name], change),
+                # What its own tags or name call it, where that is another song.
+                "against": against(tags[name], change, name),
                 "tagged": change["own"]["mb_albumid"],
             }
     out["unknown"] = sorted(n for n in by_name if n not in out["files"])
@@ -498,6 +507,102 @@ def agrees(tags: Mapping[str, Any], change: Mapping[str, Any]) -> bool:
     return bool(title and artist) and title == plain(names.get("title")) and artist in artists
 
 
+def _script(text: str) -> str:
+    """The alphabet a text is written in, by its first letter: LATIN, CYRILLIC, CJK ..."""
+    for c in text:
+        if c.isalpha():
+            return unicodedata.name(c, "?").split(" ")[0]
+    return ""
+
+
+# A song recognised by its sound alone is taken as another song's, from a score of this up (of
+# 100), only where nothing but the sound says so; below it, where its own title says another.
+AGAINST = 95
+# How like the recognised title the file's own may be before it names another song.
+OTHER = 0.5
+
+
+# What a recorder, a ripper or a download calls a file it knows no title of, beside a number.
+_NO_NAME = frozenset(
+    [
+        "a",
+        "an",
+        "audio",
+        "aud",
+        "audiotrack",
+        "cd",
+        "clip",
+        "disc",
+        "download",
+        "file",
+        "m",
+        "new",
+        "no",
+        "piste",
+        "pista",
+        "ptt",
+        "rec",
+        "record",
+        "recording",
+        "s",
+        "song",
+        "sound",
+        "spur",
+        "take",
+        "titel",
+        "title",
+        "track",
+        "unknown",
+        "untitled",
+        "v",
+        "vid",
+        "video",
+        "videoplayback",
+        "voice",
+        "wa",
+        "x",
+    ]
+)
+
+
+def _words(text: str) -> str:
+    """A text's words, to look for one text in another."""
+    return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold()))
+
+
+def own_title(tags: Mapping[str, Any], name: str = "") -> str:
+    """What a file says it is called: its title tag, else what its name says after the number
+    and the artist; "" where it says nothing."""
+    from .wider import blank
+
+    if not blank(tags.get("title")) and plain(tags.get("title")):
+        return str(tags["title"]).strip()
+    stem = re.sub(
+        r"^\s*(?:track\s*)?\d{1,3}\s*[-._)]*\s*", "", name.rpartition("/")[2].rpartition(".")[0]
+    )
+    last = re.split(r"\s+[-–—]\s+", stem.replace("_", " ") if " " not in stem else stem)[-1].strip()
+    words = [w for w in re.findall(r"\w+", last.casefold()) if not any(c.isdigit() for c in w)]
+    return "" if blank(last) or _NO_NAME.issuperset(words) else last
+
+
+def against(tags: Mapping[str, Any], change: Mapping[str, Any], name: str = "") -> str:
+    """The title a file's own tags, or else its name, give it where that clearly names another
+    song than the one it was recognised as; "" where it doesn't. Another alphabet is no
+    contradiction, nor a title that is nearly the same."""
+    from .wider import alike
+
+    mine = own_title(tags, name)
+    heard = str((change.get("names") or {}).get("title") or "")
+    if not mine or not plain(heard) or _script(mine) != _script(heard):
+        return ""
+    # Whatever stands about it, as the artist: a title that holds the recognised one is no other,
+    # nor is a name that does.
+    said = mine if mine == str(tags.get("title") or "").strip() else name
+    if f" {_words(heard)} " in f" {_words(said)} ":
+        return ""
+    return mine if alike(mine, heard) < OTHER else ""
+
+
 def _paired(
     match: Any,
     names: Sequence[str],
@@ -505,15 +610,36 @@ def _paired(
     files: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
     """Which track of the release each file is: the one that is its recording, never the one
-    beets thought nearest by its length. The same recording twice is the same track twice. A
-    recording MusicBrainz has merged into another is known by its title."""
+    beets thought nearest by its length. Each file has a track of its own while one is free,
+    those that could be the fewest first; the same recording twice is the same track twice only
+    where no other is free. Of the tracks a file's recordings are, the one it is called is first.
+    A recording MusicBrainz has merged into another is known by its title."""
     every = [*match.mapping.values(), *match.extra_tracks]
-    out: dict[str, Any] = {}
+    could: dict[str, list[Any]] = {}
     for name in names:
         heard = files[name]["recordings"]
         title = plain(items[name].get("title"))
-        out[name] = next(
-            (t for t in every if t.track_id in heard),
-            next((t for t in every if title and plain(t.title) == title), None),
-        )
-    return {name: track for name, track in out.items() if track is not None}
+        called = {id(t) for t in every if title and plain(t.title) == title}
+        by_sound = [t for t in every if t.track_id in heard]
+        by_sound.sort(key=lambda t: id(t) not in called)
+        could[name] = by_sound or [t for t in every if id(t) in called]
+    owner: dict[int, str] = {}
+
+    def place(name: str, tried: set[int]) -> bool:
+        for track in could[name]:
+            if id(track) in tried:
+                continue
+            tried.add(id(track))
+            if id(track) not in owner or place(owner[id(track)], tried):
+                owner[id(track)] = name
+                return True
+        return False
+
+    out: dict[str, Any] = {}
+    for name in sorted(names, key=lambda n: len(could[n])):
+        if could[name] and not place(name, set()):
+            # None is free: it is the same song as a file that has the track.
+            out[name] = could[name][0]
+    by_id = {id(t): t for t in every}
+    out |= {name: by_id[track] for track, name in owner.items()}
+    return {name: out[name] for name in names if name in out}

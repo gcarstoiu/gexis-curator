@@ -3,13 +3,15 @@
 // sends the screens to log in.
 import { go } from './router.svelte.js';
 import { session } from './session.svelte.js';
+import { answered, refusal } from './live.svelte.js';
 
 // Sent with every change: the service takes one only from its own pages, and a browser lets no
 // other page send this (access.py).
 export const OWN = { 'X-Curator': '1' };
 
 /**
- * GET the path, or POST the body as JSON. Status 0 means the service couldn't be reached.
+ * GET the path, or POST the body as JSON. Status 0 means the service couldn't be reached, or
+ * that an answer broke off: callers keep what they had.
  * With the tag of an answer held already, 304 says it is still the same (decision 0094).
  * @param {string} path
  * @param {object} [body]
@@ -27,15 +29,31 @@ export async function api(path, body, tag) {
     );
   } catch {
     // The service couldn't be reached: status 0, which every caller treats as a failure.
+    answered(false);
     return { status: 0, data: {} };
   }
+  // A proxy in front of a curator that is down answers for it with these.
+  answered(![502, 504].includes(response.status));
   /** @type {Record<string, any>} */
   let data = {};
+  let text = '';
   try {
-    data = await response.json();
+    text = await response.text();
   } catch {
-    // Not JSON: only the status counts.
+    // The answer broke off while it was read: it said nothing, which is not that there is none.
+    return { status: 0, data: {} };
   }
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // An answer that says it went well and can't be read broke off, or came by a proxy that
+      // changed it: as if the service couldn't be reached, and not as an empty one, which the
+      // lists would show as none (decision 0094). Another status is what counts.
+      if (response.status >= 200 && response.status < 300) return { status: 0, data: {} };
+    }
+  }
+  refusal(path, response.status, data);
   if (response.status === 401 && data.error === 'login') {
     session.state = 'login';
     go('login');

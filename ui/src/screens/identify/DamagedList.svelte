@@ -36,7 +36,7 @@
     for (const r of ofLevel) out[outcome(r)] = (out[outcome(r)] ?? 0) + 1;
     return out;
   });
-  const KINDS = $derived(/** @type {[string, string][]} */ ([['', 'All'], ['waits', 'To decide'], ['release', 'Release set aside'], ['tracks', 'Tracks set aside'], ['copy', `${gone === 'moved' ? 'Moved' : 'Copied'} anyway`]]));
+  const KINDS = $derived(/** @type {[string, string][]} */ ([['', 'All'], ['waits', 'To decide'], ['release', 'Release set aside'], ['tracks', 'Tracks set aside'], ['copy', 'Goes anyway']]));
   const rows = $derived(ofLevel.filter((r) => !kind || outcome(r) === kind));
   // The last of a kind was given another choice: its list isn't left empty.
   $effect(() => {
@@ -99,7 +99,7 @@
   /** What comes of an album, on its label. @param {DamagedAlbum} r */
   const tagOf = (r) => {
     const how = outcome(r);
-    return how === 'waits' ? 'To decide' : how === 'release' ? (r.loose ? 'Folder set aside' : 'Release set aside') : how === 'tracks' ? `${count(r.aside.length, 'track')} set aside` : `${gone === 'moved' ? 'Moved' : 'Copied'} anyway`;
+    return how === 'waits' ? 'To decide' : how === 'release' ? (r.loose ? 'Folder set aside' : 'Release set aside') : how === 'tracks' ? `${count(r.aside.length, 'track')} set aside` : 'Goes anyway';
   };
   /** Its tracks one by one, where they aren't too many. @param {DamagedAlbum} r */
   const strip = (r) => {
@@ -108,7 +108,7 @@
     return Array.from({ length: r.tracks }, (_, i) => ({ n: r.numbers?.[i] ?? i + 1, cls: r.how === 'waits' ? 'is-un' : r.how === 'release' || aside.has(i + 1) ? 'is-no' : 'is-go' }));
   };
   /** @param {DamagedAlbum} r */
-  const goesSay = (r) => (r.how === 'waits' ? `nothing is ${gone} yet` : r.how === 'release' ? `nothing is ${gone}` : `${n(r.tracks - r.aside.length)} of ${n(r.tracks)} ${gone}`);
+  const goesSay = (r) => (['waits', 'release'].includes(r.how) ? (r.went ? `${count(r.went, 'file')} ${gone} before, the rest ${r.how === 'waits' ? 'waits' : 'stays'}` : `nothing is ${gone}${r.how === 'waits' ? ' yet' : ''}`) : r.aside.length ? `${count(r.aside.length, 'track')} set aside · ${n(r.tracks - r.aside.length)} of ${n(r.tracks)} will go` : r.tracks === 1 ? 'it will go' : `all ${n(r.tracks)} will go`);
   /** @param {string} name */
   const leaf = (name) => name.slice(name.lastIndexOf('/') + 1).replace(/\.\w{2,5}$/, '');
   /** A folder of single tracks has no album's name. @param {DamagedAlbum} r */

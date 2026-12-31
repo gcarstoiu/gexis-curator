@@ -22,9 +22,15 @@ from PIL import Image
 from gexis_curator import artists, fresh, tidying
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
-from gexis_curator.artists import ARTISTS_KEY, REFRESHED, refresh_stands, refresh_undone
+from gexis_curator.artists import (
+    ARTISTS_KEY,
+    REFRESHED,
+    refresh_stands,
+    refresh_undone,
+    refresh_undone_all,
+)
 from gexis_curator.config import Config
-from gexis_curator.jobs import SCHEDULER_KEY, Hooks
+from gexis_curator.jobs import KINDS, SCHEDULER_KEY, Hooks
 from gexis_curator.keys import KEYS_KEY
 
 Client = TestClient[web.Request, web.Application]
@@ -134,7 +140,7 @@ async def of(aiohttp_client: ClientMaker, tmp_path: Path) -> Setup:
         make(music / at / "01.mp3", title="t", album=str(n), **spread)
     (tmp_path / "config").mkdir()
     config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(music,))
-    kinds = {"artists": "artists_for_tests:look_up"}
+    kinds = {**KINDS, "artists": "artists_for_tests:look_up"}
     client = await aiohttp_client(
         create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached, kinds=kinds)
     )
@@ -343,6 +349,10 @@ async def test_an_artist_without_a_folder_is_refreshed_in_the_curator(of: Setup)
     of.has(SPREAD, NEW, picture=drawn(900), background=drawn(500))
     job = await of.refresh(SPREAD)
     assert of.came(SPREAD, job) == (ALL, [], {}) and of.stands(SPREAD, job) == ALL
+    # No folder of its own: what is kept in the curator only says so.
+    notes = {e["topic"]: e.get("note", "") for e in of.store.of(job)[SPREAD]["changes"]}
+    assert notes["picture"].startswith("Kept in the curator only")
+    assert notes["background"].startswith("Kept in the curator only") and notes["bio"] == ""
     files, state, detail, _ = of.now(SPREAD)
     assert (files, state) == ({}, "kept") and detail["bio"]["text"] == NEW["Wikipedia"]
     assert (of.service.staging / detail["picture"]["staged"]).read_bytes() == drawn(900)
@@ -501,3 +511,114 @@ async def test_a_biography_file_in_an_unknown_encoding(of: Setup) -> None:
     of.has(BAND, NEW, picture=drawn(900))
     job = await of.refresh(BAND)
     assert of.stands(BAND, job) and of.files()["Band/artist.nfo"] == nfo
+
+
+async def test_files_deleted_by_hand_are_written_again(of: Setup) -> None:
+    """What the curator wrote and isn't in the folder any more is as good as not there: a
+    refresh writes it again, as new; and so does a look-up that is asked for."""
+    of.has(BAND, OLD, picture=drawn(400), background=drawn(500))
+    await of.looked_up(BAND)
+    before = of.now(BAND)
+    here = of.music / "Band"
+    for name in ("folder.jpg", "artist.jpg", "artist.nfo"):
+        (here / name).unlink()
+    job = await of.refresh(BAND)
+    assert of.came(BAND, job) == (["picture", "bio"], [], {"background": 1})
+    assert of.store.of(job)[BAND]["changes"][0]["rows"][0]["was"] == ""
+    assert of.files() == before[0]
+    # A third run, the files being there, writes nothing.
+    assert of.came(BAND, await of.refresh(BAND)) == ([], [], dict.fromkeys(ALL, 1))
+    assert of.files() == before[0]
+
+
+async def test_a_look_up_asked_for_writes_files_deleted_by_hand_again(of: Setup) -> None:
+    of.has(BAND, OLD, picture=drawn(400), background=drawn(500))
+    await of.looked_up(BAND)
+    before = of.files()
+    here = of.music / "Band"
+    for name in ("folder.jpg", "artist.jpg", "artist.nfo"):
+        (here / name).unlink()
+    sent = await of.client.post("/api/libraries/1/artists/look-up", json={"artists": [BAND]})
+    asked = (await sent.json())["job"]["id"]
+    await idle(of.client)
+    # It says "written" because it wrote them, not before.
+    assert of.files() == before
+    [unit] = of.client.app[JOBS_KEY].results(asked)
+    assert unit["result"]["state"] == "written"
+
+
+async def renamed(of: Setup) -> int:
+    """The artist's folder given another name by a Rename of its albums, once their album artist
+    was changed by an edit written at once."""
+    folders, jobs = ["Band/2001 - One", DUETS], of.client.app[JOBS_KEY]
+    edit = {"folders": folders, "album": {"albumartist": "The Band"}, "write": True}
+    assert (await of.client.post("/api/libraries/1/edit", json=edit)).status < 300
+    await idle(of.client)
+    for _ in range(100):
+        if any(j["kind"] == "apply" for j in jobs.all()):
+            break
+        await asyncio.sleep(0.1)
+    await idle(of.client)
+    sent = await of.client.post(
+        "/api/libraries/1/edit", json={"folders": folders, "album": {}, "rename": True}
+    )
+    assert sent.status < 300, await sent.text()
+    await asyncio.sleep(0.5)
+    await idle(of.client)
+    applied = [int(j["id"]) for j in jobs.all() if j["kind"] == "apply"]
+    return max(applied)
+
+
+@pytest.mark.parametrize("first", ["refresh", "rename"])
+async def test_after_a_rename_a_refresh_is_undone_in_either_order(of: Setup, first: str) -> None:
+    """The refresh wrote the artist's files, a Rename moved their folder; whichever is undone
+    first, the other finds nothing wrong, and the folder is the one there was."""
+    of.has(BAND, NEW, picture=drawn(900))
+    job = await of.refresh(BAND)
+    rename = await renamed(of)
+    refresh_first = first == "refresh"
+    if refresh_first:
+        assert await of.undo(BAND, job)
+    else:
+        await undo_rename(of, rename)
+    if not refresh_first:
+        assert await of.undo(BAND, job)
+    else:
+        await undo_rename(of, rename)
+    jobs = of.client.app[JOBS_KEY]
+    units = [jobs.results(j["id"]) for j in jobs.all() if j["kind"] == "undo"]
+    assert {u["result"]["state"] for each in units for u in each} == {"undone"}
+    assert not (of.music / "The Band").exists() and (of.music / "Band").is_dir()
+    assert of.stands(BAND, job) == [] and not [p for p in of.files() if p.endswith(".nfo")]
+
+
+async def undo_rename(of: Setup, job: int) -> None:
+    sent = await of.client.post(f"/api/jobs/{job}/undo", json={})
+    assert sent.status == 202, await sent.text()
+    await idle(of.client)
+
+
+async def test_a_refresh_of_many_artists_is_undone_by_one_job(of: Setup) -> None:
+    """Not one job for each artist, which the screens listed by the hundred."""
+    for mbid in (BAND, KITE):
+        of.has(mbid, OLD, picture=drawn(300))
+    await of.looked_up(BAND, KITE)
+    before = of.files()
+    for mbid in (BAND, KITE):
+        of.has(mbid, NEW, picture=drawn(900))
+    said = {"group": "g", "mine": False, "topics": ALL}
+    params = {"library": 1, "names": {BAND: "Band", KITE: "Kite"}, "refresh": said}
+    job = of.client.app[JOBS_KEY].add("1:artists", "artists", [BAND, KITE], params)
+    of.client.app[SCHEDULER_KEY].poke()
+    await idle(of.client)
+    assert of.files() != before
+    count = len(of.client.app[JOBS_KEY].all())
+    wanted = [(BAND, job, ["picture", "background", "bio"]), (KITE, job, ["picture", "bio"])]
+    wanted.append(("not-an-artist", job, ALL))
+    made = refresh_undone_all(of.service, 1, wanted)
+    # The two go back the same way for the picture and the biography: one job; the one that
+    # also has a background: another, which is the same kind.
+    assert len(made) <= 2 and len(of.client.app[JOBS_KEY].all()) == count + len(made)
+    of.client.app[SCHEDULER_KEY].poke()
+    await idle(of.client)
+    assert of.files() == before

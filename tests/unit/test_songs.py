@@ -114,14 +114,19 @@ def listed(rid: str, titles: list[str], status: str = "Official", **more: Any) -
 
 
 def came_out_in(
-    monkeypatch: pytest.MonkeyPatch, releases: list[dict[str, Any]], *known: str
+    monkeypatch: pytest.MonkeyPatch,
+    releases: list[dict[str, Any]],
+    *known: str,
+    asked: list[dict[str, Any]] | None = None,
+    **more: Any,
 ) -> dict[str, Any]:
     def as_listed(release: dict[str, Any]) -> Any:
+        assert release["label-info"] == []  # beets reads it, though no label was asked for
         its = [t for m in release["media"] for t in m["tracks"]]
         made = [
             SimpleNamespace(
                 **{"title": t["title"], "artist": "Duo", "track_id": t["recording"]["id"]},
-                **{"medium": 1, "medium_index": n, "index": n},
+                **{"medium": 1, "medium_index": n, "index": n, "length": 200.04 * n},
             )
             for n, t in enumerate(its, start=1)
         ]
@@ -129,14 +134,20 @@ def came_out_in(
 
     def get(_url: str, params: dict[str, Any], timeout: int) -> Any:
         assert params["release-group"] == "g-1"
-        some = {"releases": releases[params["offset"] :], "release-count": len(releases)}
+        if asked is not None:
+            asked.append(params)
+        if "status" in params:
+            there = [r for r in releases if r["status"].lower() == params["status"]]
+        else:
+            there = releases
+        some = {"releases": there[params["offset"] :], "release-count": len(there)}
         return SimpleNamespace(status_code=200, json=lambda: some)
 
     ask = Asked("https://mb/", SimpleNamespace(get=get), RuntimeError)
     monkeypatch.setattr(matching, "setup", lambda *_a: None)
     monkeypatch.setattr(matching, "_musicbrainz", lambda _p: ask)
     monkeypatch.setattr(matching, "as_listed", as_listed)
-    params = {"user_agent": "x", "musicbrainz": None, "group": "g-1", "known": list(known)}
+    params = {"user_agent": "x", "musicbrainz": None, "group": "g-1", "known": list(known), **more}
     slots: Any = None
     return songs.versions("In", params, slots)
 
@@ -159,9 +170,36 @@ def test_an_albums_versions_are_its_official_releases_and_those_at_hand(
     assert [(v["id"], len(v["tracks"])) for v in found["versions"]] == [("r-1", 2), ("r-2", 3)]
     assert found["versions"][1]["releases"][0]["says"] == "deluxe"
     # One of the folder's songs is on the bootleg; and an album of nothing else.
-    ids = [v["id"] for v in came_out_in(monkeypatch, releases, "r-3")["versions"]]
+    ids = [v["id"] for v in came_out_in(monkeypatch, releases, "r-3", unofficial=True)["versions"]]
     assert sorted(ids) == ["r-1", "r-2", "r-3"]
     assert [v["id"] for v in came_out_in(monkeypatch, releases[2:])["versions"]] == ["r-3"]
     for none in ([], releases[3:]):
         with pytest.raises(matching.Failed):
             came_out_in(monkeypatch, none)
+
+
+def test_only_the_official_releases_are_asked_for_and_without_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    releases = [listed("r-1", ["Ebb", "Flow"]), listed("r-3", ["Bootleg"], status="Bootleg")]
+    asked: list[dict[str, Any]] = []
+    found = came_out_in(monkeypatch, releases, asked=asked)
+    assert [v["id"] for v in found["versions"]] == ["r-1"]
+    assert [(p["status"], "labels" in p["inc"]) for p in asked] == [("official", False)]
+
+
+def test_all_releases_are_asked_for_where_a_song_is_on_an_unofficial_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    releases = [listed("r-1", ["Ebb", "Flow"]), listed("r-3", ["Bootleg"], status="Bootleg")]
+    asked: list[dict[str, Any]] = []
+    found = came_out_in(monkeypatch, releases, "r-3", asked=asked, unofficial=True)
+    assert sorted(v["id"] for v in found["versions"]) == ["r-1", "r-3"]
+    assert ["status" in p for p in asked] == [False]
+
+
+def test_where_none_is_official_all_are_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[dict[str, Any]] = []
+    found = came_out_in(monkeypatch, [listed("r-3", ["Bootleg"], status="Bootleg")], asked=asked)
+    assert [v["id"] for v in found["versions"]] == ["r-3"]
+    assert ["status" in p for p in asked] == [True, False]

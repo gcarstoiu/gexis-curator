@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import logging
+import re
 import sqlite3
 import sys
 import tempfile
@@ -178,6 +179,7 @@ class Notifications:
         broken: list[str] = []
         unlisted = ""
         whats: dict[str, list[str]] = {}
+        called: dict[str, str] = {}
         unmatched: frozenset[str] = frozenset()
         # Where each album may be now, in turn.
         at: dict[str, list[tuple[_Index, str]]] = {}
@@ -208,6 +210,15 @@ class Notifications:
                 was = written.get(folder, {})
                 whats[folder] = wrote(was)
                 at[folder] = [(own, folder), (own, str(was.get("to") or folder))]
+                if one := params.get("album"):
+                    # One album of the job's several: that album is what is told of.
+                    home = self.libraries.get(int(one["library"]))
+                    if home is not None:
+                        index = _Index(self.libraries, home, self.folders)
+                        at[folder] = [(index, str(one["folder"]))]
+                    called[folder] = re.sub(
+                        r"^\d{4} - (?=.)", "", str(one["folder"]).rsplit("/")[-1]
+                    )
         else:
             for unit in units:
                 folder, result = str(unit["subject"]), unit["result"] or {}
@@ -231,7 +242,7 @@ class Notifications:
                 if (summary := index.summary(now)) is not None:
                     named[folder], places[folder] = summary, (index, now)
                     break
-        facts = Facts(named, unmatched, whats, read, unread, sections, broken, unlisted)
+        facts = Facts(named, unmatched, whats, read, unread, sections, broken, unlisted, called)
         return facts, places
 
     async def _picture(self, scheduler: Scheduler, said: Said) -> bytes | None:

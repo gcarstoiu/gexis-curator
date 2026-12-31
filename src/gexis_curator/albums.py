@@ -28,12 +28,21 @@ from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, band, describe, hurt, shown, told
 from .covers import COVERS_KEY, Covers
 from .library import SERVICE_KEY, Libraries, lies_in
-from .listing import AUDIO
+from .listing import AUDIO, cover_file
 from .listing import left_out as out_of_listing
 from .naming import Left, left_out, standing
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, TEMPLATE, WAITS, MatchService, place
-from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_file, shown_over
+from .tags import (
+    EDIT_ALBUM,
+    EDIT_TRACK,
+    KEEP_OLD,
+    plain_name,
+    read_album,
+    read_by,
+    read_file,
+    shown_over,
+)
 
 # Loose tracks are of every year and genre: most of them say nothing of the collection.
 _NO_YEAR: dict[str, Any] = {"year": None, "genre": ""}
@@ -718,6 +727,7 @@ def old_in(root: Path, albums: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "files": files[n],
             "albums": len(folders[n]),
             "example": example.get(n, ""),
+            "plain": plain_name(n),
             "read_by": read_by(n),
             "over": shown_over(n),
         }
@@ -832,11 +842,22 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
         return refuse("not found", NO_LIBRARY, 404)
     number, folder = int(library["id"]), request.query.get("folder", "")
     known, cover = service.libraries.cover_of(number, folder)
-    # An album of disc folders (decision 0076): the first disc's cover, else its embedded one.
+    root, folders = Path(library["folder"]), request.app[SERVICE_KEY].folders
+    # An album of disc folders (decision 0076): the cover file of its own folder, where the
+    # curator writes one (the index holds no files for that folder), else the first disc's,
+    # else an embedded one.
     if pieces := service.libraries.discs(number).get(folder):
-        covers = {p: service.libraries.cover_of(number, p)[1] for p in pieces}
-        folder = next((p for p in pieces if covers[p]), pieces[0])
-        known, cover = service.libraries.cover_of(number, folder)
+
+        def own_cover() -> str | None:
+            at = _within(root, folder)
+            return cover_file(os.listdir(at)) if at is not None and at.is_dir() else None
+
+        if cover := await asyncio.to_thread(own_cover):
+            known = True
+        else:
+            covers = {p: service.libraries.cover_of(number, p)[1] for p in pieces}
+            folder = next((p for p in pieces if covers[p]), pieces[0])
+            known, cover = service.libraries.cover_of(number, folder)
     if not known:
         return refuse("not found", NO_ALBUM, 404)
 

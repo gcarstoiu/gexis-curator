@@ -16,6 +16,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
 from mediafile import MediaFile
+from sounds_for_tests import SILENCE
 
 from gexis_curator import watch, writing
 from gexis_curator.access import Scrypt
@@ -376,7 +377,8 @@ async def test_an_album_already_in_the_library_stays_where_it_is(
 ) -> None:
     share = tmp_path / "share"
     (share / "music" / "Band" / "2020 - Twice").mkdir(parents=True)
-    (share / "music" / "Band" / "2020 - Twice" / "notes.txt").write_text("already here\n")
+    there = share / "music" / "Band" / "2020 - Twice" / "notes.mp3"
+    shutil.copyfile(SILENCE / "silence.mp3", there)
     monkeypatch.setattr(watch, "SETTLE", 0.0)
     arrive(share / "incoming" / "Twice")
     before = sums(share / "incoming" / "Twice")
@@ -390,12 +392,11 @@ async def test_an_album_already_in_the_library_stays_where_it_is(
     after = proposals.find(2, "Twice")
     assert after is not None and after["state"] == "sure"
     assert after["detail"]["apply_error"] == (
-        "A folder Band/2020 - Twice is already in the library, without music, so the album "
-        "stays where it is. "
+        "Band/2020 - Twice is already in the library, so the album stays where it is. "
         "Nothing was written."
     )
     assert sums(share / "incoming" / "Twice") == before
-    assert os.listdir(share / "music" / "Band" / "2020 - Twice") == ["notes.txt"]
+    assert os.listdir(share / "music" / "Band" / "2020 - Twice") == ["notes.mp3"]
 
 
 def test_a_move_between_mounts_copies_checks_then_removes(

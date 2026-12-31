@@ -8,7 +8,7 @@ import { loadLibraries } from './library.svelte.js';
 /** Each way: its name, what it does, and what a library's row in Settings says. @type {[Way, string, string, string][]} */
 export const WAYS = [
   ['together', 'Keep them together', 'One collection by Various Artists, in the folder they are in. Players show one entry. Each track gets its title, artist and year; its album is the collection.', 'Kept together'],
-  ['albums', 'Each in its own album', 'Every track goes to its album’s folder, with that album’s tags. Players show each album, most with a single track.', 'Each in its own album'],
+  ['albums', 'Each in its own album', 'Every track goes to its album’s folder, with that album’s tags. Players show each album, most with a single track. A song that MusicBrainz has on no album can’t be filed this way: it stays where it is until you choose another way for it.', 'Each in its own album'],
   ['artist', 'By artist', 'Each artist gets a folder called Loose tracks. Players show one more album for each artist.', 'By artist'],
 ];
 

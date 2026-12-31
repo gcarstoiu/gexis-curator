@@ -40,6 +40,7 @@ from .library_profiles import PROFILES_KEY
 from .limits import Limiter, named, own, result_of
 from .plugins import PLUGINS_KEY
 from .settings import Settings
+from .trouble import NO_ROOM, trouble
 
 log = logging.getLogger(__name__)
 web_log = logging.getLogger("gexis_curator.web")
@@ -155,7 +156,7 @@ class Diagnostics:
         until = (datetime.now(UTC) + timedelta(hours=logs.DEBUG_HOURS)).replace(microsecond=0)
         self.settings.put(logs.DEBUG_KEY, until.isoformat())
         logs.debugging_level(True)
-        log.info("Debugging switched on until %s", until.isoformat())
+        log.info("Debugging switched on for %d hours", logs.DEBUG_HOURS)
         return until
 
     def roots(self) -> None:
@@ -293,8 +294,23 @@ async def errors_explained(request: web.Request, handler: Handler) -> web.Stream
         return await handler(request)
     except web.HTTPException, asyncio.CancelledError:
         raise
-    except Exception:
+    except Exception as error:
         ref = logs.new_ref()
+        if (why := trouble(error)) is not None:
+            # The disk or the curator's own records, not the request: said as a job says it.
+            log.warning(
+                "%s %s failed: %s", request.method, _route(request), why, extra={"ref": ref}
+            )
+            full = why.startswith(NO_ROOM)
+            return web.json_response(
+                {
+                    "error": "room" if full else "records",
+                    "ref": ref,
+                    "message": f"{why}. Settings → Diagnostics shows what happened, under "
+                    f"reference {ref}.",
+                },
+                status=507 if full else 500,
+            )
         log.exception(
             "%s %s failed",
             request.method,

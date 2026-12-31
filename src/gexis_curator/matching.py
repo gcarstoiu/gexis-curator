@@ -138,7 +138,6 @@ AUDIO = frozenset(
     }
 )
 LOOKUP = "https://api.acoustid.org/v2/lookup"
-COVERS = "https://coverartarchive.org/release/{}"
 MB_SITE = "https://musicbrainz.org"
 # beets' chroma plugin keeps AcoustID's best result only from this score (beetsplug/chroma.py).
 MIN_SCORE = 0.5
@@ -514,98 +513,6 @@ def identify(path: Path, app_key: str, user_key: str, url: str = LOOKUP) -> list
     return known
 
 
-# Album covers from fanart.tv and TheAudioDB, by MusicBrainz release group (Phase 15, 0044).
-FANART_ALBUMS = "https://webservice.fanart.tv/v3/music/albums/{}"
-AUDIODB_ALBUM = "https://www.theaudiodb.com/api/v2/json/lookup/album_mb/{}"
-
-
-# What a service answers that has nothing: any other than this and 200 is one that failed.
-_NOTHING = 404
-
-
-def _cover_elsewhere(
-    source: str, group: str, keys: Mapping[str, Any], strict: bool = False
-) -> dict[str, str] | None:
-    """fanart.tv's best-liked cover or TheAudioDB's, for a release group; None when it has
-    none or couldn't be asked (the next source in the order is tried). strict: one that
-    couldn't be asked fails the album, so that no later source's takes the place of its."""
-    name = "fanart.tv" if source == "fanart" else "TheAudioDB"
-    try:
-        if source == "fanart":
-            response = _session().get(
-                FANART_ALBUMS.format(group), timeout=30, headers={"api-key": keys["fanart"]}
-            )
-            if response.status_code != 200:
-                if strict and response.status_code != _NOTHING:
-                    raise Failed(f"{name} answered HTTP {response.status_code}")
-                return None
-            album = ((response.json() or {}).get("albums") or {}).get(group) or {}
-            covers = sorted(album.get("albumcover") or [], key=lambda c: -int(c.get("likes") or 0))
-            url = str(covers[0].get("url", "")) if covers else ""
-        else:
-            response = _session().get(
-                AUDIODB_ALBUM.format(group), timeout=30, headers={"X-API-KEY": keys["theaudiodb"]}
-            )
-            if response.status_code != 200:
-                if strict and response.status_code != _NOTHING:
-                    raise Failed(f"{name} answered HTTP {response.status_code}")
-                return None
-            found = (response.json() or {}).get("lookup") or []
-            url = (
-                str(found[0].get("strAlbumThumb") or "")
-                if found and isinstance(found[0], dict)
-                else ""
-            )
-    except (ValueError, OSError, AttributeError, TypeError) as error:
-        if strict:
-            raise Failed(f"{name} couldn’t be asked ({type(error).__name__})") from error
-        return None
-    return {"source": source, "url": url, "thumbnail": url} if url.startswith("https://") else None
-
-
-def choose_cover(candidate: Mapping[str, Any], params: Mapping[str, Any]) -> dict[str, str] | None:
-    """The album's cover from the first source in the user's order that has one (0044): the
-    Cover Art Archive for a MusicBrainz release, fanart.tv and TheAudioDB by its release
-    group, each only with its key."""
-    keys = params.get("keys") or {}
-    for source in params.get("cover_order") or ["caa"]:
-        if source == "caa" and candidate["source"] == MUSICBRAINZ:
-            found = front_cover(candidate["release"])
-            if found:
-                # The release goes with it: the album itself may name none on its proposal,
-                # as one whose tags were right already (rc.29 findings).
-                return {"source": "caa", "release": str(candidate["release"]), **found}
-        elif (
-            source in ("fanart", "theaudiodb")
-            and keys.get(source)
-            and candidate.get("release_group")
-        ):
-            strict = bool(params.get("refresh"))
-            found = _cover_elsewhere(source, str(candidate["release_group"]), keys, strict)
-            if found:
-                return found
-    return None
-
-
-def front_cover(release: str, url: str = COVERS) -> dict[str, str] | None:
-    """The Cover Art Archive's front cover for a release, if it has one."""
-    response = _session().get(
-        url.format(release), timeout=30, headers={"Accept": "application/json"}
-    )
-    if response.status_code == 404:
-        return None
-    if response.status_code != 200:
-        raise Failed(f"The Cover Art Archive answered HTTP {response.status_code}")
-    for image in response.json().get("images") or []:
-        if image.get("front"):
-            thumbs = image.get("thumbnails") or {}
-            return {
-                "url": str(image.get("image", "")),
-                "thumbnail": str(thumbs.get("250") or thumbs.get("small") or ""),
-            }
-    return None
-
-
 def _penalties(distance: Any) -> dict[str, float]:
     return {
         key: round(sum(values) * distance._weights[key], 4)
@@ -645,6 +552,9 @@ OTHER = 0.5
 # For a file or a track without a title: seconds between a recording's length and another's,
 # as many as beets counts in full.
 APART = 30.0
+# A file that is another song's, by its title, stays out of what is written where its length
+# is further than this from its track's: a title written differently is no other song.
+STRANGE = 5.0
 
 
 def _others(match: Any, recordings: Mapping[str, list[str] | None]) -> list[str]:
@@ -673,9 +583,39 @@ def _others(match: Any, recordings: Mapping[str, list[str] | None]) -> list[str]
     return sorted(out)
 
 
-def describe(match: Any, recordings: Mapping[str, list[str] | None]) -> dict[str, Any]:
+def _strangers(
+    match: Any,
+    recordings: Mapping[str, list[str] | None],
+    odd: Sequence[str],
+    pairs: Mapping[str, Sequence[int] | None] | None = None,
+) -> list[str]:
+    """Of the files that are another recording than their track, those that don't get its
+    tags and stay where they are: AcoustID knows them as another recording, or they are
+    over STRANGE seconds from the track's length. Where most files are odd, as titles in
+    another language make every file, only those of which both say so. Never one the user put
+    on its track (pairs)."""
+    most = len(odd) * 2 > len(match.mapping) + len(match.extra_items)
+    by_hand = {name for name, at in (pairs or {}).items() if at is not None}
+    out = []
+    for item, track in match.mapping.items():
+        name = _name(item)
+        if name not in odd or name in by_hand:
+            continue
+        sound = bool(recordings.get(name))
+        long = bool(track.length and item.length and abs(item.length - track.length) > STRANGE)
+        if (sound and long) or ((sound or long) and not most):
+            out.append(name)
+    return sorted(out)
+
+
+def describe(
+    match: Any,
+    recordings: Mapping[str, list[str] | None],
+    pairs: Mapping[str, Sequence[int] | None] | None = None,
+) -> dict[str, Any]:
     """A candidate as the review queue shows it, with why it ranks where it does."""
     info = match.info
+    odd = _others(match, recordings)
     source = info.get("data_source") or MUSICBRAINZ
     known = [
         (item, track)
@@ -724,8 +664,17 @@ def describe(match: Any, recordings: Mapping[str, list[str] | None]) -> dict[str
             for item, track in sorted(match.mapping.items(), key=lambda pair: pair[1].index or 0)
         ],
         "extra_files": [_name(item) for item in match.extra_items],
+        # Of those, the files that are a second copy of a track another file is on: its number.
+        "copies": {
+            _name(extra): _number_of(track)
+            for extra in match.extra_items
+            for item, track in match.mapping.items()
+            if _same_track(extra, item)
+        },
         # Those that are another recording than the track they are on, by their title.
-        "odd": _others(match, recordings),
+        "odd": odd,
+        # Of those, the files that are left out of what is written and stay where they are.
+        "stays": _strangers(match, recordings, odd, pairs),
         "missing_tracks": len(match.extra_tracks),
         # The release's tracks no file fits, for the folders view to name (decision 0073).
         "missing": [
@@ -1055,6 +1004,8 @@ class _Folder:
 
         self.items, self.recordings, self.subject = list(items), recordings, subject
         self.said = dict(said or {})
+        # What MusicBrainz says of its recordings, kept for the whole look-up (wider.Known).
+        self.keep: dict[str, wider.Known] = {}
         source = Source.from_items(self.items)
         artist, album, year = wider.of_folder(subject)
         names = {
@@ -1079,7 +1030,9 @@ class _Folder:
         was = {"artist": self.source.artist, "album": self.source.name}
         if self.said or not album or all(wider.alike(named[k], was[k]) == 1 for k in was):
             return None
-        return _Folder(self.items, self.recordings, self.subject, named)
+        other = _Folder(self.items, self.recordings, self.subject, named)
+        other.keep = self.keep
+        return other
 
     def found(self, first: bool | None, release: str | None = None) -> list[Any]:
         """The releases beets finds by the folder's names, or the one given, by distance."""
@@ -1090,8 +1043,12 @@ class _Folder:
                 return []  # no source but MusicBrainz
             if release is not None:
                 # As text: Discogs numbers its releases, and beets joins them for its log.
-                return list(tag_album(self.source, search_ids=[str(release)]).candidates)
-            return list(tag_album(self.source).candidates)
+                found = list(tag_album(self.source, search_ids=[str(release)]).candidates)
+            else:
+                found = list(tag_album(self.source).candidates)
+        for match in found:
+            _better_file(match)
+        return found
 
     def editions(self, listed: Sequence[Mapping[str, Any]]) -> list[Any]:
         """These releases, as MusicBrainz lists them with their tracks, set against the
@@ -1224,8 +1181,15 @@ def _listened(
 def _proposal(
     match: Any, recordings: Mapping[str, list[str] | None], params: Mapping[str, Any], subject: str
 ) -> dict[str, Any]:
-    candidate = describe(match, recordings)
+    candidate = describe(match, recordings, params.get("pairs"))
     made = changes(match, params["template"], subject, params.get("forms"), bool(params.get("v23")))
+    # A file that is another song than its track stays as it is, with no tag of that track's.
+    stays = set(candidate["stays"])
+    made = [
+        c
+        for c in made
+        if (f"{c['folder']}/{c['file']}" if "folder" in c else c["file"]) not in stays
+    ]
     if params.get("names") is False:
         # New names left out of a recipe (decision 0071): only the tags change.
         made = [{**c, "path": None} for c in made]
@@ -1248,8 +1212,9 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     if not items:
         return {"state": "empty", "candidates": []}
     recordings = _listened(subject, items, params, slots)
-    if params.get("loose") and not params.get("whole"):
-        # Kept together before (decision 0097): no album to look for, only its tracks.
+    if (params.get("loose") or params.get("several")) and not params.get("whole"):
+        # Kept together before (decision 0097), or said to hold several albums by the user:
+        # no album to look for, only its tracks.
         return {
             "state": "review",
             "candidates": [],
@@ -1295,6 +1260,15 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
             first = two["candidates"][0]["release"]
             two["candidates"] += [c for c in candidates if c["release"] != first]
             return {**result, **two}
+    if (
+        alone
+        and unsure
+        and len(items) >= loose.SEVERAL
+        and params.get("acoustid")
+        and _mixed_by_sound(folder, candidates, recordings, params)
+    ):
+        # Known as several albums by its sound, where its tags say nothing of it (0097).
+        return {**result, "state": "review", **_loose(items, recordings, params, subject)}
     # A release the user picked stays it, sure or not, with the tracks found for it (0078).
     if candidates and (sure(candidates[0], threshold) or params.get("picked")):
         result["state"] = "sure"
@@ -1302,6 +1276,23 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     else:
         result["state"] = "review"
     return result
+
+
+def _mixed_by_sound(
+    folder: _Folder,
+    candidates: Sequence[Mapping[str, Any]],
+    recordings: Mapping[str, list[str] | None],
+    params: Mapping[str, Any],
+) -> bool:
+    """Whether what AcoustID heard of a folder's files says it is several albums, which its
+    tags didn't (wider.mixed): asked of a spread of them, with what is already known."""
+    best = candidates[0] if candidates else None
+    on: set[str] | None = None
+    group = None
+    if best is not None and best["source"] == MUSICBRAINZ:
+        on = {f["recording"] for f in best["files"]} | {m["recording"] for m in best["missing"]}
+        group = str(best["release_group"]) if best["release_group"] else None
+    return wider.mixed(_known(folder, params), recordings, len(folder.items), on, group)
 
 
 # What a folder comes to that a match passes over, as the user did something to it by hand
@@ -1401,7 +1392,7 @@ def _wider(folder: _Folder, found: Sequence[Any], params: Mapping[str, Any]) -> 
     """Releases the folder's names didn't give (decision 0103): every edition of the album
     found, and where that is no near match, or not what AcoustID heard, of the albums its
     sound is on or whose names are nearly the same, by its tags and then by its folder."""
-    ask = _musicbrainz(params)
+    ask = _known(folder, params)
     best = next((m for m in found if m.info.data_source == MUSICBRAINZ), None)
     groups: list[str] = []
     near = False
@@ -1428,7 +1419,18 @@ def _wider(folder: _Folder, found: Sequence[Any], params: Mapping[str, Any]) -> 
     return out
 
 
-def _alike(ask: loose.Asked, folder: _Folder) -> list[loose.Group]:
+def _known(folder: Any, params: Mapping[str, Any]) -> wider.Ask:
+    """MusicBrainz, asked for a folder: what it answered is kept for the whole look-up, so
+    that no recording's albums are asked twice."""
+    keep = getattr(folder, "keep", None)
+    if keep is None:
+        return _musicbrainz(params)
+    if "known" not in keep:
+        keep["known"] = wider.Known(_musicbrainz(params))
+    return keep["known"]  # type: ignore[no-any-return]
+
+
+def _alike(ask: wider.Ask, folder: _Folder) -> list[loose.Group]:
     artist, album = folder.source.artist, folder.source.name
     if wider.blank(artist) or wider.blank(album):
         return []
@@ -1455,23 +1457,36 @@ def _loose(
     items: Sequence[Any], recordings: Heard, params: Mapping[str, Any], subject: str
 ) -> dict[str, Any]:
     """Each track of a folder of loose tracks recognised on its own (decision 0097)."""
+    from . import tracklists  # here: it reads piles, which read this module for its tag fields
+
     if keys := params.get("acoustid"):
         for item in items:
             # Heard by a version that didn't keep how well: which are unsure is said by that.
             if recordings.get(_name(item)) and _name(item) not in recordings.scores:
                 recordings[_name(item)] = _identified(item, keys)
     limits = loose.Limits(*params.get("limits") or ())
+    # The tracks of every release looked up are kept: what a group's files are called is read
+    # against them (tracklists.py), and the worker asks MusicBrainz for them anyway.
+    seen: dict[str, list[dict[str, Any]]] = {}
+    lookup = tracklists.remembering(_release_with, seen)
+    # The files as they are: working out what a release changes gives them its tags, in memory.
+    as_they_are = {_name(item): item.copy() for item in items}
+
+    def propose(match: Any) -> dict[str, Any]:
+        return _proposal(match, {}, params, subject)
+
     found = loose.sorted_out(
         items,
         recordings,
         _musicbrainz(params),
-        _release_with,
-        lambda match: _proposal(match, {}, params, subject),
+        lookup,
+        propose,
         _name,
         params.get("loose_of"),
         recordings.scores,
         limits.files,
     )
+    found = tracklists.completed(found, as_they_are, seen, lookup, propose, limits)
     # What its rows say is worked out as it is kept, with what the library has (loose_rows.py).
     return {"loose": {"found": True}, "sorted": found}
 
@@ -1502,20 +1517,33 @@ def _two_albums(
         return None
     release = first.info.album_id
 
-    def of_it(items: Sequence[Any]) -> list[Any]:
-        """The release these files, or most of them, were found to be on, by themselves."""
+    def of_it(items: Sequence[Any], partial: bool = False) -> list[Any]:
+        """The release these files, or most of them, were found to be on, by themselves; with
+        partial, one that has only some of its tracks will do (a copy cut short)."""
         found: list[Any] = _Folder(list(items), recordings).found(None, release)
-        return found[:1] if found and sure(describe(found[0], recordings), threshold) else []
+        if found and (
+            sure(describe(found[0], recordings), threshold)
+            or (partial and not found[0].extra_items and _fitting(found[0], recordings, threshold))
+        ):
+            return found[:1]
+        return []
 
     try:
         second = _shortlist(_Folder(left, recordings).found(True))
-        if not second or not sure(describe(second[0], recordings), threshold):
-            return None
-        again = second[:1] if second[0].info.album_id == release else []
-        if not again and _group_of(second[0]) == _group_of(first):
-            # Of two editions with the same tracks, either may come first.
-            again = [m for m in of_it(left) if m.distance <= second[0].distance]
-        copies = _copies(first, again[0], params, of_it) if again else []
+        again: list[Any] = []
+        if second and sure(describe(second[0], recordings), threshold):
+            again = second[:1] if second[0].info.album_id == release else []
+            if not again and _group_of(second[0]) == _group_of(first):
+                # Of two editions with the same tracks, either may come first.
+                again = [m for m in of_it(left) if m.distance <= second[0].distance]
+        else:
+            # A second copy with some of its tracks only, or the leftovers of three copies:
+            # not sure as an album, but its files are tracks of the same release.
+            again = _rounds(left, release, recordings, threshold)[:1]
+            if not again:
+                return None
+        more = _rounds(again[0].extra_items, release, recordings, threshold) if again else []
+        copies = _copies(first, [again[0], *more], params, of_it) if again else []
         alone = copies[0] if copies else of_it(list(first.mapping))
     except Exception as error:
         raise Failed(f"{type(error).__name__}: {error}") from error
@@ -1546,17 +1574,96 @@ def _group_of(match: Any) -> str:
     return str(match.info.get("releasegroup_id") or match.info.album_id)
 
 
+def _quality(item: Any) -> tuple[Any, ...]:
+    """How a file sounds, as twice.Track.good has it, lossless before the rest."""
+    from .checks import LOSSLESS
+
+    kind = _KIND.get(str(item.get("format")), "")
+    depth, rate = int(item.get("bitdepth") or 0), int(item.get("samplerate") or 0)
+    return (kind in LOSSLESS, depth, rate, round(int(item.get("bitrate") or 0) / 1000))
+
+
+def _same_track(one: Any, other: Any) -> bool:
+    """Whether two files say they are the same track: the same title, and where both give
+    one the same number and disc."""
+    titles = [loose.plain(str(i.get("title") or "")) for i in (one, other)]
+    if not titles[0] or titles[0] != titles[1]:
+        return False
+    return all(
+        not (one.get(key) and other.get(key)) or one.get(key) == other.get(key)
+        for key in ("track", "disc")
+    )
+
+
+def _better_file(match: Any) -> None:
+    """Of two files that are one track, the better one gets it: beets takes whichever it
+    meets first, and a lossless file was left out for its copy in a lower rate."""
+    for extra in list(match.extra_items):
+        for item, track in list(match.mapping.items()):
+            if _same_track(extra, item) and _quality(extra) > _quality(item):
+                del match.mapping[item]
+                match.mapping[extra] = track
+                match.extra_items = [item if i is extra else i for i in match.extra_items]
+                break
+
+
+def _fitting(match: Any, recordings: Mapping[str, list[str] | None], threshold: float) -> bool:
+    """Whether what a match puts on tracks fits them: sure, but for the tracks that no file is
+    on and the files that are on none."""
+    from beets.autotag.distance import Distance
+
+    if not match.mapping:
+        return False
+    less = Distance()
+    less._weights = match.distance._weights
+    less._penalties = {
+        key: values
+        for key, values in match.distance._penalties.items()
+        if key not in ("missing_tracks", "unmatched_tracks")
+    }
+    made = describe(match, recordings)
+    return bool(
+        float(less) <= threshold
+        and made["acoustid"]["agree"] == made["acoustid"]["files"]
+        and not made["odd"]
+    )
+
+
+def _rounds(
+    files: Sequence[Any],
+    release: str,
+    recordings: Mapping[str, list[str] | None],
+    threshold: float,
+) -> list[Any]:
+    """The matches of these files to one release, each of what the one before left over: a
+    second and a third copy of an album, each on the tracks it has. Those that fit it."""
+    out: list[Any] = []
+    rest = list(files)
+    while rest:
+        found: list[Any] = _Folder(rest, recordings).found(None, release)
+        if (
+            not found
+            or not {id(i) for i in found[0].mapping} <= {id(i) for i in rest}
+            or not _fitting(found[0], recordings, threshold)
+        ):
+            break
+        out.append(found[0])
+        rest = list(found[0].extra_items)
+    return out
+
+
 def _copies(
     first: Any,
-    again: Any,
+    again: Sequence[Any],
     params: Mapping[str, Any],
-    of_it: Callable[[Sequence[Any]], list[Any]],
+    of_it: Callable[..., list[Any]],
 ) -> list[list[Any]]:
-    """The copies of one album that a folder holds twice (first, again: its release, with some
-    of the files and with the rest), each matched to the release; none where one of them isn't
-    sure to be it: then the folder is taken as it was found."""
+    """The copies of one album that a folder holds twice or more (first, again: its release,
+    with some of the files and with the rest), each matched to the release; none where one of
+    them isn't sure to be it: then the folder is taken as it was found."""
     silent = set(params.get("silent") or ())
-    here = {_name(item): item for item in [*first.mapping, *again.mapping]}
+    pairs = [(item, on) for match in (first, *again) for item, on in match.mapping.items()]
+    here = {_name(item): item for item, _ in pairs}
 
     def track(item: Any, on: Any) -> twice.Track:
         return twice.Track(
@@ -1569,9 +1676,8 @@ def _copies(
             _name(item) in silent,
         )
 
-    pairs = [*first.mapping.items(), *again.mapping.items()]
     named = twice.copies([track(item, on) for item, on in pairs])
-    found = [of_it([here[name] for name in names]) for names in named]
+    found = [of_it([here[name] for name in names], True) for names in named]
     return found if len(found) > 1 and all(found) else []
 
 
@@ -1605,7 +1711,7 @@ def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
             _paired(matches[0], params["pairs"], folder.source)
     return {
         "state": "picked",
-        "candidate": describe(matches[0], recordings),
+        "candidate": describe(matches[0], recordings, params.get("pairs")),
         "chosen": _proposal(matches[0], recordings, params, subject),
         **recordings.kept(),
     }

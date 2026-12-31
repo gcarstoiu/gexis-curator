@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
+import errno
 import json
 import logging
 import multiprocessing
@@ -25,6 +27,7 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Collection,
     Iterable,
     Iterator,
     Mapping,
@@ -110,6 +113,7 @@ WHY = {
     "file": "with a file that can't be written",
     "disk": "the disk failed for",
     "room": "there was no room for",
+    "readonly": "the library’s folder was read-only for",
     "service": "a service didn't answer for",
     "busy": "held by another job",
     "other": "for another reason",
@@ -118,9 +122,12 @@ WHY = {
 RUNNABLE = ("queued", "running")
 # How many of the jobs that ended the screens are sent.
 RECENT = 200
+# How many of what the user started within a day are sent besides, at the most.
+SINCE_ASKED = 60
 STOPPED = "The worker stopped."
-# Kinds whose results are only read again if a power cut loses them (db.relaxed).
-READING = frozenset({"scan"})
+# Kinds whose results are only read again if a power cut loses them (db.relaxed): a folder
+# identified is identified again.
+READING = frozenset({"scan", "match"})
 # Kinds that take several folders at once, each in a worker of its own, how many, and from how
 # many folders left. Nearly all of their time is waiting. A check waits for the disk: on
 # George's server 16 ms for a file that takes half of one to read, 17 minutes for 4,049
@@ -197,6 +204,21 @@ class Away(Exception):
     album, and it is taken up again once the folder is back."""
 
 
+class Silent(Away):
+    """A service the job needs doesn't answer: what its unit came to says nothing of its album,
+    and it is asked again after a wait."""
+
+
+@dataclass(frozen=True)
+class Unanswered:
+    """A job waiting for a service that doesn't answer: what it says, how many times it asked
+    again, and when it asks next (the scheduler's clock)."""
+
+    says: str
+    tries: int
+    until: float
+
+
 def _in_words(error: Exception) -> str:
     """Why a unit couldn't be begun or followed, for its report."""
     if isinstance(error, FileNotFoundError):
@@ -204,6 +226,40 @@ def _in_words(error: Exception) -> str:
     if isinstance(error, OSError) and error.strerror:
         return f"the disk gave an error ({error.strerror})"
     return f"{type(error).__name__}: {error}"
+
+
+# What a unit that stopped on the disk's refusal says: "[Errno 13] Permission denied: '<path>'",
+# with the name of the exception before it where the jobs didn't strip it.
+_DISK_SAID = re.compile(r"^(?:\w+Error: )?\[Errno (\d+)\] ([^:]*)(?:: '(.*)')?$")
+
+
+def vanished(text: str) -> bool:
+    """Whether a unit stopped because a file it was about isn't there any more: no fault of the
+    user's, and no address or path for a screen."""
+    found = _DISK_SAID.match(text)
+    return found is not None and int(found.group(1)) == errno.ENOENT
+
+
+def disk_said(text: str) -> tuple[str, str] | None:
+    """What the disk refused, in words, and its code, for a unit that stopped on it: the
+    file or folder it was about, by its name, and what the disk said of it."""
+    found = _DISK_SAID.match(text)
+    if found is None:
+        return None
+    number, said, path = int(found.group(1)), found.group(2).strip(), found.group(3)
+    leaf = (path or "").replace("\\", "/").rstrip("/").rpartition("/")[2]
+    if number in (errno.EACCES, errno.EPERM):
+        words = "the disk doesn’t let the curator in"
+    elif number in (errno.ENOSPC, errno.EDQUOT):
+        words = "there is no room left on the disk"
+    elif number == errno.EROFS:
+        words = "the folder is read-only"
+    elif number == errno.ENOENT:
+        words = "it isn’t there any more"
+    else:
+        words = f"the disk gave an error ({said})"
+    code = "room" if number in (errno.ENOSPC, errno.EDQUOT) else "disk"
+    return (f"{leaf}: {words}" if leaf else f"{words[0].upper()}{words[1:]}"), code
 
 
 def plain(error: str) -> str:
@@ -214,6 +270,8 @@ def plain(error: str) -> str:
         error = error.split(": ", 1)[1]
     if found := _UNREACHABLE.search(error):
         return f"{service_name(found.group(1))} couldn’t be reached."
+    if said := disk_said(error):
+        return said[0]
     return error
 
 
@@ -359,6 +417,17 @@ class Jobs:
             )
             numbers |= {int(n) for n in (scan, report) if n is not None}
         day = datetime.now(UTC) - timedelta(days=1)
+        # What the user started, within a day, however many jobs came after it: a refresh that is
+        # undone asks for a job of its own for many of its albums. Not the look-up of a release
+        # picked for one album: with a few thousand of these it was a megabyte, twice a second.
+        numbers |= {
+            int(row[0])
+            for row in run(
+                "SELECT id FROM jobs WHERE state = 'finished' AND library LIKE '%:you'"
+                " AND kind != 'pick' AND finished > ? ORDER BY id DESC LIMIT ?",
+                (day.isoformat(timespec="seconds"), SINCE_ASKED),
+            )
+        }
         for (number,) in run(
             "SELECT MAX(id) FROM jobs WHERE state = 'finished' AND finished > ?"
             " AND (kind IN ('artists', 'health') OR json_extract(params, '$.find') IS NOT NULL)"
@@ -556,8 +625,8 @@ class Jobs:
         kept = self._ended.get(int(row[0]))
         if kept is None:
             kept = self._ended[int(row[0])] = self._worked_out(row)
-        # Its own to add to, as the jobs list does.
-        return {**kept, "units": dict(kept["units"]), "outcomes": dict(kept["outcomes"])}
+        # Its own to change, as the jobs list does: what is kept is never handed out.
+        return copy.deepcopy(kept)
 
     def _worked_out(self, row: tuple[Any, ...]) -> dict[str, Any]:
         job = dict(
@@ -568,6 +637,21 @@ class Jobs:
             )
         )
         job["params"] = json.loads(job["params"])
+        if asked := job["params"].pop("undo_asked", None):
+            # What the user pressed Undo on while it wasn't written yet.
+            items = asked.get("items") or []
+            said = "To be undone once it is written."
+            if not asked.get("all"):
+                said = (
+                    "An album of it is to be undone once it is written."
+                    if len(items) == 1
+                    else f"{len(items)} albums of it are to be undone once they are written."
+                )
+            job["undoing"] = {
+                "all": bool(asked.get("all")),
+                "folders": [i["folder"] for i in items],
+                "says": said,
+            }
         counts = dict(
             self.conn.execute(
                 "SELECT state, COUNT(*) FROM units WHERE job_id = ? GROUP BY state", (job["id"],)
@@ -588,6 +672,8 @@ class Jobs:
                 (job["id"],),
             ).fetchall()
         )
+        if job["params"].get("find") == "sort" and (came := self._came(job["id"])) is not None:
+            job["came"] = came
         if job["kind"] == "scan":
             # How many files it found not to play, which loading a library counts (0113).
             job["wrong"] = self.conn.execute(
@@ -599,6 +685,32 @@ class Jobs:
         params = {**job["params"], "what": self.writes(job)}
         job["name"] = job_names.named(job["kind"], params, job["units"]["total"])
         return job
+
+    def _came(self, job: int) -> dict[str, int] | None:
+        """What a job that writes mixed folders came to, by the groups asked for of them and not
+        by folder: albums that went whole or in part, of these in part, albums none of which
+        went, and single songs that went. Of the units that have said so; None where none has,
+        as one that an earlier version wrote."""
+        rows = self.conn.execute(
+            "SELECT json_extract(g.value, '$.kind') = 'songs', json_extract(g.value, '$.went'),"
+            " json_extract(g.value, '$.asked'), COUNT(*)"
+            " FROM units u, json_each(u.result, '$.groups') g"
+            " WHERE u.job_id = ? AND u.state = 'done' AND json_type(u.result) = 'object'"
+            " AND json_type(u.result, '$.groups') = 'array' GROUP BY 1, 2, 3",
+            (job,),
+        ).fetchall()
+        if not rows:
+            return None
+        out = {"albums": 0, "part": 0, "not": 0, "songs": 0}
+        for songs, went, asked, n in rows:
+            if songs:
+                out["songs"] += int(went) * int(n)
+            elif went:
+                out["albums"] += n
+                out["part"] += n if went < asked else 0
+            else:
+                out["not"] += n
+        return out
 
     def writes(self, job: Mapping[str, Any]) -> list[str]:
         """What an apply writes, or an undo puts back, by the action it came from. One
@@ -635,7 +747,8 @@ class Jobs:
         ).fetchall()
         first: dict[str, dict[str, Any]] = {}
         for row in rows:
-            first.setdefault(row[1], self._shown(row))
+            if row[1] not in first:
+                first[row[1]] = self._shown(row)
         return list(first.values())
 
     def next_unit(
@@ -775,6 +888,17 @@ class Jobs:
         ).fetchall()
         return {str(row[0]) for row in rows}
 
+    def deleted_as_copy(self, library: int, folder: str) -> tuple[str, str] | None:
+        """The folder an album was deleted from as a copy, by Duplicates: the one that was kept,
+        and when the deleting ended; None where it never was."""
+        row = self.conn.execute(
+            "SELECT d.keep, COALESCE(j.finished, d.created) FROM deletions d"
+            " LEFT JOIN jobs j ON j.id = d.job_id WHERE d.library_id = ? AND d.folder = ?"
+            " AND json_extract(d.result, '$.state') = 'deleted' ORDER BY d.id DESC LIMIT 1",
+            (library, folder),
+        ).fetchone()
+        return (str(row[0]), str(row[1])) if row else None
+
     def renamed_since(self, library: int, job: int) -> dict[str, str]:
         """The folders albums of a library went to after a job, by those they had."""
         out: dict[str, str] = {}
@@ -788,6 +912,11 @@ class Jobs:
         ).fetchall():
             out[str(old)] = str(new)
         return out
+
+    def subjects(self, job: int) -> set[str]:
+        """The albums a job is about, by their folders."""
+        rows = self.conn.execute("SELECT subject FROM units WHERE job_id = ?", (job,))
+        return {str(row[0]) for row in rows.fetchall()}
 
     def results(self, job: int) -> list[dict[str, Any]]:
         rows = self.conn.execute(
@@ -872,13 +1001,56 @@ class Jobs:
             (str(library), f"{library}:you", f"{library}:copy"),
         ):
             came = json.loads(result) if result else {}
-            why = plain(str(error)) if state == "failed" else came.get("reason")
+            said = disk_said(str(error)) if state == "failed" else None
+            why = (
+                (said[0] if said else plain(str(error)))
+                if state == "failed"
+                else came.get("reason")
+            )
             if why:
-                code, at = str(came.get("code") or "other"), str(came.get("at") or "")
+                code = said[1] if said else str(came.get("code") or "other")
+                at = str(came.get("at") or "")
                 out[str(folder)] = (str(why), code, at)
             else:
                 out.pop(str(folder), None)
         return out
+
+    def undo_asked(self, job: int) -> dict[str, Any]:
+        """The Undos asked for while the job was under way, not begun yet: {"all": True} and
+        {"items": [{"folder", "album"?}]}."""
+        row = self.conn.execute(
+            "SELECT json_extract(params, '$.undo_asked') FROM jobs WHERE id = ?", (job,)
+        ).fetchone()
+        asked = json.loads(row[0]) if row and row[0] else {}
+        return dict(asked)
+
+    def keep_undo(self, job: int, asked: Mapping[str, Any] | None) -> None:
+        """What is asked of its Undo is kept with the job: that survives a restart."""
+        if asked:
+            self.conn.execute(
+                "UPDATE jobs SET params = json_set(params, '$.undo_asked', json(?)) WHERE id = ?",
+                (json.dumps(asked), job),
+            )
+        else:
+            self.conn.execute(
+                "UPDATE jobs SET params = json_remove(params, '$.undo_asked') WHERE id = ?",
+                (job,),
+            )
+        self.changed(None)
+
+    def undo_kept(self) -> list[int]:
+        """The jobs an Undo was asked for while they were under way, not begun yet."""
+        rows = self.conn.execute(
+            "SELECT id FROM jobs WHERE json_type(params, '$.undo_asked') IS NOT NULL"
+        ).fetchall()
+        return [int(row[0]) for row in rows]
+
+    def unit_of(self, job: int, subject: str) -> tuple[int, str] | None:
+        """A job's unit for an album: its number and state."""
+        row = self.conn.execute(
+            "SELECT seq, state FROM units WHERE job_id = ? AND subject = ?", (job, subject)
+        ).fetchone()
+        return (int(row[0]), str(row[1])) if row else None
 
     def pause_for(self, job: int, why: str) -> None:
         """A job that can't go on now, and why: the user resumes it."""
@@ -1013,6 +1185,8 @@ class Hooks:
     # What a job added with "listing" found to do, as its first step in the worker gave it,
     # and what that step answered: keeps it, and gives the job's subjects.
     listed: Callable[[dict[str, Any], Any, Any], Awaitable[list[str]]] | None = None
+    # What a listing that failed (not one that was stopped) means for what the job is about.
+    unlisted: Callable[[dict[str, Any]], Awaitable[None]] | None = None
     prepare: Callable[[dict[str, Any], str], Mapping[str, Any]] | None = None
     record: Callable[[dict[str, Any], str, str, Any], Any] | None = None
     # Whether a result kept because its album was busy or changed under it (state
@@ -1097,6 +1271,15 @@ AGAIN = 3
 LOOK_AGAIN = 30
 # The kinds that need nothing of a library's folder.
 ANYWHERE = frozenset({"models", "report"})
+# The kinds that can't do a unit without MusicBrainz, or the mirror in its place.
+NEEDS_MUSICBRAINZ = frozenset({"match", "pick", "song-tags", "release-tags"})
+# What a worker takes from its first unit and keeps: where MusicBrainz is, the sources asked
+# after it, the keys and the name sent along.
+SET_UP_BY = ("musicbrainz", "sources", "acoustid", "user_agent")
+# How long a job waits for a service it needs that doesn't answer before it asks again, the
+# first time; the wait doubles up to the most (seconds).
+ANSWER_AGAIN = 30.0
+ANSWER_MOST = 300.0
 
 
 class Scheduler:
@@ -1114,12 +1297,16 @@ class Scheduler:
         self.wake = asyncio.Event()
         self.running: dict[str, asyncio.Task[None]] = {}
         self.workers: dict[str, Worker] = {}
+        # What each worker was set up by (SET_UP_BY), to make another where it changed.
+        self.set_up: dict[str, str] = {}
         # Told of each job that finishes (notifications, Phase 10).
         self.finished: list[Callable[[Scheduler, dict[str, Any]], None]] = []
         # What takes its time after a job's last unit, done before the job counts as finished.
         self.ending: list[Callable[[Scheduler, dict[str, Any]], Awaitable[None]]] = []
         # Told of each job cancelled, once the unit it was on has ended.
         self.stopped: list[Callable[[Scheduler, dict[str, Any]], None]] = []
+        # Told of each unit done in a job that an Undo was asked for while it was under way.
+        self.written: list[Callable[[Scheduler, dict[str, Any]], None]] = []
         # Gives back what a cancelled job had taken and didn't come to, or one album of a job
         # (letting_go.py); and the libraries for which that is under way.
         self.let_go: Callable[[dict[str, Any], str | None], Awaitable[None]] = _nothing_held
@@ -1128,6 +1315,10 @@ class Scheduler:
         # that wait for one, with why. Asks the disk: in a thread.
         self.missing: Callable[[dict[str, Any]], str | None] = lambda _job: None
         self.away: dict[int, str] = {}
+        # The hosts a job can't do without, by its job: those it waits for when one of them
+        # doesn't answer; and the jobs that wait so now.
+        self.needs: Callable[[dict[str, Any]], Collection[str]] = lambda _job: ()
+        self.unanswered: dict[int, Unanswered] = {}
         # The checks run ahead of a job that waits so, by their queue.
         self.checking: dict[str, int] = {}
         # When each job last saw that it is there: once a second is enough before a unit.
@@ -1320,6 +1511,9 @@ class Scheduler:
         with self._lasting(job):
             self.jobs.unit_finished(number, seq, outcome, detail)
         self.again.get(number, set()).discard(seq)
+        self.unanswered.pop(number, None)  # what it asked of its services was answered
+        if self.written and self.jobs.undo_asked(number):
+            self._tell(self.written, number, job)
 
     def going(self, number: int) -> bool:
         return number not in self.halted and self.jobs.state(number) == "running"
@@ -1423,7 +1617,14 @@ class Scheduler:
             self.under_way.discard(number)
             self.current.pop(number, None)
             each: dict[int, Any]
-            for each in (self.found, self.tries, self.again, self.away, self.seen_there):
+            for each in (
+                self.found,
+                self.tries,
+                self.again,
+                self.away,
+                self.seen_there,
+                self.unanswered,
+            ):
                 each.pop(number, None)
 
     async def _units(self, library: str, number: int, job: dict[str, Any]) -> None:
@@ -1486,6 +1687,9 @@ class Scheduler:
         if self.checking.get(str(job["library"]), number) != number:
             await asyncio.sleep(0.5)  # another lane has a check run first
             return True
+        if (quiet := self.unanswered.get(number)) is not None and time.monotonic() < quiet.until:
+            await asyncio.sleep(min(0.5, max(quiet.until - time.monotonic(), 0.01)))
+            return True
         if number not in self.away and time.monotonic() - self.seen_there.get(number, -9) < 1:
             return False
         why = await self._missing(job)
@@ -1514,6 +1718,37 @@ class Scheduler:
                 break
             await asyncio.sleep(0.5)
         return True
+
+    def _silent(self, job: dict[str, Any]) -> tuple[str, bool] | None:
+        """The host a job needs that doesn't answer, or that keeps refusing as busy, if one, and
+        whether it is the second: its unit failed for that, and no album is to blame."""
+        limiter = self.slots.limiter
+        needs = self.needs(job)
+        return next(
+            ((h, False) for h in needs if limiter.not_answering(h)),
+            next(((h, True) for h in needs if limiter.busy(h)), None),
+        )
+
+    def _wait_for_service(self, number: int, host: str, busy: bool = False) -> None:
+        """A job that waits for a service to answer, and says so; asked again after 30 seconds,
+        then after longer, up to five minutes. One that is busy is asked every 30 seconds: its
+        gap between requests is what keeps it from being asked too often, and it is back soon
+        after it answers."""
+        old, now = self.unanswered.get(number), time.monotonic()
+        if old is not None and old.until > now:
+            return  # another lane found it so a moment ago
+        tries = old.tries + 1 if old else 1
+        name = self.slots.limiter.names.get(host) or service_name(host)
+        says = (
+            f"{name} is busy, and is asked again. It carries on by itself once it answers."
+            if busy
+            else f"{name} isn’t answering. It carries on by itself once it does."
+        )
+        wait = ANSWER_AGAIN if busy else min(ANSWER_MOST, ANSWER_AGAIN * 2 ** (tries - 1))
+        self.unanswered[number] = Unanswered(says, tries, now + wait)
+        if old is None:
+            log.warning("Job %d waits: %s", number, says, extra={"job": number})
+        self.jobs.changed(None)
 
     def _next(
         self, number: int, job: dict[str, Any], taken: set[int] | frozenset[int] = frozenset()
@@ -1703,6 +1938,9 @@ class Scheduler:
             # What a copy's deletion came to is kept whatever is wrong: it isn't done again.
             if (why := troubled(detail)) is not None:
                 raise Trouble(why)
+            if outcome == "failed" and (silent := self._silent(job)) is not None:
+                self._wait_for_service(number, *silent)
+                raise Silent(silent[0])
             if not _done_there(job, outcome, detail) and await self._missing(job) is not None:
                 raise Away
         if outcome == "failed":
@@ -1757,17 +1995,20 @@ class Scheduler:
         at most: what it had half written is put back first, as after a restart."""
         hooks = self.hooks.get(job["kind"], Hooks())
         for last in (True,) if hooks.once else (False, False, True):
-            params = dict(job["params"])
+            # The job it is for, which its requests tell the limiter (Limiter.waiting_for).
+            params = {**job["params"], "_job": number}
             if hooks.prepare and hooks.whole:
                 params.update(await asyncio.to_thread(hooks.prepare, job, subject))
             elif hooks.prepare:
                 params.update(hooks.prepare(job, subject))
+            await self._set_up_as(key, params)
             if key not in self.workers:
                 self.workers[key] = made()
             outcome, detail, asked = await self.workers[key].run(job["kind"], subject, params)
             if self.gone(str(job["library"])):
                 break
-            self.jobs.count_requests(number, asked)
+            with self._lasting(job):
+                self.jobs.count_requests(number, asked)
             if detail != STOPPED:
                 break
             if (stopped := self.workers.pop(key, None)) is not None:
@@ -1775,6 +2016,15 @@ class Scheduler:
             if not last:
                 self._said(logging.WARNING, job, subject, "its worker stopped; once more")
         return outcome, detail
+
+    async def _set_up_as(self, key: str, params: Mapping[str, Any]) -> None:
+        """A worker is set up once, by what its first unit brings: where MusicBrainz is, the
+        sources, the keys. A unit that brings others goes to a worker made anew, so that a new
+        mirror address or key is used from the next unit and no restart is needed."""
+        wanted = json.dumps([params.get(name) for name in SET_UP_BY], sort_keys=True, default=str)
+        if self.set_up.get(key, wanted) != wanted and (old := self.workers.pop(key, None)):
+            await asyncio.to_thread(old.stop)
+        self.set_up[key] = wanted
 
     def _lasting(self, job: dict[str, Any]) -> contextlib.AbstractContextManager[None]:
         """How a unit's result is kept: what is only read again if lost, without waiting for
@@ -1861,6 +2111,8 @@ class Scheduler:
         if outcome == "failed":
             if detail == STOPPED:
                 await asyncio.to_thread(self.workers.pop(library).stop)
+            elif (unlisted := self.hooks[job["kind"]].unlisted) is not None:
+                await unlisted(job)
             log.warning(
                 "Job %d: the library couldn't be listed: %s",
                 number,
@@ -2131,7 +2383,9 @@ def _library_of(job: dict[str, Any]) -> dict[str, int]:
     return {"library": int(head)} if head.isdigit() else {}
 
 
-def progress(jobs: Jobs, limiter: Limiter, job: dict[str, Any]) -> dict[str, Any]:
+def progress(
+    jobs: Jobs, limiter: Limiter, job: dict[str, Any], needs: Collection[str] = ()
+) -> dict[str, Any]:
     """An unfinished job's progress per service (Phase 8, M12): the requests made, those
     left at the job's own average per album, the gap the limiter keeps now, and the time
     that leaves; and the job's time left at the pace of its last albums."""
@@ -2165,9 +2419,29 @@ def progress(jobs: Jobs, limiter: Limiter, job: dict[str, Any]) -> dict[str, Any
                 "seconds_left": None if busy or left is None or every <= 0 else round(left * every),
             }
         )
+    # What its unit waits for now, whether or not it has asked it anything that was counted.
+    waiting = limiter.waiting_for(job["id"], needs)
+    for name in waiting:
+        found = next((s for s in services if s["name"] == name), None)
+        if found is None:
+            services.append(
+                {
+                    "name": name,
+                    "done": 0,
+                    "left": None,
+                    "every": 0,
+                    "busy": False,
+                    "until": None,
+                    "seconds_left": None,
+                    "waiting": True,
+                }
+            )
+        else:
+            found["waiting"] = True
     pace = jobs.recent(job["id"], max(20, min(400, done // 5)))
     return {
         "services": services,
+        "waiting_for": waiting,
         "seconds_left": round(pace * left_units) if pace is not None else None,
     }
 
@@ -2180,7 +2454,9 @@ async def list_jobs(request: web.Request) -> web.Response:
         job["params"].pop("sort", None)
         if job["state"] not in ("queued", "running", "paused"):
             continue
-        job.update(progress(scheduler.jobs, scheduler.slots.limiter, job))
+        # What a job that runs needs is asked of what answers for it, or doesn't.
+        wants = scheduler.needs(job) if job["state"] == "running" else ()
+        job.update(progress(scheduler.jobs, scheduler.slots.limiter, job, wants))
         if job["id"] in scheduler.halted:
             # Paused by itself, though that couldn't be kept yet.
             job["state"] = "paused"
@@ -2202,6 +2478,14 @@ async def list_jobs(request: web.Request) -> web.Response:
         if job["id"] in scheduler.away:
             # Its library's folder isn't there: why it waits, in words.
             job["away"] = scheduler.away[job["id"]]
+        if job["id"] in scheduler.unanswered:
+            # A service it needs doesn't answer: it asks again by itself.
+            job["unanswered"] = scheduler.unanswered[job["id"]].says
+        elif silent := scheduler.slots.limiter.silent_for(job["id"], wants):
+            # Its unit asked a service and has heard nothing for a good while.
+            job["unanswered"] = (
+                f"{silent[0]} isn’t answering. It carries on by itself once it does."
+            )
     return web.json_response({"jobs": shown, **scheduler.jobs.facts()})
 
 
@@ -2235,8 +2519,24 @@ async def change_job(request: web.Request) -> web.Response:
 
 
 # What a unit came to, as the sheet of the action it is of counts it (decision 0107).
-_WROTE = frozenset({"applied", "written"})
+# Written: it did what it was asked, also for an Undo (put back) or a deletion; the states a
+# kind of job ends in are all told here or in the sets below, so that none is counted a failure
+# that isn't (tests/unit/test_job_states.py).
+_WROTE = frozenset(
+    {
+        "applied", "written", "removed", "undone", "edited", "deleted",
+        "analysed", "downloaded", "looked", "proposed", "found",
+    }
+)  # fmt: skip
 WITHOUT = frozenset({"nothing", "no old tags", "already named"})
+# Ended, but not all of what was asked: counted as not done, with what stayed as the reason.
+IN_PART = frozenset({"partly undone", "partly deleted", "part"})
+# What a check found: it writes nothing, so none of these failed.
+CHECKED = frozenset({"plays", "broken", "hurt"})
+# Not run yet: held for a later try.
+HELD = frozenset({"waiting"})
+# What a look-up (Identify) came to: it writes nothing, so none of these failed.
+IDENTIFIED = frozenset({"sure", "review", "picked", "skipped", "empty", "left", "up to date"})
 # How many albums a reason names, and how many it can be tried again for.
 _NAMED = 3
 
@@ -2289,28 +2589,52 @@ def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     counts = dict.fromkeys(kinds, 0)
     whys: dict[tuple[str, str], list[str]] = {}
     whole: dict[tuple[str, str], str] = {}
+    told: list[Mapping[str, Any]] = []
     for unit in units:
         result = unit["result"] if isinstance(unit["result"], dict) else {}
         state = result.get("state")
         if unit["state"] == "pending":
             counts["left"] += 1
             continue
+        if state in IDENTIFIED | CHECKED and unit["state"] != "failed":
+            continue
+        if state in HELD and unit["state"] != "failed":
+            counts["left"] += 1
+            continue
+        if state in _WROTE:
+            counts["owners"] += int(result.get("owners") or 0)
+        if isinstance(result.get("groups"), list):
+            # A mixed folder, told by each group asked for of it and not as one.
+            told += result["groups"]
+            continue
         if state in _WROTE:
             counts["written"] += 1
-            counts["owners"] += int(result.get("owners") or 0)
             continue
         kind = "without" if state in WITHOUT else "kept" if state == "kept" else "failed"
         counts[kind] += 1
         why = plain(str(unit["error"] or "")) if unit["state"] == "failed" else ""
-        why = why or str(result.get("reason") or "No reason was given.")
-        counts["changed"] += kind == "failed" and bool(result.get("part") or _NOT_BACK in why)
+        # What stayed of an Undo that went back in part is its reason.
+        left = " ".join(str(x) for x in result.get("left") or [])
+        why = why or str(result.get("reason") or left or "No reason was given.")
+        part = bool(result.get("part") or state == "partly undone" or _NOT_BACK in why)
+        counts["changed"] += kind == "failed" and part
         # The same reason for many albums is one, though each names its own file.
         named = _OF_A_FILE.match(why)
         key = (kind, named[1][0].upper() + named[1][1:] if named else why)
         whole.setdefault(key, why)
         whys.setdefault(key, []).append(str(unit["subject"]))
+    sort = _of_groups(told)
+    for g in told:
+        if g["why"]:
+            kind = "part" if g["went"] else "none"
+            why = str(g["why"])
+            whole.setdefault((kind, why), why)
+            whys.setdefault((kind, why), []).append(str(g["title"] or "single songs"))
+    if told:
+        counts["written"] += sort["albums"]
+        counts["failed"] += sort["not"]
     rows = []
-    for kind in ("failed", "kept", "without"):
+    for kind in ("failed", "kept", "without", "part", "none"):
         mine = sorted((r for r in whys.items() if r[0][0] == kind), key=lambda r: -len(r[1]))
         rows += mine[:_REASONS]
         # Many albums, each with a reason of its own: the first dozen, and the rest as one.
@@ -2318,6 +2642,7 @@ def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             rows.append(((kind, "Other reasons, each for an album or a few."), rest))
     return {
         **counts,
+        **({"part": sort["part"], "songs": sort["songs"]} if told else {}),
         "stayed": stayed(units),
         "unread_lists": unread_lists(units),
         "whys": [
@@ -2326,10 +2651,27 @@ def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 "why": whole.get((kind, why), why) if len(subjects) == 1 else why,
                 "n": len(subjects),
                 "subjects": subjects,
+                # Albums of mixed folders are told by their titles.
+                **({"names": subjects[:_NAMED]} if kind in ("part", "none") else {}),
             }
             for (kind, why), subjects in rows
         ],
     }
+
+
+def _of_groups(groups: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    """What the groups asked for of mixed folders came to: albums written whole or in part, of
+    these how many in part, albums none of which was, and single songs written."""
+    out = {"albums": 0, "part": 0, "not": 0, "songs": 0}
+    for g in groups:
+        if g["kind"] == "songs":
+            out["songs"] += int(g["went"])
+        elif g["went"]:
+            out["albums"] += 1
+            out["part"] += g["went"] < g["asked"]
+        else:
+            out["not"] += 1
+    return out
 
 
 async def job_came(request: web.Request) -> web.Response:
@@ -2342,7 +2684,8 @@ async def job_came(request: web.Request) -> web.Response:
     def gather() -> dict[str, Any]:
         found = came(scheduler.jobs.results(number))
         for why in found["whys"]:
-            why["names"] = scheduler.describe(job, why["subjects"][:_NAMED])
+            if "names" not in why:
+                why["names"] = scheduler.describe(job, why["subjects"][:_NAMED])
         return found
 
     return web.json_response(await asyncio.to_thread(gather))

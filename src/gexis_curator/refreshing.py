@@ -53,6 +53,8 @@ NAMES = {
 # How many changes of each kind are listed, and how many of the user's own that stayed: fewer
 # while it goes on, as it is read every two seconds.
 MOST, WHILE = 300, 40
+# How many albums each thing a run says of covers lists by name.
+NAMED = 50
 ARTISTS = ("picture", "background", "bio")
 LIVE = ("queued", "running", "paused")
 WROTE = ("applied", "written")
@@ -249,7 +251,9 @@ class RefreshService:
             if (job := jobs.get(kind)) is None:
                 continue
             came, whom = self.store.of(job["id"]), job["params"].get("names") or {}
-            of = written.setdefault(job["id"], self._written(job["id"]))
+            if job["id"] not in written:
+                written[job["id"]] = self._written(job["id"])
+            of = written[job["id"]]
             if kind not in OF_ARTISTS and not since and any(f not in named for f in came):
                 since = self.apply.jobs.renamed_since(library, job["id"])
             counts = {False: 0, True: 0}
@@ -261,23 +265,30 @@ class RefreshService:
                         if KIND_OF[entry["topic"]] != kind or not (kept or subject in of.wrote):
                             continue
                         id_ = Entry(entry["topic"], subject, kept)
+                        of_it = self.jobs_of(said, id_)
+                        for n, _at in of_it:
+                            if n not in written:
+                                written[n] = self._written(n)
                         states = [
-                            self.stands(
-                                library, id_.topic, n, at, written.setdefault(n, self._written(n))
-                            )
-                            for n, at in self.jobs_of(said, id_)
+                            self.stands(library, id_.topic, n, at, written[n]) for n, at in of_it
                         ]
                         there = {"stands": any(s for s, _ in states)}
                         there["can"] = any(c for _, c in states)
                         standing += there["can"]
-                        counts[kept] += int(entry["n"])
-                        each[kept].append({**entry, **about, "id": id_.id, "kind": kind, **there})
+                        # What the user's own gave way to, taken since (Use this instead), is
+                        # a change like any other while it stands: new, not kept.
+                        side = kept and not (
+                            there["stands"] and any(u["id"] == id_.id for u in said["uses"])
+                        )
+                        counts[side] += int(entry["n"])
+                        each[side].append({**entry, **about, "id": id_.id, "kind": kind, **there})
             most = WHILE if going else MOST
             for kept, entries in each.items():
                 lists[kept] += entries[:most]
                 more += len(entries[most:])
             topics = [t for t, k in KIND_OF.items() if k == kind]
             units, state = job["units"], job["state"]
+            spoken = self._said(job["id"], named, since) if kind == "covers" else []
             done = int(units["done"]) + int(units["failed"])
             if state in LIVE or job["id"] in under_way:
                 now = "waiting" if state == "queued" and not done else "going"
@@ -288,8 +299,15 @@ class RefreshService:
                     **{"kind": kind, "state": now, "done": done, "total": int(units["total"])},
                     "new": counts[False],
                     "same": sum(int(o["same"].get(t) or 0) for o in came.values() for t in topics),
+                    "larger": sum(
+                        int((o.get("larger") or {}).get(t) or 0)
+                        for o in came.values()
+                        for t in topics
+                    ),
                     "kept": counts[True],
                     "failed": of.why,
+                    # What it found no cover for, or found one it couldn't use, or couldn't ask.
+                    "said": spoken,
                 }
             )
         stopped = any(k["state"] == "stopped" for k in kinds)
@@ -306,6 +324,51 @@ class RefreshService:
             # How many can be undone, listed or not.
             "standing": standing,
         }
+
+    def _said(
+        self, job: int, named: Mapping[str, Mapping[str, Any]], since: Mapping[str, str]
+    ) -> list[dict[str, Any]]:
+        """What a covers job says of the albums it wrote nothing for, apart from those whose cover
+        is as good as the sources': that none was found, that one was and fails the rules (its
+        reason, for each album), or that a service couldn't be asked, with what helps; each with
+        its albums, and whether they have a cover of their own, which stays (has)."""
+        groups: dict[tuple[str, str, bool], list[str]] = {}
+        for unit in self.apply.jobs.results(job):
+            result = unit["result"] if isinstance(unit["result"], dict) else {}
+            says = result.get("says") or {}
+            state, why = str(says.get("state") or ""), str(says.get("why") or "")
+            if unit["state"] == "done" and not says and result.get("state") == "nothing":
+                # Found, and not written (apply): it says why.
+                state, why = "unused", str(result.get("reason") or "")
+            has = bool(says.get("has"))
+            if state not in ("none", "unused", "away"):
+                continue
+            if state == "unused":
+                why = why.removeprefix("Found, and not used: ").removesuffix(".")
+            groups.setdefault((state, why, has), []).append(str(unit["subject"]))
+        out = []
+        for (state, why, has), subjects in sorted(
+            groups.items(), key=lambda g: (g[0][2], g[0][0], -len(g[1]))
+        ):
+            albums = []
+            for folder in subjects[:NAMED]:
+                at = _now(folder, named, since)
+                its = named.get(at) or {}
+                title = str(its.get("title") or folder.rsplit("/", 1)[-1])
+                albums.append(
+                    {"folder": at, "title": title, "artist": str(its.get("artist") or "")}
+                )
+            out.append(
+                {
+                    "state": state,
+                    "why": why,
+                    "has": has,
+                    "n": len(subjects),
+                    "albums": albums,
+                    "folders": [_now(f, named, since) for f in subjects],
+                }
+            )
+        return out
 
     def _called(
         self,
@@ -331,7 +394,12 @@ class RefreshService:
             state = result.get("state")
             if unit["state"] == "done" and state in (*WROTE, "kept"):
                 wrote.add(str(unit["subject"]))
-            elif unit["state"] == "done" and state not in WITHOUT and result.get("reason"):
+            elif (
+                unit["state"] == "done"
+                and state not in WITHOUT
+                and result.get("reason")
+                and not result.get("says")
+            ):
                 reason = str(result["reason"])
                 why[reason] = why.get(reason, 0) + 1
         for reason, n, _ in self.apply.jobs.failed_for(job):
@@ -516,12 +584,18 @@ async def undo(request: web.Request) -> web.Response:
         answer = await put_back(request, of) if of else None
         if answer is not None:
             asked, why = asked + (answer.status == 202), why or answer
-    for job in {said["jobs"][k] for k in OF_ARTISTS if k in said["jobs"]}:
-        for subject in service.store.of(job):
-            topics = [t for t in ARTISTS if service.stands(library, t, job, subject)[1]]
-            if topics:
-                refused = await _undone(request, library, job, subject, topics)
-                asked, why = asked + (refused is None), why or refused
+
+    # The artists in one go, in a thread: one job for all that go back the same way.
+    def artists_back() -> list[int]:
+        every = []
+        for job in {said["jobs"][k] for k in OF_ARTISTS if k in said["jobs"]}:
+            for subject in service.store.of(job):
+                topics = [t for t in ARTISTS if service.stands(library, t, job, subject)[1]]
+                if topics:
+                    every.append((subject, job, topics))
+        return artists.refresh_undone_all(service.artists, library, every)
+
+    asked += len(await asyncio.to_thread(artists_back))
     scheduler.poke()
     if not asked:
         return why or refuse("nothing", STALE, 409)
@@ -568,6 +642,50 @@ async def use(request: web.Request) -> web.Response:
     return web.json_response({}, status=202)
 
 
+async def ask_again(request: web.Request) -> web.Response:
+    """The albums a covers job couldn't ask a service about, asked once more: a refresh of
+    those alone, the same kinds as that of the run."""
+    await read_json(request, {})
+    run, library = _run(request), _library(request)
+    if run is None or library is None:
+        return refuse("gone", GONE, 404)
+    service, (_, said) = request.app[REFRESH_KEY], run
+    job = said["jobs"].get("covers")
+    if job is None:
+        return refuse("nothing", NOTHING, 409)
+
+    def away() -> list[str]:
+        named = service.matches.libraries.named(int(library["id"]))
+        since = service.apply.jobs.renamed_since(int(library["id"]), int(job))
+        found = []
+        for unit in service.apply.jobs.results(int(job)):
+            result = unit["result"] if isinstance(unit["result"], dict) else {}
+            if (result.get("says") or {}).get("state") == "away":
+                found.append(_now(str(unit["subject"]), named, since))
+        return found
+
+    folders = await asyncio.to_thread(away)
+    albums = await asyncio.to_thread(service.albums, library, folders)
+    if not albums:
+        return refuse("nothing", NOTHING, 409)
+    group = secrets.token_hex(6)
+    jobs = service.start(library, albums, [], ["covers"], group, bool(said["mine"]))
+    if not jobs:
+        return refuse("nothing", NOTHING, 409)
+    name = f"{len(albums):,} albums" if len(albums) > 1 else "the album"
+    kept = {
+        "of": "some",
+        "name": name,
+        "mine": said["mine"],
+        "kinds": ["covers"],
+        "jobs": jobs,
+        "uses": [],
+    }
+    service.store.keep_run(group, int(library["id"]), kept)
+    request.app[SCHEDULER_KEY].poke()
+    return web.json_response({"group": group}, status=202)
+
+
 async def stop(request: web.Request) -> web.Response:
     """No album or artist is begun any more; what was written stays."""
     await read_json(request, {})
@@ -611,4 +729,5 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post(at + "/{group}/undo", undo)
     app.router.add_post(at + "/{group}/use", use)
     app.router.add_post(at + "/{group}/stop", stop)
+    app.router.add_post(at + "/{group}/again", ask_again)
     app.router.add_get(r"/api/refresh/pictures/{name:[0-9a-f]{64}\.jpg}", picture)

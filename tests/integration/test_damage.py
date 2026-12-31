@@ -150,7 +150,8 @@ async def test_what_goes_into_the_library(aiohttp_client: ClientMaker, tmp_path:
     old, new = tmp_path / "share" / "old", tmp_path / "share" / "new"
     for grade, album in ((1, "Hardly"), (3, "Clearly")):
         for n in (1, 2):
-            track(old / "Band" / album / f"0{n}.mp3", n, mp3(100), album=album)
+            path = old / "Band" / album / f"0{n}.mp3"
+            track(path, n, mp3(100), album=album, release=f"release-{album}")
         cut(old / "Band" / album / "02.mp3", grade)
     client = await service(aiohttp_client, tmp_path)
 
@@ -284,3 +285,45 @@ async def test_in_a_library_of_its_own_there_is_nothing_to_choose(
     assert (await shown(client))["goes"] is None
     assert client.app[damage.DAMAGE_KEY].marks(1) == damage.Marks()
     assert (await rows(client))["Band/Clearly"]["damage"]["how"] is None
+
+
+async def test_a_changed_proposal_reads_no_tags_again(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """What the files say is worked out once; a change to a proposal asks only the proposals."""
+    music(tmp_path / "share" / "old")
+    client = await service(aiohttp_client, tmp_path)
+    of = client.app[damage.DAMAGE_KEY]
+    read = []
+    shapes = of._shapes
+
+    def counted(*args: Any) -> Any:
+        read.append(args[1])
+        return shapes(*args)
+
+    of._shapes = counted  # type: ignore[method-assign,assignment]
+    first = of.albums(1)
+    assert len(read) == 1 and first
+    # What is handed out is the asker's own (F8 point 2).
+    shown = of.albums(1)
+    shown.clear()
+    assert of.albums(1) == first
+    of.matches.proposals.told(1)
+    of.matches.proposals.conn.execute("UPDATE proposals SET updated = updated || ''")
+    assert of.albums(1) == first
+    assert len(read) == 1
+    # The files changing, they are read again.
+    of.libraries.touched(1)
+    assert of.albums(1) == first
+    assert len(read) == 2
+
+
+async def test_an_album_whose_files_are_gone_is_left_out(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """A library removed while its lists are read: its files are gone by the second statement."""
+    music(tmp_path / "share" / "old")
+    client = await service(aiohttp_client, tmp_path)
+    of = client.app[damage.DAMAGE_KEY]
+    of._shapes = lambda *_: (frozenset(), {})  # type: ignore[method-assign]
+    assert of.albums(1) == {}

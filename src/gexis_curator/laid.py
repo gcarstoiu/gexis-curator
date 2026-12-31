@@ -11,6 +11,7 @@ from typing import Any, NamedTuple
 
 from .arranging import natural
 from .loose import plain
+from .named import Album, Names, placed
 
 # How good each file sounds (twice.Track.good), the more the better.
 Sound = Mapping[str, tuple[int, ...]]
@@ -19,12 +20,20 @@ Version = Mapping[str, Any]
 Put = Mapping[str, str | None]
 
 
+def better(name: str, sound: Sound) -> tuple[Any, ...]:
+    """What puts one file of a song before another: it plays, and sounds best."""
+    return ([-x for x in sound.get(name, ())], len(name), natural(name))
+
+
 def best(song: Iterable[str], sound: Sound) -> str:
-    """Of the files of one song, the one that goes: it plays, and sounds best."""
-    return min(song, key=lambda n: ([-x for x in sound.get(n, ())], len(n), natural(n)))
+    """Of the files of one song, the one that goes."""
+    return min(song, key=lambda n: better(n, sound))
 
 
 # The versions of an album ------------------------------------------------------------------
+
+# What is said of a release beside its tracks.
+_ABOUT = ("official", "date", "country", "media", "says")
 
 
 def _alike(track: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
@@ -55,7 +64,14 @@ def versions(releases: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
             None,
         )
         if mine is None:
-            named = [{"title": t["title"], "artist": t["artist"], "recordings": []} for t in tracks]
+            named = [
+                {
+                    **{k: t[k] for k in ("title", "artist")},
+                    "length": t.get("length"),
+                    "recordings": [],
+                }
+                for t in tracks
+            ]
             mine = {"id": release["release"], "tracks": named, "spots": [], "titles": []}
             mine["releases"] = []
             out.append(mine)
@@ -100,6 +116,68 @@ def titles(version: Version, release: str) -> list[str]:
     return list(version["titles"][by])
 
 
+def known(found: Mapping[str, Any], key: str) -> Sequence[Version] | None:
+    """The versions of an album as far as they are known: all of them, once they were looked up
+    (songs.versions); else of the releases whose tracks identifying read (found["lists"]); None
+    where neither is."""
+    looked = (found.get("versions") or {}).get(key)
+    if looked is not None:
+        return list(looked["versions"])
+    lists, its = found.get("lists") or {}, (found["albums"].get(key) or {}).get("releases") or {}
+    rows = [
+        {"release": r, **{k: its[r][k] for k in _ABOUT}, "tracks": lists[r]}
+        for r in its
+        if lists.get(r)
+    ]
+    return versions(rows) if rows else None
+
+
+def missing_of(
+    found: Mapping[str, Any], key: str, release: str, had: Collection[tuple[int, int]]
+) -> list[dict[str, Any]] | None:
+    """The tracks of a release that no file is on (had: the disc and the number of those that
+    are), as identifying keeps them, in the order of their numbers; None where the release's
+    tracks aren't known."""
+    rows = (found.get("lists") or {}).get(release)
+    if not rows:
+        version = of_release(known(found, key) or [], release)
+        if version is None:
+            return None
+        rows = [
+            {
+                "disc": disc,
+                "track": number,
+                "title": title,
+                "length": track.get("length"),
+                "recording": (track.get("recordings") or [None])[0],
+            }
+            for track, (disc, number), title in zip(
+                version["tracks"], spots(version, release), titles(version, release), strict=True
+            )
+        ]
+    return [
+        {
+            "track": r["track"],
+            "disc": r["disc"],
+            "title": r["title"],
+            "length": round(float(r["length"]), 1) if r.get("length") else None,
+            "recording": r.get("recording"),
+        }
+        for r in sorted(rows, key=lambda r: (r["disc"], r["track"]))
+        if (r["disc"], r["track"]) not in had
+    ]
+
+
+def puts_of(claim: Mapping[str, Any], version: Version) -> Mapping[str, str | None]:
+    """The files the user put on a version's tracks, kept by the id of a release of it: that
+    changes once all versions are known, as the version's id is its earliest release's."""
+    puts = claim.get("puts") or {}
+    for release in (version["id"], *(r["release"] for r in version["releases"])):
+        if puts.get(release):
+            return dict(puts[release])
+    return {}
+
+
 def album(found: Mapping[str, Any], key: str) -> Mapping[str, Any] | None:
     """What an album is: one found for the folder's songs, or that the user looked for."""
     if key in found["albums"]:
@@ -113,11 +191,13 @@ def album(found: Mapping[str, Any], key: str) -> Mapping[str, Any] | None:
 
 class Lay(NamedTuple):
     """on: the file on each track; twice: the second files of these, each with the one it is;
-    rest: those on none of the tracks."""
+    rest: those on none of the tracks; named: of the files on a track, those that are by what
+    they are called alone."""
 
     on: list[str | None]
     twice: dict[str, str]
     rest: list[str]
+    named: frozenset[str] = frozenset()
 
 
 def is_it(found: Mapping[str, Any], file: str, track: Mapping[str, Any]) -> bool:
@@ -133,11 +213,15 @@ def is_it(found: Mapping[str, Any], file: str, track: Mapping[str, Any]) -> bool
 
 def _said(found: Mapping[str, Any], version: Version) -> dict[str, int]:
     """The files whose track of this version a look-up said: AcoustID can give one recording
-    for the studio's take and for the live one, and the release says which is which."""
+    for the studio's take and for the live one, and the release says which is which. Not those
+    looked up because of what they are called (called)."""
     out: dict[str, int] = {}
     for release in version["releases"]:
         at = {(disc, n): i for i, (disc, n) in enumerate(version["spots"][release["at"]])}
+        called = set((found.get("called") or {}).get(release["release"]) or ())
         for change in found["changes"].get(release["release"]) or ():
+            if change["file"] in called:
+                continue
             names = change.get("names") or {}
             spot = at.get((int(names.get("disc") or 1), int(names.get("track") or 0)))
             if spot is not None:
@@ -151,9 +235,14 @@ def lay(
     version: Version,
     put: Put,
     sound: Sound,
+    names: Names | None = None,
+    album: Album | None = None,
+    release: str = "",
 ) -> Lay:
     """These files on a version's tracks: where the user put them, else each on the track it is
-    said to be, by a look-up, by its recording, or by its title."""
+    said to be, by a look-up, by its recording, or by its title; and of those still over, each on
+    a track no one is on and the user said nothing of, where it is called as it (names, with
+    the album and the release's tracks)."""
     tracks = version["tracks"]
     given = {int(t): f for t, f in put.items() if int(t) < len(tracks)}
     on: list[str | None] = [None] * len(tracks)
@@ -161,7 +250,7 @@ def lay(
         on[t] = file if file in files and file not in on else None
     held = {f for f in on if f is not None}
     said = _said(found, version)
-    names = sorted(files, key=natural)
+    order = sorted(files, key=natural)
 
     def recordings(file: str) -> Sequence[str]:
         return (found["files"].get(file) or {}).get("recordings") or ()
@@ -169,27 +258,78 @@ def lay(
     def by_look_up(file: str, t: int) -> bool:
         return said.get(file) == t
 
+    def one_of(file: str, matching: list[int]) -> list[int]:
+        """Of several tracks a file could be (called alike, or one recording), the one its number
+        says, else its length; none where that can't be told: never simply the next free one."""
+        if len(matching) > 1 and names is not None and album is not None:
+            at = names.among(file, {t: tracks[t] for t in matching}, spots(version, release))
+            return [] if at is None else [at]
+        return matching
+
+    # A file whose own title names another song than its sound did is the track that title names,
+    # where the album has it.
+    titles_: dict[str, list[int]] = {}
+    for i, x in enumerate(tracks):
+        titles_.setdefault(plain(x["title"]), []).append(i)
+    own: dict[str, list[int]] = {}
+    for f in files:
+        title = plain(((found["files"].get(f) or {}).get("against")) or "")
+        if title and title in titles_ and f not in said:
+            own[f] = one_of(f, titles_[title])
+    # Where each file is, by each way: the tracks it could be, as the ways look at them.
+    could_be: dict[str, dict[str, list[int]]] = {"recording": {}, "title": {}}
+
+    def by_own_title(file: str, t: int) -> bool:
+        return t in own.get(file, ())
+
     def by_recording(file: str, t: int) -> bool:
-        return file not in said and not set(recordings(file)).isdisjoint(tracks[t]["recordings"])
+        if file in own or file in said:
+            return False
+        if file not in could_be["recording"]:
+            heard = set(recordings(file))
+            matching = [i for i, x in enumerate(tracks) if not heard.isdisjoint(x["recordings"])]
+            could_be["recording"][file] = one_of(file, matching)
+        return t in could_be["recording"][file]
 
     def by_title(file: str, t: int) -> bool:
-        return file not in said and is_it(found, file, tracks[t])
+        if file in said or file in own:
+            return False
+        if file not in could_be["title"]:
+            matching = [i for i, x in enumerate(tracks) if is_it(found, file, x)]
+            could_be["title"][file] = one_of(file, matching)
+        return t in could_be["title"][file]
 
-    ways = (by_look_up, by_recording, by_title)
+    ways = (by_look_up, by_own_title, by_recording, by_title)
     for way in ways:
         for t in range(len(tracks)):
             if on[t] is None and t not in given:
-                could = [f for f in names if f not in held and way(f, t)]
+                could = [f for f in order if f not in held and way(f, t)]
                 if could:
                     on[t] = goes = best(could, sound)
                     held.add(goes)
+    called: set[str] = set()
+    # Second files of these, called alike and as long.
+    again: dict[str, str] = {}
+    if names is not None and album is not None:
+        open_ = {t: tracks[t] for t in range(len(tracks)) if on[t] is None and t not in given}
+        over = [f for f in order if f not in held]
+        if open_ and over:
+            ranked = names.on(over, open_, spots(version, release), album, held)
+            for file, t in placed(ranked, lambda f: better(f, sound)).items():
+                on[t] = file
+                held.add(file)
+                called.add(file)
+            for _, file, t in ranked:
+                there = str(on[t])
+                if file not in held and there in called and names.same_length(file, there):
+                    again.setdefault(file, there)
     twice: dict[str, str] = {}
     rest = []
-    for file in names:
+    for file in order:
         if file in held:
             continue
         heard = set(recordings(file))
-        one = next(
+        one = again.get(file) or next(
             (
                 goes
                 for t, goes in enumerate(on)
@@ -205,4 +345,4 @@ def lay(
             rest.append(file)
         else:
             twice[file] = one
-    return Lay(on, twice, rest)
+    return Lay(on, twice, rest, frozenset(called))

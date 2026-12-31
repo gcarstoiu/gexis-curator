@@ -2,6 +2,8 @@
 // Home with the health report (Phase 13, option A on the canvas, version 98; decision 0042):
 // what its meters, to-do list and latest changes are worked out from.
 
+import { checkFailed } from '../../lib/library.svelte.js';
+
 /** The area each health check belongs to, by the colour of its dot. @type {Record<string, string>} */
 export const AREA = {
   untagged: 'is-tags',
@@ -53,6 +55,7 @@ const RENEWED = /** @type {Record<string, [string, string]>} */ ({ covers: ['Ref
 export function change(j) {
   const o = j.outcomes ?? {};
   const albums = (/** @type {number} */ n) => count(n, 'album');
+  if (j.kind === 'scan' && checkFailed(j)) return { title: 'Couldn’t check the library', meta: 'Its folder couldn’t be read', write: false };
   if (j.kind === 'scan') return { title: `Checked ${albums(j.units.done)}`, meta: 'Read every file · nothing written', write: false };
   if (j.kind === 'match') {
     const parts = [
@@ -68,6 +71,15 @@ export function change(j) {
     return { title: `Played ${albums(j.units.total)} from beginning to end`, meta: [not ? `${albums(not)} with files that don’t play` : '', o.hurt ? `${o.hurt.toLocaleString('en-GB')} damaged, but ${o.hurt === 1 ? 'it plays' : 'they play'}` : '', o.plays ? `${o.plays.toLocaleString('en-GB')} ${o.plays === 1 ? 'is' : 'are'} whole` : '', 'nothing written'].filter(Boolean).join(' · '), write: false };
   }
   const find = j.kind === 'artists' ? 'artists' : j.params?.find;
+  if (find === 'sort' && j.came) {
+    // Mixed folders: what came of each album asked for, not of each folder.
+    const c = j.came;
+    const did = j.params?.copies ? 'Copied' : j.params?.moves ? 'Moved' : 'Wrote';
+    const not = j.params?.copies || j.params?.moves ? 'not copied' : 'not written';
+    const trouble = [c.part ? `${c.part} of them not whole` : '', c.not ? `${c.not} ${j.params?.moves ? 'not moved' : not}` : ''].filter(Boolean).join(', ');
+    const songs = c.songs ? ` and ${count(c.songs, 'single song')}` : '';
+    return { title: `${did} ${albums(c.albums)}${songs}`, meta: trouble ? `${trouble}: open the folder in Identify to see why` : 'Every album went whole', write: c.albums + c.songs > 0 };
+  }
   if (find) {
     // One of Library's actions, found and written in one go (decision 0107).
     const [did, one] = (j.params?.refresh ? RENEWED : DID)[find] ?? ['Wrote', 'album'];

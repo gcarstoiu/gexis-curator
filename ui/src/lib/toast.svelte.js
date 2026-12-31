@@ -43,6 +43,14 @@ export function say(text, action = null) {
   );
 }
 
+/** Take a message back, if it is still the one on screen: what it said did not come to be. @param {string} text */
+export function unsay(text) {
+  if (toast.text !== text) return;
+  clearTimeout(timer);
+  toast.text = '';
+  toast.action = null;
+}
+
 /** Show an error until it is closed, or, with a key, taken back by it. @param {Line[] | string} lines @param {string | null} [ref] @param {string} [key] */
 export function fail(lines, ref = null, key = '') {
   failure.lines = typeof lines === 'string' ? [{ head: '', text: lines }] : lines;

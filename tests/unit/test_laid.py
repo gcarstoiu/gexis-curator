@@ -7,6 +7,7 @@ from test_loose_tracks import edition, looked_at
 
 from gexis_curator import laid
 from gexis_curator.loose import Limits
+from gexis_curator.named import Album, Names, Own
 from gexis_curator.piles import piled
 
 
@@ -140,3 +141,106 @@ def test_a_club_mix_is_no_dub_mix() -> None:
         ["r4"],
     ]
     assert laid.titles(made[0], "r5") == ["SONG!", "Song (club mix)"]
+
+
+def test_the_tracks_identifying_read_stand_in_until_all_versions_are_known() -> None:
+    row = {"official": True, "date": "2000", "country": "XE", "media": "CD", "says": ""}
+    found: dict[str, Any] = {
+        "albums": {"g": {"releases": {"r1": row, "r2": {**row, "date": "2004"}}}},
+        "lists": {"r2": one("r2", "Dawn", "Noon")["tracks"], "other": []},
+    }
+    [version] = laid.known(found, "g") or []
+    assert (version["id"], [r["release"] for r in version["releases"]]) == ("r2", ["r2"])
+    assert laid.spots(version, "r2") == [[1, 1], [1, 2]]
+    assert laid.known(found, "unknown") is None
+    assert laid.known({**found, "lists": {}}, "g") is None
+    # Once they were looked up, those are all there are.
+    found["versions"] = {"g": {"versions": laid.versions([one("r1", "Dawn")])}}
+    assert [v["id"] for v in laid.known(found, "g") or []] == ["r1"]
+
+
+def test_files_called_as_a_track_are_on_it_after_the_other_ways() -> None:
+    found = files(a="rec-noon", b="/")
+    found["files"]["b.mp3"]["recordings"] = []
+    names = Names({f: Own() for f in ["a.mp3", "b.mp3", "03 Dusk.mp3", "04 Storm.mp3", "x.mp3"]})
+    over = ["a.mp3", "03 Dusk.mp3", "04 Storm.mp3", "x.mp3"]
+    album = Album("One", "Duo")
+    made = laid.lay(found, over, VERSION, {}, {}, names, album, "r1")
+    assert made.on == [None, "a.mp3", "03 Dusk.mp3", "04 Storm.mp3"]
+    assert (made.rest, made.named) == (["x.mp3"], frozenset({"03 Dusk.mp3", "04 Storm.mp3"}))
+    # Not on a track the user said something of, nor without the names.
+    held = laid.lay(found, over, VERSION, {"2": None}, {}, names, album, "r1")
+    assert held.on == [None, "a.mp3", None, "04 Storm.mp3"]
+    assert "03 Dusk.mp3" in held.rest
+    assert laid.lay(found, over, VERSION, {}, {}).named == frozenset()
+
+
+def test_the_files_put_by_hand_are_read_by_any_release_of_the_version() -> None:
+    made = laid.versions([one("r1", "Dawn", "Noon"), one("r0", "Dawn", "Noon", date="1999")])
+    [version] = made
+    assert version["id"] == "r0"
+    claim = {"puts": {"r1": {"0": "a.mp3"}}}
+    assert laid.puts_of(claim, version) == {"0": "a.mp3"}
+    assert laid.puts_of({"puts": {"r0": {"1": None}, "r1": {"0": "a.mp3"}}}, version) == {"1": None}
+    assert laid.puts_of({"puts": {"other": {"0": "a.mp3"}}}, version) == {}
+    assert laid.puts_of({}, version) == {}
+
+
+def intros() -> tuple[laid.Version, Album]:
+    """Dawn, then three tracks called Intro, then Dusk: each Intro has a recording of its own, and
+    lasts 100, 150 and 200 seconds."""
+    version = laid.versions(
+        [one("r1", "Dawn", "Intro=rec-a", "Noon", "Intro=rec-b", "Intro=rec-c", "Dusk")]
+    )[0]
+    for track, length in zip(
+        (version["tracks"][i] for i in (1, 3, 4)), (100.0, 150.0, 200.0), strict=True
+    ):
+        track["length"] = length
+    return version, Album("One", "Duo")
+
+
+def lay_intros(files: dict[str, Own], heard: dict[str, str] | None = None) -> laid.Lay:
+    version, album = intros()
+    found: dict[str, Any] = {"files": {}, "changes": {}, "albums": {}}
+    for name in files:
+        said = (heard or {}).get(name, "")
+        found["files"][name] = {"recordings": [said] if said else [], "title": "Intro"}
+    return laid.lay(found, sorted(files), version, {}, {}, Names(files), album, "r1")
+
+
+def test_of_several_tracks_of_one_title_the_number_decides() -> None:
+    """Never simply the next free one: the second Intro is the one that is called 4, the third the
+    one that is called 5."""
+    lay = lay_intros({"04 Intro.mp3": Own(), "05 Intro.mp3": Own(length=199.0)})
+    assert lay.on == [None, None, None, "04 Intro.mp3", "05 Intro.mp3", None]
+    assert lay.rest == []
+    # By the number in its tags where its name has none.
+    assert lay_intros({"Intro.mp3": Own(track=5)}).on[4] == "Intro.mp3"
+    # A number no track has: by its length.
+    lay = lay_intros({"Intro.mp3": Own(length=151.0)})
+    assert lay.on == [None, None, None, "Intro.mp3", None, None]
+    lay = lay_intros({"09 Intro.mp3": Own(length=101.0)})
+    assert lay.on[1] == "09 Intro.mp3"
+
+
+def test_a_file_of_a_title_several_tracks_have_stays_on_none_where_it_cant_be_told() -> None:
+    lay = lay_intros({"Intro.mp3": Own(), "Intro (1).mp3": Own(length=300.0)})
+    assert lay.on == [None] * 6
+    assert lay.rest == ["Intro (1).mp3", "Intro.mp3"]
+    # Called alike by its sound too: the sound is one recording, the track it is on is that.
+    lay = lay_intros({"x.mp3": Own()}, {"x.mp3": "rec-b"})
+    assert lay.on[3] == "x.mp3"
+
+
+def test_a_file_whose_own_title_names_a_song_several_tracks_have_is_the_one_its_number_says() -> (
+    None
+):
+    version, album = intros()
+    found = {
+        "files": {"x.mp3": {"recordings": ["other"], "title": "Rain", "against": "Intro"}},
+        "changes": {},
+        "albums": {},
+    }
+    names = Names({"x.mp3": Own(title="Intro", track=4)})
+    lay = laid.lay(found, ["x.mp3"], version, {}, {}, names, album, "r1")
+    assert lay.on[3] == "x.mp3"

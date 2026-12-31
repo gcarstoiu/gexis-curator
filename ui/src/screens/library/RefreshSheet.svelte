@@ -4,16 +4,22 @@
      takes; how far it is, with what came so far; then each change as before and after with its
      Undo, and what the user chose or typed, which stayed, with what the sources have instead. -->
 <script>
+  import { lasting } from '../../lib/lasting.js';
   import { onMount, tick, untrack } from 'svelte';
   import { onTop } from '../../lib/onTop.js';
   import { isOk } from '../../lib/api.js';
   import { failed } from '../../lib/toast.svelte.js';
   import { initials } from '../../lib/artists.svelte.js';
-  import { KINDS, refresh, planned, startRefresh, stopRefresh, sawRefresh, undoOne, undoAll, useOne, over, news, percent } from '../../lib/refresh.svelte.js';
+  import { KINDS, refresh, planned, startRefresh, stopRefresh, sawRefresh, undoOne, undoAll, useOne, askAgain, over, news, percent, unsaid } from '../../lib/refresh.svelte.js';
+  import { loadAlbums } from '../../lib/albums.svelte.js';
+  import FindArtSheet from '../shared/FindArtSheet.svelte';
   import ListWait from '../shared/ListWait.svelte';
+  import { lib } from '../../lib/library.svelte.js';
+  import { holdOnLibrary } from '../../lib/jobs.svelte.js';
 
   /** @typedef {import('../../lib/refresh.svelte.js').Entry} Entry */
   /** @typedef {import('../../lib/refresh.svelte.js').Came} Came */
+  /** @typedef {import('../../lib/refresh.svelte.js').Said} Said */
   /** of: what to refresh, and its name; without it, the refresh going on or just ended.
    * @type {{ of?: { scope: import('../../lib/refresh.svelte.js').Scope, name: string } | null, started?: () => void, close: () => void }} */
   let { of = null, started = () => {}, close } = $props();
@@ -29,6 +35,8 @@
   let asking = $state(untrack(() => !!of && refresh.run?.state !== 'going'));
   const run = $derived(asking ? null : refresh.run);
   const phase = $derived(asking ? 'ask' : !run ? 'reading' : run.state === 'going' ? 'going' : 'done');
+  // What holds the refresh's job while it goes: a service that doesn't answer, the music folder.
+  const hold = $derived(phase === 'going' ? holdOnLibrary(refresh.library, refresh.group) : '');
 
   // ---- What to ask for
   let plan = $state.raw(/** @type {import('../../lib/refresh.svelte.js').Planned[] | null} */ (null));
@@ -56,9 +64,7 @@
     /** @param {string[]} kinds */
     const of = (...kinds) => chosen.filter((k) => kinds.includes(k.kind)).reduce((s, k) => s + k.seconds, 0);
     const seconds = Math.max(of('covers'), of('pictures', 'biographies'), of('lyrics'), of('tags'), of('sound'));
-    if (seconds < 50) return 'less than a minute';
-    if (seconds < 5400) return `about ${count(Math.round(seconds / 60) || 1, 'minute')}`;
-    return seconds < 129600 ? `about ${count(Math.round(seconds / 3600), 'hour')}` : `about ${count(Math.round(seconds / 86400), 'day')}`;
+    return lasting(seconds);
   });
   async function start() {
     if (busy || !of || !chosen.length) return;
@@ -76,18 +82,33 @@
     if (!run) return 'Refresh';
     const all = news(run);
     const not = run.kinds.reduce((sum, k) => sum + k.failed.reduce((x, f) => x + f.n, 0), 0);
+    // Albums a service couldn't be asked about, and those it found nothing usable for.
+    const away = unsaid(run, 'away');
+    const nothing = unsaid(run, 'none', 'unused');
     if (run.state === 'going') return `Refreshing ${over(run)}`;
     if (run.state === 'stopped') return `Stopped with ${all ? n(all) : 'nothing'} new`;
-    if (not) return `${all ? n(all) : 'Nothing'} new, ${n(not)} couldn’t be refreshed`;
+    const first = all ? `${n(all)} new` : 'Nothing new';
+    if (not || away) return `${first}, ${n(not + away)} couldn’t be refreshed`;
+    if (nothing) return `${first}, ${n(nothing)} without a cover to use`;
     if (all) return `${n(all)} new, the rest was up to date`;
     return run.kinds.some((k) => k.kept) ? 'Nothing new but what you chose yourself' : 'Everything was up to date';
   });
+  // The album a cover is looked for by hand, from what a refresh said of it.
+  let finding = $state(/** @type {{ folder: string, title: string, artist: string } | null} */ (null));
+  /** What a group of albums is headed by. @param {Said} g */
+  const said = (g) =>
+    g.state === 'none'
+      ? `No cover found for ${count(g.n, 'album')}${g.has ? ' that ' + (g.n === 1 ? 'has a cover' : 'have covers') + `. ${g.n === 1 ? 'Its own stays' : 'Their own stay'}.` : ''}`
+      : g.state === 'unused'
+        ? `Found for ${count(g.n, 'album')}${g.has ? ' that ' + (g.n === 1 ? 'has a cover' : 'have covers') : ''}, not used: ${g.why}${g.has ? `. ${g.n === 1 ? 'Its own stays' : 'Their own stay'}.` : ''}`
+        : `${count(g.n, 'album')} couldn’t be asked. ${g.why}`;
+  const FIRST = 5;
   /** What a kind came to, beside what is new. @param {Came} k */
   const rest = (k) => {
     if (k.state === 'going') return 'Asking…';
     if (k.state === 'waiting') return run?.state === 'going' ? 'To come' : 'Not asked';
     if (k.state === 'stopped' && !k.done) return 'Not asked';
-    const parts = [k.same ? `${n(k.same)} the same` : '', k.kept ? `${n(k.kept)} kept` : '', k.state === 'stopped' ? 'stopped' : ''].filter(Boolean);
+    const parts = [k.same ? `${n(k.same)} the same` : '', k.larger ? `${n(k.larger)} of yours ${k.larger === 1 ? 'is' : 'are'} larger, and stay${k.larger === 1 ? 's' : ''}` : '', k.kept ? `${n(k.kept)} kept` : '', k.state === 'stopped' ? 'stopped' : ''].filter(Boolean);
     return parts.join(' · ').replace(/^s/, 'S') || (k.total ? '' : 'Nothing to ask for');
   };
   const NONE = /** @type {Record<string, string>} */ ({ covers: 'No cover', pictures: 'No picture', biographies: 'No biography', lyrics: 'No lyrics' });
@@ -176,7 +197,7 @@
       <div class="rf-two {isBackground(e) ? 'is-wide' : e.kind === 'pictures' ? 'is-who' : ''}">
         {@render picture(e.before, e, own ? 'Yours' : 'Before', e.stands)}<i aria-hidden="true"></i>{@render picture(e.after, e, own ? 'The source’s' : 'New', !e.stands)}
       </div>
-      <div class="rf-name">{@render named(e)}<small>{pictureLine(e, own)}</small></div>
+      <div class="rf-name">{@render named(e)}<small>{pictureLine(e, own)}</small>{#if e.note}<small>{e.note}</small>{/if}</div>
       {@render button(e, own)}
     </li>
   {:else}
@@ -233,12 +254,28 @@
     {:else}
       {#if phase === 'going'}
         <div class="rf-bar" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent(run)}><i style="width: {percent(run)}%;"></i></div>
+        {#if hold}<p class="cq-hint cq-warn" role="status" style="margin: 0;">{hold}</p>{/if}
       {/if}
       <ul class="rf-sum">
         {#each run.kinds as k (k.kind)}
           <li>
             <span>{NAME[k.kind]}</span><b>{k.new ? `${n(k.new)} new` : ''}</b><em>{rest(k)}</em>
             {#each k.failed as f (f.why)}<small>{n(f.n)} couldn’t be refreshed: {f.why.replace(/\.$/, '')}.</small>{/each}
+            {#each k.said as g (g.state + g.why)}
+              {@const key = `said:${k.kind}:${g.state}:${g.why}`}
+              {@const cap = caps[key] ?? FIRST}
+              <div class="rf-said is-{g.state}">
+                <p>{said(g)}</p>
+                <ul>
+                  {#each g.albums.slice(0, cap) as a (a.folder)}
+                    <li><span>{a.title}{#if a.artist && a.artist !== a.title}{' '}<i>· {a.artist}</i>{/if}</span>{#if phase === 'done' && g.state !== 'away'}<button type="button" class="cq-btn cq-btn--quiet rf-act" aria-label="Find a cover: {a.title}" onclick={() => (finding = a)}>Find a cover</button>{/if}</li>
+                  {/each}
+                </ul>
+                {#if g.albums.length > cap}<button type="button" class="rf-more" onclick={() => showMore(key, cap + 5 * FIRST)}>Show {n(Math.min(5 * FIRST, g.albums.length - cap))} more of {n(g.albums.length)}</button>{/if}
+                {#if g.n > g.albums.length && g.albums.length <= cap}<p class="cq-hint">And {n(g.n - g.albums.length)} more.</p>{/if}
+                {#if g.state === 'away' && phase === 'done'}<button type="button" class="cq-btn cq-btn--quiet rf-act" aria-label="Ask these again: {count(g.n, 'album')}" onclick={askAgain}>Ask these again</button>{/if}
+              </div>
+            {/each}
           </li>
         {/each}
       </ul>
@@ -267,6 +304,9 @@
   </div>
   <p class="cq-visually-hidden" role="status">{phase === 'done' ? title : ''}</p>
 </div>
+{#if finding}
+  <FindArtSheet kind="cover" folder={finding.folder} name={finding.title} sub={[finding.artist, 'every service asked at once'].filter(Boolean).join(' · ')} close={() => (finding = null)} done={loadAlbums} />
+{/if}
 
 <style>
   /* What it says scrolls between its name and its buttons, which stay in reach. */
@@ -298,6 +338,14 @@
   .rf-sum b { color: var(--accent-lms); }
   .rf-sum em { color: var(--ink-quiet); }
   .rf-sum small { grid-column: 1 / -1; font-size: 14px; color: var(--accent-warn); overflow-wrap: anywhere; }
+  .rf-said { grid-column: 1 / -1; margin: 4px 0 6px; padding: 10px 12px; border-radius: var(--r-md); background: rgba(8, 12, 16, 0.3); font-size: 15px; }
+  .rf-said > p { margin: 0 0 4px; overflow-wrap: anywhere; }
+  .rf-said.is-away > p { color: var(--accent-warn); }
+  .rf-said ul li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-top: 1px solid var(--line); }
+  .rf-said ul li:first-child { border-top: 0; }
+  .rf-said ul li span { min-width: 0; overflow-wrap: anywhere; }
+  .rf-said ul li i { font-style: normal; color: var(--ink-quiet); }
+  .rf-said > .rf-act { margin-top: 6px; min-height: 44px; }
   .rf-sec { margin-top: 24px; }
   .rf-sec h3 { margin: 0; font-size: 17px; }
   .rf-sec > p { margin: 2px 0 4px; font-size: 15px; color: var(--ink-quiet); }

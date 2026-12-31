@@ -275,6 +275,8 @@ def disc_groups(
 
 # How many of what a walk had to leave out, of each sort, are kept to be told.
 MOST = 1000
+# What the empty column holds where the library's folder isn't there at all (1: it is empty).
+GONE = 2
 # How many rows of a walk are kept at a time, between which the screens are answered.
 STEP = 400
 
@@ -580,6 +582,8 @@ class Libraries:
         library["loose"] = library["loose"] or "albums"
         # Its last check found nothing where it had albums: they are kept, and nothing goes
         # into it, until one finds its music again or the user says that it is empty.
+        # empty is kept as 2 where the folder isn't there at all (gone).
+        library["gone"] = library["empty"] == GONE
         library["empty"] = bool(library["empty"])
         profile_id, profile_name = library.pop("profile_id"), library.pop("profile_name")
         library["profile"] = (
@@ -819,12 +823,23 @@ class Libraries:
         before = self.conn.execute(
             "SELECT empty, passed FROM libraries WHERE id = ?", (library,)
         ).fetchone()
-        if before is None or (bool(before[0]), before[1]) == (empty, said):
+        if before is None or (int(before[0]), before[1]) == (int(empty), said):
             return
         self.conn.execute(
             "UPDATE libraries SET empty = ?, passed = ? WHERE id = ?", (int(empty), said, library)
         )
         self.changed(library)
+
+    async def missing(self, library: int) -> None:
+        """A check couldn't list the library's folder: if it isn't there (or can't be read), the
+        library says it is gone, and what is known of its albums is kept as it is."""
+        root = str((self.found(library) or {}).get("folder"))
+        if await asyncio.to_thread(away, root, True) != "gone":
+            return
+        row = self.conn.execute("SELECT empty FROM libraries WHERE id = ?", (library,)).fetchone()
+        if row is not None and row[0] != GONE:
+            self.conn.execute("UPDATE libraries SET empty = ? WHERE id = ?", (GONE, library))
+            self.changed(library)
 
     def passed(self, library: int) -> Passed:
         """What the library's last check had to leave out."""
@@ -1194,6 +1209,38 @@ class Libraries:
         firsts = {album: pieces[0] for album, pieces in self.discs(library).items()}
         found = {f: (named.get(firsts.get(f, f)) or {}).get("release") for f in [*named, *firsts]}
         return {folder: str(release) for folder, release in found.items() if release}
+
+    def naming(self, library: int, release: str) -> list[str]:
+        """The albums of a library whose files name this release, by their folders: an album
+        of disc folders by the folder that holds them."""
+        if not release:
+            return []
+        query = (
+            "SELECT folder FROM folders WHERE library_id = ?"  # noqa: S608
+            f" AND {_READ} AND json_extract(named, '$.release') = ?"
+        )
+        found = [str(r[0]) for r in self.conn.execute(query, (library, release)).fetchall()]
+        if self.conn.execute(
+            f"SELECT 1 FROM folders WHERE library_id = ? AND named IS NULL AND {_READ} LIMIT 1",  # noqa: S608
+            (library,),
+        ).fetchone():
+            # Some are not summed up yet: all are, first.
+            self.named(library)
+            found = [str(r[0]) for r in self.conn.execute(query, (library, release)).fetchall()]
+        album = {p: a for a, pieces in self.discs(library).items() for p in pieces}
+        return sorted({album.get(f, f) for f in found})
+
+    def like(self, library: int, title: str, artist: str) -> list[str]:
+        """The albums of a library whose files name no release, and say they are of this album
+        and artist (compared as loose.plain does), by their folders."""
+        rows = self.conn.execute(
+            "SELECT folder, json_extract(named, '$.title'), json_extract(named, '$.artist')"  # noqa: S608
+            f" FROM folders WHERE library_id = ? AND {_READ} AND json_extract(named, '$.titled')"
+            " AND COALESCE(json_extract(named, '$.release'), '') = ''",
+            (library,),
+        ).fetchall()
+        wanted = (plain(title), plain(artist))
+        return sorted(str(f) for f, t, a in rows if (plain(t), plain(a)) == wanted)
 
     def refused(self, library: int) -> list[str]:
         """The files that couldn't be opened, by their place in the library."""
@@ -1751,6 +1798,24 @@ class Libraries:
                     found.update(self._summed_up(library, missing, kept))
         return {folder: named for folder, named in found.items() if named is not None}
 
+    def release_by_folder(self, library: int) -> dict[str, str | None]:
+        """The release each folder's files name, by folder, as its kept summary says: read where
+        it is kept, not every summary whole, which with thousands of albums takes a moment each
+        time. Those not made yet are, first."""
+        if self.conn.execute(
+            f"SELECT 1 FROM folders WHERE library_id = ? AND named IS NULL AND {_READ} LIMIT 1",  # noqa: S608
+            (library,),
+        ).fetchone():
+            self.named(library)
+        return {
+            str(folder): release
+            for folder, release in self.conn.execute(
+                "SELECT folder, json_extract(named, '$.release') FROM folders"  # noqa: S608
+                f" WHERE library_id = ? AND named IS NOT NULL AND {_READ}",
+                (library,),
+            )
+        }
+
     def _summaries(
         self, library: int
     ) -> tuple[dict[str, dict[str, Any] | None], list[str], dict[str, str | None]]:
@@ -1846,7 +1911,8 @@ class Libraries:
             ]
             kept = (self.stamps.get(library, 0), rows)
             self._credited[library] = kept
-        return kept[1]
+        # The asker's own: what is kept is never handed out.
+        return [{**row, "credits": list(row["credits"])} for row in kept[1]]
 
     def known(self, library: int) -> dict[str, str]:
         """What MusicBrainz calls the library's artists, those looked up."""
@@ -2089,7 +2155,10 @@ def scan_hooks(libraries: Libraries) -> Hooks:
             "wrong": sum(1 for f in files if f.get("wrong") and not f["wrong"].get("plays")),
         }
 
-    return Hooks(prepare=prepare, record=record, listed=listed)
+    async def unlisted(job: dict[str, Any]) -> None:
+        await libraries.missing(job["params"]["library"])
+
+    return Hooks(prepare=prepare, record=record, listed=listed, unlisted=unlisted)
 
 
 def _no_players() -> list[str]:

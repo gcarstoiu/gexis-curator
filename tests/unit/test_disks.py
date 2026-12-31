@@ -137,13 +137,16 @@ def test_a_folder_with_leftovers_alone_counts_as_empty(
     given = params(old, files, "Band/Tide", target=str(new), mode="move", place="move")
     (there / "notes.txt").write_text("someone's")
     (there / ".cover.png.curator-new").write_bytes(b"x")
+    # One written a moment ago may be another job's, with notes beside it or not.
     assert apply(given)["code"] == "there"
-    (there / "notes.txt").unlink()
-    # One written a moment ago may be another job's.
+    (there / "notes.txt").rename(new / "notes.txt")
     assert apply(given)["code"] == "there"
     monkeypatch.setattr(applying, "LEFT", -1.0)
+    # What someone's notes lie in is no album: they stay, and it goes in beside them.
+    (new / "notes.txt").rename(there / "notes.txt")
     assert apply(given)["state"] == "applied"
-    assert sorted(os.listdir(there)) == ["1.flac", "2.mp3"]
+    assert {"1.flac", "2.mp3", "notes.txt"} <= set(os.listdir(there))
+    assert (there / "notes.txt").read_text() == "someone's"
     assert not (old / "Old").exists()
 
 

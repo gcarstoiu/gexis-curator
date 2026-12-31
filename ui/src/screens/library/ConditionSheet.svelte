@@ -169,6 +169,9 @@
           ><span class="cq-check__box" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 4px;"><strong>And the folders inside them</strong><span class="cq-hint">Albums anywhere below a chosen folder, not only those directly in it.</span></span></button
         >
       {:else}
+        {#if !options.length}
+          <p class="cq-hint" style="margin: 0;">{['key', 'mood', 'tempo'].includes(f.id) ? `Nothing to choose yet: no album has had its sound analysed, so none has a ${f.label.toLowerCase()}. Sound, in Library’s actions, does that; Settings, under Sound, says how.` : 'Nothing to choose yet: no album has a value for this.'}</p>
+        {/if}
         <div class="cs-chips">
           {#each options as o (o.value)}
             <button type="button" class="cs-chip {values.includes(o.value) ? 'is-on' : ''}" aria-pressed={values.includes(o.value) ? 'true' : 'false'} onclick={() => flip(o.value)}>{o.label} <small>{o.n}</small></button>

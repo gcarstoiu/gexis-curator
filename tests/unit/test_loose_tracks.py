@@ -684,3 +684,83 @@ def test_a_file_is_the_track_the_user_said() -> None:
     assert at(a=[1, 2], b=[1, 1], c=[1, 3]) == {"a.mp3": 2, "b.mp3": 1, "c.mp3": 3}
     # A track the release hasn't: that file is none of it.
     assert at(a=[1, 1], c=[2, 1]) == {"a.mp3": 1, "b.mp3": 2}
+
+
+def of_one_name() -> tuple[dict[str, Any], dict[str, Any]]:
+    """A song of one album and one of another that ask for one name in one folder."""
+    one = change("a.mp3", "Harbour", "Ann", 1990)
+    other = {**change("b.mp3", "Harbour", "Ann", 1990), "names": dict(one["names"])}
+    found = known(one)
+    found["changes"]["r-Other"] = [other]
+    return found, other
+
+
+def test_two_albums_that_ask_for_one_folder_each_keep_their_songs_of_one_name() -> None:
+    found, _ = of_one_name()
+    choices = Choices([("r-Harbour", ["a.mp3"]), ("r-Other", ["b.mp3"])], {}, [], {})
+    plan = arranged(found, choices, "D", "in/D", TEMPLATE, {}, False)
+    # Each goes to the folder it gets as it is written (applying._each_album_a_folder).
+    assert [c["path"]["to"] for c in plan["changes"]] == ["Ann/1990 - Harbour/03 A.mp3"] * 2
+    assert plan["loose"]["copies"] == []
+    assert [p["files"] for p in plan["loose"]["parts"]] == [["a.mp3"], ["b.mp3"]]
+
+
+def test_the_second_of_a_name_in_one_album_or_with_a_single_song_stays() -> None:
+    found, other = of_one_name()
+    # Two files of one album that are the one song.
+    found["changes"]["r-Harbour"].append({**other, "file": "c.mp3"})
+    both = Choices([("r-Harbour", ["a.mp3", "c.mp3"])], {}, [], {})
+    plan = arranged(found, both, "D", "in/D", TEMPLATE, {}, False)
+    assert (plan["loose"]["copies"], [c["file"] for c in plan["changes"]]) == (["c.mp3"], ["a.mp3"])
+    # A single song of the name as an album's.
+    single = Choices([("r-Harbour", ["a.mp3"])], {"b.mp3": ("albums", "g-Harbour")}, [], {})
+    found["files"]["b.mp3"] = {**found["files"]["a.mp3"], "tagged": "r-Other"}
+    row = found["albums"]["g-Harbour"]["releases"]["r-Harbour"]
+    found["albums"]["g-Harbour"]["releases"]["r-Harbour"]["official"] = True
+    found["albums"]["g-Harbour"]["releases"]["r-Other"] = {
+        **row,
+        "official": True,
+        "files": ["b.mp3"],
+    }
+    plan = arranged(found, single, "D", "in/D", TEMPLATE, {}, False)
+    assert plan["loose"]["copies"] == ["b.mp3"]
+
+
+def match_of(*tracks: tuple[str, str]) -> Any:
+    """A release's tracks, as beets has them: recording and title of each."""
+    made = [SimpleNamespace(track_id=r, title=t) for r, t in tracks]
+    return SimpleNamespace(mapping={}, extra_tracks=made)
+
+
+def files_of(**songs: tuple[str, list[str]]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Files by name, each with its title and the recordings it was heard as."""
+    items = {n: {"title": t} for n, (t, _) in songs.items()}
+    return items, {n: {"recordings": r} for n, (_, r) in songs.items()}
+
+
+def test_each_file_gets_a_track_of_its_own_while_one_is_free() -> None:
+    from gexis_curator.loose import _paired
+
+    # One file heard as two recordings that are on the release, the studio's and a live one: the
+    # other file has the second only. Each is on the track its name says.
+    match = match_of(
+        ("r-live", "Wind 4"), ("r-b2", "Wind 2"), ("r-b3", "Wind 3"), ("r-b1", "Wind 1")
+    )
+    items, files = files_of(
+        **{"b1.mp3": ("Wind 1", ["r-b1", "r-live"]), "b4.mp3": ("Wind 4", ["r-live"])}
+    )
+    got = _paired(match, ["b1.mp3", "b4.mp3"], items, files)
+    assert {n: t.title for n, t in got.items()} == {"b1.mp3": "Wind 1", "b4.mp3": "Wind 4"}
+    # Two files that are one song only share a track.
+    items, files = files_of(**{"a.mp3": ("Wind 2", ["r-b2"]), "b.mp3": ("Wind 2", ["r-b2"])})
+    got = _paired(match, ["a.mp3", "b.mp3"], items, files)
+    assert {n: t.track_id for n, t in got.items()} == {"a.mp3": "r-b2", "b.mp3": "r-b2"}
+
+
+def test_a_recording_that_was_merged_is_known_by_its_title_and_a_stranger_by_nothing() -> None:
+    from gexis_curator.loose import _paired
+
+    match = match_of(("r-1", "One"), ("r-2", "Two"))
+    items, files = files_of(**{"x.mp3": ("two", ["gone"]), "y.mp3": ("Other", ["nothing"])})
+    got = _paired(match, ["x.mp3", "y.mp3"], items, files)
+    assert {n: t.track_id for n, t in got.items()} == {"x.mp3": "r-2"}

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from gexis_curator import matching
+from gexis_curator import covering, matching
 from gexis_curator.outside import USER_AGENT
 
 
@@ -97,6 +97,28 @@ def test_every_request_waits_its_turn_and_names_the_curator(
     assert seen[0]["headers"]["User-Agent"] == USER_AGENT
     assert hooked.asked == ["127.0.0.1"]
     assert hooked.answered == [("127.0.0.1", 503, 7.0)]
+
+
+def test_a_cover_source_is_asked_in_its_turn_naming_the_curator(
+    hooked: Slots, server: tuple[str, list[dict[str, Any]], dict[str, Any]]
+) -> None:
+    """Every request of a cover look-up waits its turn and names the curator, one asked again
+    included; a busy service is asked twice, no more."""
+    url, seen, reply = server
+    reply.update(status=503)
+    with pytest.raises(covering.Unasked) as error:
+        covering.ask("caa", url + "/release/r1")
+    assert error.value.away.text() == "Cover Art Archive was busy. Ask again later."
+    assert [r["headers"]["User-Agent"] for r in seen] == [USER_AGENT, USER_AGENT]
+    assert hooked.asked == ["127.0.0.1", "127.0.0.1"]
+    # A source whose key is refused is asked once, and says where to look.
+    seen.clear()
+    reply.update(status=401)
+    with pytest.raises(covering.Unasked) as refused:
+        covering.ask("fanart", url + "/albums/g", {"api-key": "K"})
+    assert len(seen) == 1 and "Check it in Settings" in refused.value.away.text()
+    reply.update(status=404)
+    assert covering.ask("caa", url + "/release/r2") is None
 
 
 def test_a_service_asked_too_often_is_asked_again(
@@ -203,33 +225,6 @@ def test_what_acoustid_said_is_handed_over_when_it_stays_away(
     items = [Item(f"{n}.flac") for n in (1, 2)]
     again = matching._recordings(items, {**params, **kept})
     assert (dict(again), again.scores) == (kept["heard"], kept["scores"])
-
-
-def test_front_cover(
-    hooked: Slots, server: tuple[str, list[dict[str, Any]], dict[str, Any]]
-) -> None:
-    url, _seen, reply = server
-    reply["body"] = json.dumps(
-        {
-            "images": [
-                {"front": False, "image": "back.jpg"},
-                {
-                    "front": True,
-                    "image": "https://ia/front.jpg",
-                    "thumbnails": {"250": "https://ia/front-250.jpg"},
-                },
-            ]
-        }
-    )
-    assert matching.front_cover("r1", url + "/release/{}") == {
-        "url": "https://ia/front.jpg",
-        "thumbnail": "https://ia/front-250.jpg",
-    }
-    reply.update(status=404, body="")
-    assert matching.front_cover("r1", url + "/release/{}") is None
-    reply.update(status=503)
-    with pytest.raises(matching.Failed):
-        matching.front_cover("r1", url + "/release/{}")
 
 
 def candidate(distance: float, files: int, agree: int) -> dict[str, Any]:

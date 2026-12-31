@@ -441,14 +441,13 @@ async def test_why_many_artists_failed_is_cleaned_once_and_in_the_background(
 
 
 async def test_a_service_named_by_its_address_is_blanked_in_the_zip(client: Client) -> None:
-    # A MusicBrainz mirror on the home network is a lane named by its IP address: the
-    # screen shows it, the zip shows <ip> as the log does.
+    # A service on the home network that has no name here: never named by its address.
     lane = client.app[LIMITER_KEY].lane("192.0.2.7")
     lane.last_at = time.time()
     lane.last_status = 200
     shown = await (await client.get("/api/diagnostics/status")).json()
-    assert any(s["name"] == "192.0.2.7" for s in shown["services"])
+    assert any(s["name"] == "A server" for s in shown["services"])
     made = zipfile.ZipFile(io.BytesIO(await (await client.get("/api/diagnostics/zip")).read()))
     in_zip = made.read("status.json").decode("utf-8")
     assert "192.0.2.7" not in in_zip
-    assert any(s["name"] == "<ip>" for s in json.loads(in_zip)["services"])
+    assert any(s["name"] == "A server" for s in json.loads(in_zip)["services"])

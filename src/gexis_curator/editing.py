@@ -23,6 +23,7 @@ import contextlib
 import hashlib
 import os
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -30,8 +31,8 @@ from typing import Any
 from aiohttp import web
 from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 
-from . import beside, fresh, matching, mend, naming, several
-from .applying import dimensions, fetch_cover, numbered
+from . import beside, covering, fresh, mend, naming, several
+from .applying import dimensions, numbered
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
@@ -43,8 +44,6 @@ from .matching import (
     FIELDS,
     MUSICBRAINZ,
     NAMING,
-    Failed,
-    choose_cover,
     dates_of,
     given,
 )
@@ -75,6 +74,7 @@ from .tags import (
     old_tags,
 )
 
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 # What the services covers come from are called where one is named by itself.
 SOURCES = {"caa": "Cover Art Archive", "fanart": "fanart.tv", "theaudiodb": "TheAudioDB"}
 # What can be edited: for the whole album, and for each track (every tag since Phase 14,
@@ -144,6 +144,9 @@ def tracks_of(here: Path, params: Mapping[str, Any]) -> list[str]:
 
 def edit_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An edit unit: one album's changes, worked out from its files and the edit."""
+    if "root" not in params:
+        # Its library is gone, or it was never known: prepare had nothing to say of it.
+        return {"state": "refused", "reason": "The album isn’t there any more."}
     here = Path(params["root"]) / subject
     album: dict[str, Any] = dict(params.get("album") or {})
     tracks: dict[str, dict[str, Any]] = dict(params.get("tracks") or {})
@@ -322,91 +325,135 @@ def edit_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
             "code": "none",
             **({"fresh": fresh.came(same={"cover": 1})} if again else {}),
         }
-    try:
-        if again:
-            return _covers_again(here, params, slots, changes, again.mine)
-        chosen = [(album, choose_cover(album, params)) for album in wanted]
-    except Failed as error:
-        return {"state": "refused", "reason": f"{error}. Try again later.", "code": "service"}
-    found = [(album, cover) for album, cover in chosen if cover is not None]
-    if not found:
-        their = "its release" if len(wanted) == 1 else "the releases in it"
-        why = f"None of your cover sources has one for {their}."
-        return {"state": "refused", "reason": why, "code": "none"}
-    if not wanted[0].get("files"):
-        return {"state": "edited", "changes": changes, "cover_found": found[0][1]}
-    return {"state": "edited", "changes": changes, "covers_found": _each_ones(found)}
+    return _covers(here, params, slots, changes, again)
 
 
-def _each_ones(found: Sequence[tuple[Mapping[str, Any], Any]]) -> list[dict[str, Any]]:
-    """The covers found for a folder with several albums, each with that album's files."""
+# What Covers says of an album that has a cover which no source has a better one than.
+HAS_ONE = "It has a cover already."
+
+
+def _each_ones(found: Sequence[tuple[Mapping[str, Any], Any]], of: int = 0) -> list[dict[str, Any]]:
+    """The covers found for a folder with several albums, each with that album's files; of:
+    how many albums were looked for."""
     return [
-        {"release": album["release"], "files": album["files"], "cover": cover}
+        {"release": album["release"], "files": album["files"], "cover": cover, "of": of}
         for album, cover in found
     ]
 
 
 def _cover_there(here: Path, pieces: Sequence[str], files: Sequence[str], whole: bool) -> Any:
     """The cover an album has: of its cover file and those in its files, the largest, as writing
-    another replaces them all; None without one. whole: whether the folder is that album's
-    alone, and so its cover file."""
+    another replaces them all; None without one. Only a front cover or an untyped picture is
+    one: a back cover is none. whole: whether the folder is that album's alone, and so its
+    cover file."""
     each: dict[bytes, None] = {}
     for folder in (here, *(here / p for p in pieces)) if whole else ():
         if name := cover_file(os.listdir(folder)):
             each[(folder / name).read_bytes()] = None
     for name in files:
-        if images := MediaFile(str(here / name)).images:
-            front = next((i for i in images if i.type == ImageType.front), images[0])
-            each[front.data] = None
+        images = MediaFile(str(here / name)).images or []
+        front = [i for i in images if i.type == ImageType.front]
+        front = front or [i for i in images if i.type in (None, ImageType.other)]
+        for image in front:
+            each[image.data] = None
     return max(each, key=fresh.pixels, default=None)
 
 
-def _covers_again(
+def _covers(
     here: Path,
     params: Mapping[str, Any],
     slots: SlotClient,
     changes: list[dict[str, Any]],
-    mine: bool,
+    again: fresh.Asked | None,
 ) -> dict[str, Any]:
-    """Covers looked up for an album that may have one (decision 0131): what the first of the
-    sources has is fetched, and written where it takes the place of the one there. One chosen by
-    hand stays (params["by_hand"]) unless mine."""
-    matching.setup(slots, params["user_agent"], params["sources"], params["musicbrainz"])
-    folder = params.get("fresh_pictures")
+    """The covers asked for, in Library (decision 0079) or looked up again for albums that may
+    have one (decision 0131): what the first of the sources has is looked at, kept, and written
+    where it takes the place of the one there (always, in Library). One chosen by hand stays
+    (params["by_hand"]) unless mine. Each source is asked through the limiter, naming the
+    curator, before anything is."""
+    covering.prepare(slots, params["user_agent"])
     names = [str(c["file"]) for c in changes]
-    found, rows, shown, had = [], [], list[str | None](), False
+    wanted = list(params["cover_for"])
+    found: list[tuple[Mapping[str, Any], dict[str, str]]] = []
+    rows: list[dict[str, str]] = []
+    shown: list[str | None] = []
     source = ""
-    for album in params["cover_for"]:
+    missing = covering.Choice()
+    owns = holds = 0
+    for album in wanted:
+        # What it has is looked at in Library too, which never makes a cover worse.
         its = album.get("files")
         there = _cover_there(here, params.get("pieces") or [], its or names, whole=not its)
-        had = had or there is not None
-        cover = choose_cover(album, params)
-        if cover is None:
+        owns += there is not None
+        if there is not None and params.get("by_hand") and not again:
+            # One chosen by hand stays.
+            holds += 1
             continue
-        data, _ = fetch_cover(album["release"], slots, params["user_agent"], cover)
-        if data is None or not fresh.takes_its_place(there, data):
+        choice = covering.choose_cover(album, params, there)
+        if choice.cover is None or choice.data is None:
+            missing.unused += choice.unused
+            missing.same = missing.same or choice.same
+            missing.larger = missing.larger or choice.larger
+            missing.away += choice.away
+            holds += there is not None and choice.holds()
             continue
-        found.append((album, cover))
-        rows.append(fresh.row("Cover", fresh.said_of(there), fresh.said_of(data)))
-        source = source or SOURCES[cover["source"]]
-        if folder and not shown:
-            shown = [fresh.small(folder, there) if there else None, fresh.small(folder, data)]
+        covering.stage(choice, params.get("staged_in"))
+        found.append((album, choice.cover))
+        if again:
+            rows.append(fresh.row("Cover", fresh.said_of(there), fresh.said_of(choice.data)))
+            source = source or SOURCES[choice.cover["source"]]
+            folder = params.get("fresh_pictures")
+            if folder and not shown:
+                shown = [
+                    fresh.small(folder, there) if there else None,
+                    fresh.small(folder, choice.data),
+                ]
+    out: dict[str, Any] = {}
     if not found:
-        why = "Your cover sources have none that takes the place of the one it has."
-        if not had:
-            why = "None of your cover sources has one for it."
-        same = fresh.came(same={"cover": 1})
-        return {"state": "refused", "reason": why, "code": "none", "fresh": same}
-    before, after = shown or (None, None)
-    entry = fresh.entry("cover", rows, source=source, before=before, after=after)
-    if params.get("by_hand") and not mine:
-        why = "You chose its cover yourself, so it stays."
-        kept = fresh.came(kept=[entry])
-        return {"state": "refused", "reason": why, "code": "none", "fresh": kept}
-    came = {"state": "edited", "changes": changes, "fresh": fresh.came([entry])}
-    if not found[0][0].get("files"):
-        return {**came, "cover_found": found[0][1]}
-    return {**came, "covers_found": _each_ones(found)}
+        kind = missing.outcome()
+        why = missing.why()
+        # Every album has a cover, and it stays: none the sources have is better.
+        has = bool(wanted) and owns == len(wanted)
+        if not again and has and kind != "away" and holds == len(wanted):
+            kind, why = "same", HAS_ONE
+        out = {
+            "state": "refused",
+            "reason": why,
+            "code": "service" if kind == "away" else "none",
+            "says": {
+                "state": kind,
+                "why": why,
+                "away": [a._asdict() for a in missing.away],
+                **({"has": True} if has else {}),
+            },
+        }
+        if again and kind != "away":
+            # The album's own cover is larger than what the sources have: it stays, and says so.
+            larger = {"cover": 1} if kind == "same" and missing.larger else {}
+            same = {"cover": 1} if kind == "same" and not larger else {}
+            out["fresh"] = fresh.came(same=same, larger=larger)
+        return out
+    partly = ""
+    if len(found) < len(wanted):
+        partly = f"Found for {len(found)} of the {len(wanted)} albums in it."
+    if again:
+        before, after = shown or (None, None)
+        entry = fresh.entry("cover", rows, source=source, before=before, after=after, note=partly)
+        if params.get("by_hand") and not again.mine:
+            # Kept, and said so alone: not also as found and not used.
+            why = "You chose its cover yourself, so it stays."
+            return {
+                "state": "refused",
+                "reason": why,
+                "code": "none",
+                "says": {"state": "kept", "why": why, "away": [], "has": True},
+                "fresh": fresh.came(kept=[entry]),
+            }
+        out = {"fresh": fresh.came([entry])}
+    out = {"state": "edited", "changes": changes, **out}
+    if not wanted[0].get("files"):
+        return {**out, "cover_found": found[0][1]}
+    return {**out, "covers_found": _each_ones(found, len(wanted))}
 
 
 def _ending(root: Path, file: str) -> str:
@@ -526,6 +573,41 @@ def _for_rename(
     return {"strays": strays, "parts": parts, "left": left}
 
 
+def _most(files: Sequence[Mapping[str, Any]], tag: str) -> str | None:
+    """What most of an album's files say in a tag that holds a MusicBrainz ID."""
+    found = Counter(
+        str(v)
+        for f in files
+        if not f.get("error") and (v := (f.get("tags") or {}).get(tag)) and _UUID.match(str(v))
+    )
+    return found.most_common(1)[0][0] if found else None
+
+
+def release_and_group(
+    waiting: Mapping[str, Any] | None, files: Sequence[Mapping[str, Any]]
+) -> tuple[str | None, str | None]:
+    """The release and release group covers are looked for by: the ones waiting in the
+    preview for the album (waiting: its proposal), which applying writes, else the ones its
+    files carry. An album matched but not yet applied has no IDs in its files (George's rc.13
+    findings). Find a cover and Refresh look by the same."""
+    chosen = (waiting or {}).get("chosen") or {}
+    release = str(chosen.get("release") or "")
+    in_files, files_group = _most(files, "mb_albumid"), _most(files, "mb_releasegroupid")
+    if not _UUID.match(release):
+        return in_files, files_group
+    group = next(
+        (
+            str(c.get("release_group") or "")
+            for c in (waiting or {}).get("candidates") or []
+            if str(c.get("release")) == release
+        ),
+        "",
+    )
+    if not _UUID.match(group):
+        group = (files_group or "") if in_files == release else ""
+    return release, group or None
+
+
 def _cover_search(
     service: MatchService,
     library: dict[str, Any],
@@ -533,11 +615,13 @@ def _cover_search(
     template: str,
     rest: Mapping[str, Any],
     every: bool = False,
+    waiting: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What Covers looks a cover up by (decision 0079): the MusicBrainz release and release
     group the album's files name, and the user's sources in order, with their keys. In a folder
     with several albums that Rename takes apart, those of each that has no picture yet, or of
-    all (every: also where some have none), with its files."""
+    all (every: also where some have none), with its files. An album alone is looked for by
+    what Find a cover looks for it by (waiting: what the preview has for it)."""
     album = service.libraries.album(library["id"], folder) or {}
     named = [f for f in album.get("files") or [] if (f.get("tags") or {}).get("mb_albumid")]
     each = naming.parted(named, template, rest)
@@ -546,13 +630,17 @@ def _cover_search(
     wanted = [
         {
             "source": MUSICBRAINZ,
-            "release": files[0]["tags"]["mb_albumid"],
-            "release_group": files[0]["tags"].get("mb_releasegroupid"),
+            "release": _most(files, "mb_albumid") or files[0]["tags"]["mb_albumid"],
+            "release_group": _most(files, "mb_releasegroupid"),
             **({"files": [f["name"] for f in files]} if len(each) > 1 else {}),
         }
         for files in lacking or each
     ]
-    return {"cover_for": wanted, **service.cover_sources(library["id"])}
+    if len(each) <= 1 or (waiting and not named):
+        release, group = release_and_group(waiting, album.get("files") or [])
+        if release:
+            wanted = [{"source": MUSICBRAINZ, "release": release, "release_group": group}]
+    return {"cover_for": wanted, "user_agent": USER_AGENT, **service.cover_sources(library["id"])}
 
 
 def _again(
@@ -600,11 +688,26 @@ def edit_hooks(service: MatchService, one: OneGo, store: fresh.Store | None = No
                     template,
                     _for_rename(service, found, before),
                     every=again,
+                    waiting={"chosen": before.get("chosen"), "candidates": found["candidates"]}
+                    if before.get("chosen")
+                    else None,
                 )
                 if job["params"].get("find_cover")
                 else {}
             ),
+            # Where a cover looked at is kept until it is written.
+            **(
+                {"staged_in": str(store.pictures.parent / covering.STAGED)}
+                if store is not None and job["params"].get("find_cover")
+                else {}
+            ),
             **(_again(service, library["id"], folder, store) if again else {}),
+            # A cover chosen by hand stays, whichever way covers are looked for.
+            **(
+                {"by_hand": service.picked(library["id"], folder)}
+                if job["params"].get("find_cover") and not again
+                else {}
+            ),
             **(_rest(found, before) if job["params"].get("rename") else {}),
             # The names beside which it stands that another album is to have.
             "wanted": naming.wanted(service.libraries, library["id"], folder, own)
@@ -710,7 +813,13 @@ def edit_hooks(service: MatchService, one: OneGo, store: fresh.Store | None = No
                 stays_named(service.proposals, service.libraries, library, folder, why)
             # Looked for and not there is no failure: the album has none, and says so.
             state = "nothing" if code == "none" else "not edited"
-            return {"state": state, "reason": why, **({"code": code} if code else {})}
+            says = detail.get("says") if isinstance(detail, dict) else None
+            return {
+                "state": state,
+                "reason": why,
+                **({"code": code} if code else {}),
+                **({"says": says} if says else {}),
+            }
         # A folder holding two albums, renamed (decision 0077): each goes to its own folder.
         used = before.get("chosen") if before.get("state") == "applied" else None
         split = detail.get("split") if params.get("rename") and outcome == "done" else None
@@ -992,6 +1101,20 @@ async def edit_albums(request: web.Request) -> web.Response:
             409,
             folder=busy[0],
         )
+    # An album edited by hand and copied: its copy, which waits in the library's Identify, is
+    # edited, not copied once more.
+    copies = {f: service.waiting_copy(library["id"], f) for f in folders}
+    if any(copies.values()):
+        if not all(copies.values()):
+            return refuse(
+                "copies",
+                "some of these were copied after an edit and others weren’t: edit them separately.",
+                409,
+            )
+        homes = {c[0] for c in copies.values() if c}
+        if len(homes) == 1:
+            library = service.libraries.found(homes.pop()) or library
+            folders = [c[1] for c in copies.values() if c]
     taken_up(service, library["id"], folders)
     params = {"library": library["id"], "album": album, "tracks": tracks, "cover": cover}
     # Typed in Edit, not worked out by one of Library's actions the same way.

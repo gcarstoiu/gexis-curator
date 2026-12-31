@@ -4,7 +4,7 @@
 // One stream while logged in; each event names a kind and at most a library's number, and
 // the screens read again what it says changed. The browser reopens a dropped stream itself.
 import { profiles, loadProfiles } from './profiles.svelte.js';
-import { live } from './live.svelte.js';
+import { live, whenBack, answered } from './live.svelte.js';
 import { current, shownLibrary, sourcesOf, pokeJobs, loadLibraries, reportChanged } from './library.svelte.js';
 import { refreshMoving } from './moving.svelte.js';
 import { follow, refresh } from './matching.svelte.js';
@@ -67,6 +67,9 @@ function catchUp() {
   follow();
 }
 
+// The curator was away: what changed until it is back wasn't heard.
+whenBack(catchUp);
+
 // The connection was lost: what changed until it is back wasn't heard.
 let missed = false;
 
@@ -75,11 +78,13 @@ function open() {
   source = new EventSource('/api/events');
   source.onopen = () => {
     live.connected = true;
+    answered(true);
     if (missed) catchUp();
     missed = false;
   };
   source.onerror = () => {
     live.connected = false;
+    answered(false);
     missed = true;
     // Closed for good (refused, logged out): opened again a little later while still wanted.
     if (source?.readyState === EventSource.CLOSED) {

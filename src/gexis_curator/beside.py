@@ -19,7 +19,7 @@ from mediafile import MediaFile
 from .listing import left_out
 from .loose import plain
 from .matching import AUDIO, _part
-from .writing import NAME_MAX, in_bytes
+from .writing import NAME_MAX, alike, in_bytes
 
 # An edition's words longer than this say too much for a folder's name.
 LONGEST = 60
@@ -91,7 +91,7 @@ def disc_of(folder: str) -> str:
 
 _SAYS = (
     *("mb_albumid", "albumdisambig", "album", "albumartist", "artist"),
-    *("disc", "track", "title"),
+    *("disc", "track", "title", "mb_trackid"),
 )
 
 
@@ -108,6 +108,7 @@ def said_by(tags: Mapping[str, Any], kind: Any, folder: str) -> dict[str, str]:
         "disc": str(tags.get("disc") or "") or disc_of(folder),
         "track": str(tags.get("track") or ""),
         "title": plain(tags.get("title")),
+        "recording": str(tags.get("mb_trackid") or ""),
     }
 
 
@@ -119,14 +120,100 @@ def _one_album(one: About, other: About) -> bool:
     return bool(one["album"]) and (one["album"], one["artist"]) == (other["album"], other["artist"])
 
 
+def track_of(file: About) -> tuple[str, str]:
+    """Which track of an album a file is: its disc and number, else (no number) its title."""
+    if file["track"]:
+        return (file["disc"] or "1", file["track"])
+    return ("", file["title"])
+
+
 def _tracks(files: Iterable[About]) -> set[tuple[str, str]]:
-    return {(f["disc"] or "1", f["track"]) if f["track"] else ("", f["title"]) for f in files}
+    return {track_of(f) for f in files}
+
+
+def _there_already(mine: About, there: Sequence[About]) -> bool:
+    """Whether a file's track is one of these: by its disc and number, else its title, or by
+    the recording it is of."""
+    key = track_of(mine)
+    for other in there:
+        if key != ("", "") and key == track_of(other):
+            return True
+        if mine.get("recording") and mine["recording"] == other.get("recording"):
+            return True
+    return False
+
+
+def how_many_there(mine: Sequence[About], there: Sequence[About]) -> int:
+    """How many of the files, as tracks of an album, are among those already there."""
+    return sum(_there_already(m, there) for m in mine)
+
+
+# How much of a folder's music that names no release must be tracks of the album for it to be
+# taken for the album: four fifths.
+MOST = 0.8
+
+
+def have(mine: Sequence[About], there: Sequence[About]) -> int | None:
+    """How many of the files, as tracks of an album, a folder of the library has, if it is the
+    same album, else None: of the one release that both name; or, where its files name none, of
+    the same album and artist, with at least MOST of its files tracks of the album by their
+    number and title. Another edition, by its title or its tracks, is never taken for it."""
+    release = mine[0]["release"] if mine else ""
+    if not release or not there or any(m["release"] != release for m in mine):
+        return None
+    if {t["release"] for t in there} == {release}:
+        return how_many_there(mine, there)
+    if {t["release"] for t in there} != {""}:
+        return None
+    if any((t["album"], t["artist"]) != (mine[0]["album"], mine[0]["artist"]) for t in there):
+        return None
+    if not mine[0]["album"]:
+        return None
+
+    def named(one: About, other: About) -> bool:
+        return (
+            bool(one["title"])
+            and one["title"] == other["title"]
+            and track_of(one) == track_of(other)
+        )
+
+    tracks = sum(any(named(m, t) for m in mine) for t in there)
+    if tracks < MOST * len(there):
+        return None
+    return sum(any(named(m, t) for t in there) for m in mine)
+
+
+def tracks_in(top: Path) -> set[tuple[str, str]]:
+    """The tracks of the music in a folder, and in those directly in it, whatever the format
+    and name of each file."""
+    if not top.is_dir():
+        return set()
+    return {track_of(about(path)) for path in _audio(top)} - {("", "")}
+
+
+def stems_in(top: Path) -> set[str]:
+    """The names of the music in a folder, without their endings, as a disk that doesn't tell
+    capitals apart has them."""
+    return {alike(path.stem) for path in _audio(top, inside=False)} if top.is_dir() else set()
 
 
 def is_a_disc(mine: Sequence[About], there: Sequence[About]) -> bool:
     """Whether these files are the rest of the album that is there, as another disc of it: of
     one release, and none of them a track it has already."""
     return all(_one_album(mine[0], f) for f in there) and not _tracks(mine) & _tracks(there)
+
+
+def is_the_rest(mine: Sequence[About], there: Sequence[About]) -> bool:
+    """Whether these files are the rest of an album that is there: of one release, which both
+    name, and none of their tracks there already. Another edition, or a copy of the same
+    tracks, has a folder of its own."""
+    release = mine[0]["release"] if mine else ""
+    return (
+        bool(release)
+        and all(m["release"] == release for m in mine)
+        and all(t["release"] == release for t in there)
+        and not how_many_there(mine, there)
+    )
 
 
 def folder_for[File](
@@ -154,6 +241,8 @@ def folder_for[File](
     files = there(top, True)
     inside = subject.startswith(f"{top}/") and not taken
     if files and inside and is_a_disc(mine(), tell(files)):
+        return top, ()
+    if files and not taken and is_the_rest(mine(), tell(files)):
         return top, ()
     above = subject.rpartition("/")[0]
     if not files and not taken and above and above != top:

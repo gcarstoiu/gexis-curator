@@ -36,17 +36,49 @@ export async function applyAlbums(ids) {
   return result;
 }
 
-/** Put back what an apply job wrote: every album, or one. @param {number} job @param {string} [folder] */
-export async function undoJob(job, folder) {
-  const result = await api(`/api/jobs/${job}/undo`, folder === undefined ? {} : { folder });
+/**
+ * Put back what an apply job wrote: every album, or the folder's. Of a folder that several albums
+ * came out of, one album alone: its library and folder.
+ * @param {number} job @param {string} [folder] @param {{ library: number, folder: string }} [album]
+ */
+export async function undoJob(job, folder, album) {
+  const result = await api(`/api/jobs/${job}/undo`, folder === undefined ? {} : album ? { folder, album } : { folder });
   await Promise.all([loadUndo(), polled()]);
   // Some of its albums were written to since: that is undone first (decision 0092).
   const later = isOk(result.status) ? (result.data?.later ?? 0) : 0;
-  if (later) fail([{ head: `${later === 1 ? '1 album stays' : `${later} albums stay`} as ${later === 1 ? 'it is' : 'they are'}:`, text: `${later === 1 ? 'it was' : 'they were'} written to since. Undo that first, in each album’s Changes.` }]);
+  if (later) fail(laterLines(later, result.data?.stays));
   const started = result.data?.job?.id;
-  if (isOk(result.status) && typeof started === 'number') void whatWasLeft(started);
+  // One kept for a job under way answers with that job: nothing of it to read yet.
+  if (isOk(result.status) && typeof started === 'number' && !result.data.job.undoing) void whatWasLeft(started);
   return result;
 }
+
+/** What an Undo that has ended left as it was, as the lines of a message: the files changed since
+ *  they were written, and an album not put back at all. name: what to call the album, where the
+ *  caller knows better than its folder.
+ *  @param {Unit[]} units @param {string} [name]
+ *  @returns {{ head: string, text: string }[]} */
+export function leftLines(units, name) {
+  return units.flatMap((u) => {
+    const notes = u.state === 'failed' ? [u.error] : /** @type {string[]} */ (u.result?.left ?? []);
+    const text = notes.filter(Boolean).join(' ');
+    const whole = u.result?.state === 'not undone';
+    const called = name ?? albumName(u.subject);
+    // Put back whole, but for a few bytes of a file that was damaged before.
+    const said = /** @type {string[]} */ (u.result?.said ?? []).join(' ');
+    return [
+      ...(text ? [{ head: `${called}${whole ? ' wasn’t put back' : ', put back in part'}:`, text }] : []),
+      ...(said ? [{ head: `${called}, put back:`, text: said }] : []),
+    ];
+  });
+}
+
+/** What to say where albums stay as they are because they were written to since. @param {number} later */
+export const laterLine = (later) => ({ head: `${later === 1 ? '1 album stays' : `${later} albums stay`} as ${later === 1 ? 'it is' : 'they are'}:`, text: `${later === 1 ? 'it was' : 'they were'} written to since. Undo that first, in each album’s Changes.` });
+
+/** What to say of the albums that stay, each by its name where the service named them.
+ *  @param {number} later @param {{ folder: string, why: string }[]} [stays] */
+export const laterLines = (later, stays) => (stays?.length ? stays.map((s) => ({ head: `${albumName(s.folder)} stays as it is:`, text: s.why })) : [laterLine(later)]);
 
 /**
  * Once an undo ends, the files it left as they are, changed since they were written, are
@@ -60,17 +92,7 @@ async function whatWasLeft(job) {
     const open = units.some((u) => ['pending', 'running'].includes(u.state));
     if (open && lib.jobs.some((j) => j.id === job && ['queued', 'running', 'paused'].includes(j.state))) continue;
     if (open && i < 3) continue;
-    const lines = units.flatMap((u) => {
-      const notes = u.state === 'failed' ? [u.error] : /** @type {string[]} */ (u.result?.left ?? []);
-      const text = notes.filter(Boolean).join(' ');
-      const whole = u.result?.state === 'not undone';
-      // Put back whole, but for a few bytes of a file that was damaged before.
-      const said = /** @type {string[]} */ (u.result?.said ?? []).join(' ');
-      return [
-        ...(text ? [{ head: `${albumName(u.subject)}${whole ? ' wasn’t put back' : ', put back in part'}:`, text }] : []),
-        ...(said ? [{ head: `${albumName(u.subject)}, put back:`, text: said }] : []),
-      ];
-    });
+    const lines = leftLines(units);
     if (lines.length) fail(lines);
     return;
   }

@@ -14,6 +14,9 @@ from typing import Any
 _RECORDS = frozenset({5, 6, 7, 8, 10, 11, 13, 14, 15, 26})
 NO_ROOM = "there is no room left on the disk"
 _FULL = ("[Errno 28]", "[Errno 122]", NO_ROOM)
+# The library's disk or share is mounted to be read, not written to.
+READ_ONLY = "the library’s folder is read-only. Check how its disk or share is mounted, then resume"
+_SHUT = ("[Errno 30]", READ_ONLY)
 # What a worker is told where the service couldn't keep what it handed over, before why.
 UNKEPT = "The curator couldn’t keep what Undo needs: "
 
@@ -37,6 +40,8 @@ def trouble(error: BaseException) -> str | None:
         return f"the curator’s own records can’t be read or written now ({error})"
     if isinstance(error, OSError) and error.errno in (errno.ENOSPC, errno.EDQUOT):
         return NO_ROOM
+    if isinstance(error, OSError) and error.errno == errno.EROFS:
+        return READ_ONLY
     return None
 
 
@@ -47,6 +52,8 @@ def troubled(detail: Any) -> str | None:
         failed = detail.get("state") in ("failed", "refused")
         if failed and detail.get("code") == "room":
             return NO_ROOM
+        if failed and detail.get("code") == "readonly":
+            return READ_ONLY
         said = [detail.get("reason")] if failed else []
         # What an Undo couldn't put back.
         put_back = [r for r in detail.get("results") or [] if isinstance(r, dict)]
@@ -56,4 +63,6 @@ def troubled(detail: Any) -> str | None:
             return text.split(UNKEPT, 1)[1].split(". ", 1)[0].rstrip(".")
         if any(mark in text for mark in _FULL):
             return NO_ROOM
+        if any(mark in text for mark in _SHUT):
+            return READ_ONLY
     return None

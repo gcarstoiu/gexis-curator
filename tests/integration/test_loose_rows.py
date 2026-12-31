@@ -133,15 +133,16 @@ async def test_a_group_opened_shows_the_files_beside_the_tracks(
 async def test_the_list_says_what_an_opened_group_is(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
-    """Copy all goes by the list, which was read before the group was opened."""
+    """Copy all goes by the list, which may have been read before the group was opened, or its
+    tracks were looked up ahead: the same files as the same release are what was asked for."""
     away = await begun(aiohttp_client, tmp_path)
     before = (await away.row())["loose"]["piles"][0]["mark"]
     said = await away.open("Whole")
     [now] = said["loose"]["piles"]
     assert now["mark"] == said["mark"] == (await away.row())["loose"]["piles"][0]["mark"]
     assert now["mark"] != before
-    assert (await away.ask(rows=[{"key": "Whole", "mark": before}]))[0] == 409
-    assert (await away.ask(rows=[{"key": "Whole", "mark": now["mark"]}]))[0] == 202
+    assert (await away.ask(rows=[{"key": "Whole", "mark": before + 1}]))[0] == 409
+    assert (await away.ask(rows=[{"key": "Whole", "mark": before}]))[0] == 202
 
 
 async def test_another_version_and_release_of_it_can_be_chosen(
@@ -153,23 +154,114 @@ async def test_another_version_and_release_of_it_can_be_chosen(
     assert brief(await away.row())["rows"] == [("Whole", "album", 3, 6)]
     # It was shown as another: what is written is what was seen.
     first = await away.choose("Whole", release="release-Again")
+    # The version in view is called by the release that is written, not by its earliest.
+    [version] = [v for v in (await away.open("Whole"))["versions"] if v["id"] == first["version"]]
+    again = next(r for r in version["releases"] if r["release"] == "release-Again")
+    assert (version["date"], version["media"], version["says"]) == (
+        again["date"],
+        again["media"],
+        again["says"],
+    )
+    assert version["date"] > min(r["date"] for r in version["releases"])
     status, _ = await away.ask(rows=[{"key": "Whole", "mark": longer["mark"]}])
     assert status == 409
     assert (await away.ask(rows=[{"key": "Whole", "mark": first["mark"]}]))[0] == 202
     assert {v[5] for v in held(away.new).values()} == {"release-Again"}
 
 
+async def test_none_of_them_gives_back_a_file_put_there_from_another_group(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """A file the user put on a track goes back to where it was, when the track is said to have
+    none; one of the group's own stays among its rest."""
+    away = await begun(aiohttp_client, tmp_path)
+    put = await away.choose("Whole", track=3, file="5.mp3")
+    assert laid_out(put)[3] == "5.mp3"
+    assert "look" not in brief(await away.row())
+    back = await away.choose("Whole", track=3, file=None)
+    assert (laid_out(back)[3], back["rest"]) == (None, [])
+    assert brief(await away.row()) == SUMMARY
+    # What the group has of its own stays its own.
+    own = await away.choose("Whole", track=2, file=None)
+    assert (laid_out(own)[2], own["rest"]) == (None, ["2.mp3"])
+    # Put on a track by hand, and the track emptied again: the file is no longer the group's.
+    again = await away.choose("Whole", track=2, file="5.mp3")
+    assert laid_out(again)[2] == "5.mp3"
+    gone = await away.choose("Whole", track=2, file=None)
+    assert (laid_out(gone)[2], gone["rest"]) == (None, ["2.mp3"])
+    assert brief(await away.row())["look"] == 1
+
+
+async def test_none_of_them_gives_a_file_of_the_group_back_the_track_it_had(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """A file of the group put on another track by hand goes back where it was when that track
+    is said to have none; the track stays empty."""
+    away = await begun(aiohttp_client, tmp_path)
+    before = laid_out(await away.open("Whole"))
+    assert before == ["0.mp3", "1.mp3", "2.mp3", None]
+    put = await away.choose("Whole", track=3, file="0.mp3")
+    assert laid_out(put) == [None, "1.mp3", "2.mp3", "0.mp3"]
+    back = await away.choose("Whole", track=3, file=None)
+    assert (laid_out(back), back["rest"]) == (before, [])
+    assert brief(await away.row()) == SUMMARY
+    # Put on a track that had a file: the two swap, and the track emptied gives the first back.
+    await away.choose("Whole", track=1, file="0.mp3")
+    assert laid_out(await away.open("Whole")) == ["1.mp3", "0.mp3", "2.mp3", None]
+    again = await away.choose("Whole", track=1, file=None)
+    assert (laid_out(again), again["rest"]) == (["0.mp3", None, "2.mp3", None], ["1.mp3"])
+    # Moved twice, it goes back to the first: where it was found.
+    await away.choose("Whole", track=1, file="0.mp3")
+    await away.choose("Whole", track=3, file="0.mp3")
+    last = await away.choose("Whole", track=3, file=None)
+    assert laid_out(last)[0] == "0.mp3"
+
+
+async def test_a_file_put_on_a_track_is_taken_back_in_one_press(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """On a track that had a file, whose name was kept in place of what had been said."""
+    away = await begun(aiohttp_client, tmp_path)
+    before = laid_out(await away.choose("Whole", track=2, file="2.mp3"))
+    put = await away.choose("Whole", track=2, file="5.mp3")
+    assert laid_out(put)[2] == "5.mp3"
+    status, _ = await away.ask("/say", back=True)
+    assert status == 200
+    [whole] = [p for p in (await away.row())["loose"]["piles"] if p["key"] == "Whole"]
+    assert (before[2], whole["has"]) == ("2.mp3", 3)
+    # Once: there is nothing before that to go back to.
+    assert (await away.ask("/say", back=True))[0] == 409
+
+
+async def test_why_single_songs_stayed_is_said_while_those_songs_are_in_the_list(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away = await begun(aiohttp_client, tmp_path)
+    service = away.client.app[APPLY_KEY]
+    number = (await away.row())["proposal"]
+    found = service.proposals.get(number)
+    assert found is not None
+    kept = {**found["detail"], "faults": {"loose": "The disk is full."}}
+    service.proposals.set_state(number, found["state"], {**kept, "fault_songs": ["3.mp3", "4.mp3"]})
+    service.book.refresh(number)
+    assert (await away.row())["loose"]["loose"]["fault"] == "The disk is full."
+    # Those songs are no longer among the single songs: that is not about those that are.
+    assert (await away.ask("/say", files=["3.mp3", "4.mp3"], **{"as": "left"}))[0] == 200
+    assert (await away.row())["loose"]["loose"]["fault"] is None
+
+
 async def test_a_file_can_be_put_on_any_track(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
     """Also one of another group, or that no one knew; and back again."""
     away = await begun(aiohttp_client, tmp_path)
     could = (await away.open("Whole", track="3"))["files"]
+    # The single songs first, then the group's own.
     assert [(f["file"], f["on"], f["under"]) for f in could] == [
-        ("0.mp3", 0, "Whole"),
-        ("1.mp3", 1, "Whole"),
-        ("2.mp3", 2, "Whole"),
         ("3.mp3", None, ""),
         ("4.mp3", None, ""),
         ("5.mp3", None, ""),
+        ("0.mp3", 0, "Whole"),
+        ("1.mp3", 1, "Whole"),
+        ("2.mp3", 2, "Whole"),
     ]
     said = await away.choose("Whole", track=3, file="5.mp3")
     assert (laid_out(said), said["files"]) == (["0.mp3", "1.mp3", "2.mp3", "5.mp3"], 4)
@@ -261,7 +353,9 @@ async def test_nothing_is_kept_of_a_choice_that_was_refused(
     away = await begun(aiohttp_client, tmp_path)
     (tmp_path / "music" / "busy").touch()
     before = await away.row()
-    assert (await away.ask("/choose", row="Whole", album="Whole"))[0] == 502
+    # An album that isn't known at all is looked up before; one that was found is kept at once.
+    unknown = "00000000-0000-4000-8000-000000000001"
+    assert (await away.ask("/choose", row="Whole", album=unknown))[0] == 502
     assert (await away.ask("/choose", row="Whole", release="release-Longer"))[0] == 502
     assert (await away.row())["loose"] == before["loose"]
 
@@ -363,6 +457,7 @@ async def test_a_folder_kept_together_is_one_row(
     assert brief(await away.row()) == {"rows": [("kept", "kept", 6, 6)]}
     status, answer = await away.ask(rows=[{"key": "kept"}])
     assert status == 202, answer
+    assert answer["job"]["name"]["what"].startswith("1 collection of 6 songs")
     there = held(away.new)
     assert {f: v[1] for f, v in there.items() if f != "Many/5.mp3" and "old" not in f} == {
         f"Many/{n}.mp3": "Many" for n in range(5)
@@ -376,6 +471,46 @@ async def test_a_folder_kept_together_is_one_row(
     assert brief(await away.row())["rows"] == [("kept", "kept", 6, 6)]
     await away.ask("/say", together=False)
     assert brief(await away.row()) == SUMMARY
+
+
+async def _in_place(aiohttp_client: ClientMaker, tmp_path: Path) -> Away:
+    away = Away(await started(aiohttp_client, tmp_path), tmp_path)
+    away.home = away.source = 1
+    away.new = tmp_path / "music"
+    await away.client.post("/api/libraries/1/match", json={"folders": ["Many"]})
+    await idle(away.client)
+    return away
+
+
+async def test_files_not_recognised_are_kept_with_the_folder_in_place_and_counted(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away = await _in_place(aiohttp_client, tmp_path)
+    assert (await away.ask("/say", together=True))[0] == 200
+    status, answer = await away.ask(rows=[{"key": "kept"}])
+    assert (status, answer["kept"]) == (202, {"tagged": 5, "as_is": 1})
+    await idle(away.client)
+    row = await away.row()
+    # Of a folder done with nothing stays on its way.
+    assert (row["loose"].get("on", 0), row["loose"]["going"]) == (0, [])
+
+
+async def test_a_folder_with_only_files_not_recognised_is_kept_without_a_job(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away = await _in_place(aiohttp_client, tmp_path)
+    left = [f"{n}.mp3" for n in range(5)]
+    assert (await away.ask("/say", files=left, **{"as": "left"}))[0] == 200
+    assert (await away.ask("/say", together=True))[0] == 200
+    jobs = away.client.app[JOBS_KEY]
+    before = len(jobs.all())
+    status, answer = await away.ask(rows=[{"key": "kept"}])
+    assert (status, answer["job"], answer["kept"]) == (200, None, {"tagged": 0, "as_is": 1})
+    shelf = await away.shelf()
+    assert (shelf["Many"]["place"], shelf["Many"]["loose"]) == ("library", True)
+    row = await away.row()
+    assert row["state"] == "applied" and not row["loose"].get("on")
+    assert len(jobs.all()) == before
 
 
 async def test_what_the_library_has_already_is_not_to_do(
@@ -583,3 +718,19 @@ async def test_a_row_left_out_is_to_do_no_longer(
         {"rows": SUMMARY["rows"], "left": 3},
         1,
     )
+
+
+async def test_a_mixed_folder_found_damaged_says_what_went_before(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away = await begun(aiohttp_client, tmp_path)
+    assert (await away.ask(rows=[{"key": "Whole"}]))[0] == 202
+    libraries = away.client.app[APPLY_KEY].libraries
+    libraries.conn.execute(
+        "UPDATE files SET wrong = ?, read_v = 99 WHERE library_id = ? AND name = '5.mp3'",
+        ('{"kind": "damaged", "grade": 3}', away.source),
+    )
+    libraries.touched(away.source)
+    answer = await away.client.get(f"/api/libraries/{away.source}/damage")
+    [row] = (await answer.json())["rows"]
+    assert (row["folder"], row["how"], row["went"]) == ("Many", "waits", 3)

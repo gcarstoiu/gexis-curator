@@ -42,6 +42,11 @@ def sha_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+def same_as(path: Path, sha256: str) -> bool:
+    """Whether a path is a plain file with this content."""
+    return path.is_file() and not path.is_symlink() and sha_of(path) == sha256
+
+
 def one_file(one: Path, other: Path) -> bool:
     """Whether two paths lead to one and the same file, by a link or another mount. A second
     name on the disk (a hard link) is a file of its own: the other keeps what it has."""
@@ -180,6 +185,8 @@ class _Originals:
         self._taken: set[Path] = set()
         # What the disk said of one that couldn't be read.
         self.error: OSError | None = None
+        # Copies whose original is there, but is not what it was when they were copied.
+        self.unproven: set[str] = set()
 
     def of(self, record: Record) -> Path | None:
         """The original of a copy, if it is there with the same music; or, of what isn't music,
@@ -197,8 +204,34 @@ class _Originals:
             for each in self._music():
                 self._quick.setdefault(self._first_look(each), []).append(each)
         found = next((o for o in self._quick.get(quick, []) if self._is_of(copy, o)), None)
+        if found is None and first is not None:
+            found = self._as_copied_from(record, copy, first)
         self._taken |= {found} if found is not None else set()
         return found
+
+    def _as_copied_from(self, record: Record, copy: Path, first: Path) -> Path | None:
+        """The original the record names, for a copy whose music isn't what it was (it went bad,
+        or a write changed its audio): where the original is what it was as it was copied, by
+        the audio's mark or the whole file's that the record kept. A copy that no longer
+        matches anything stays, and is said to (unproven)."""
+        if first in self._taken or not self._may_be(copy, first):
+            return None
+        detail, read = record["detail"], self.read or Read()
+        try:
+            if digest := detail.get("digest"):
+                found = read.music(first) == ("audio", digest)
+                as_copied = read.music(copy) == ("audio", digest)
+            elif sha := detail.get("sha_after"):
+                found = read.sha(first) == sha
+                as_copied = read.sha(copy) == sha
+            else:
+                return None
+        except OSError as error:
+            self.error = error
+            return None
+        if not found and not as_copied:
+            self.unproven.add(str(record["path_after"]))
+        return first if found else None
 
     def _may_be(self, copy: Path, original: Path) -> bool:
         return original.is_file() and not original.is_symlink() and not one_file(copy, original)
@@ -403,6 +436,12 @@ def originals(
                 {},
             )
         elif is_music(Path(record["path_after"])):
+            if str(record["path_after"]) in look.unproven:
+                name = Path(record["path_after"]).name
+                return (
+                    f"{name} is not as it was copied, and its original in {root / folder} is not "
+                    "as it was either, so this copy is the only good one. It stays."
+                ), {}
             return (
                 f"its original isn’t in {root / folder} any more, so this copy is the only one. "
                 "It stays."

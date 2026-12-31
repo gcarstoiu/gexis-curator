@@ -96,6 +96,9 @@ class Outcome:
     renewed: list[Record] = field(default_factory=list)
     images: dict[str, bytes] = field(default_factory=dict)
     made: list[Path] = field(default_factory=list)  # folders made for a file to go back to
+    # The tags of each file (by name) that a later change gave a value, which stays on top of
+    # what this job's change was.
+    kept: dict[str, list[str]] = field(default_factory=dict)
 
     @contextlib.contextmanager
     def once_more(self, record: Record) -> Iterator[None]:
@@ -322,6 +325,7 @@ def taken_out(
                 known.update(done.images)
                 out.renewed += done.renewed
                 out.images.update(done.images)
+                out.kept.update(done.kept)
         except Changed as error:
             outcome, why = "left", str(error)
         except writing.AudioChanged:
@@ -880,6 +884,7 @@ def _tags(
     writing.takes_its_place(now, temp)
     first = next(i for i, (_, is_mine) in enumerate(tags) if is_mine)
     again: list[tuple[Record, raw_tags.Tags, int]] = []
+    ours: set[str] = set()
     for record, is_mine in reversed(tags[first:]):
         version = raw_tags.version(temp)
         after = raw_tags.read(temp, version)
@@ -893,8 +898,22 @@ def _tags(
             if _sha(temp) != detail.get("sha_after"):
                 raise Changed(_since(now))
             writing.rebuild(temp, head, tail, detail["digest"], detail.get("odd"))
+        gone = raw_tags.changed(raw_tags.read(temp, version), after)
         if not is_mine:
-            again.append((record, raw_tags.changed(raw_tags.read(temp, version), after), version))
+            again.append((record, gone, version))
+        else:
+            ours |= gone.keys()
+    # What this job gave a tag, which a later change gave another value: that stays (it is
+    # said, as the file isn't what it was before this job).
+    base = raw_tags.read(temp, version)
+    over = sorted(
+        name
+        for _, change, _ in again
+        for name in change
+        if name in ours and raw_tags.changed({name: base.get(name)}, {name: change[name]})
+    )
+    if over:
+        out.kept[now.name] = list(dict.fromkeys(over))
     for record, change, version in reversed(again):
         _written_again(temp, renewed[record["id"]], change, version, out)
 

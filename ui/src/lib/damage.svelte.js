@@ -9,10 +9,11 @@ import { single } from './paced.js';
 /**
  * waits: nothing chosen yet; copy: it goes as it is; tracks: without its damaged files; release:
  * all of it is set aside. at, aside: where its damaged files, and those that stay, are among its
- * tracks, from 1; numbers: its tracks' own, where they aren't 1, 2, 3.
+ * tracks, from 1; numbers: its tracks’ own, where they aren’t 1, 2, 3; went: how many of its
+ * files went before it was found damaged.
  * @typedef {'copy' | 'tracks' | 'release'} Choice
  * @typedef {{ folder: string, title: string, artist: string, loose: boolean, tracks: number, damaged: number,
- *   worst: number, how: Choice | 'waits', by_hand: boolean, at: number[], aside: number[], numbers?: number[] }} DamagedAlbum
+ *   worst: number, how: Choice | 'waits', by_hand: boolean, at: number[], aside: number[], numbers?: number[], went?: number }} DamagedAlbum
  * @typedef {{ name: string, format: string, length: number, size: number, grade: number, why: string, how: 'copy' | 'aside' | null,
  *   stays: boolean, at_track: number, count?: number, lost?: number, longest?: number, at?: number, places?: [number, number][], of?: number, have?: number }} DamagedFile
  * @typedef {{ rows: DamagedAlbum[], levels: Record<string, Choice>, grades: Record<string, number>, albums: Record<string, number>,

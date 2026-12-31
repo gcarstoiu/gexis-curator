@@ -283,9 +283,15 @@ def _same_name(service: MatchService, library: int, artist: str, but: str) -> li
 
 
 async def look_up(
-    request: web.Request, library: dict[str, Any], folder: str, kind: str, more: Mapping[str, Any]
+    request: web.Request,
+    library: dict[str, Any],
+    folder: str,
+    kind: str,
+    more: Mapping[str, Any],
+    ahead: bool = False,
 ) -> dict[str, Any] | web.Response:
-    """One of the units above, or of songs.py, for a folder; or why there is no answer."""
+    """One of the units above, or of songs.py, for a folder; or why there is no answer. ahead:
+    asked for beforehand, on a worker of its own, so that it doesn't hold up what the user asks."""
     service = request.app[MATCH_KEY]
     if not service.on():
         return refuse(
@@ -299,7 +305,7 @@ async def look_up(
     params.update(more, root=library["folder"])
     # A worker is set up for one server and its sources: other settings, another worker.
     setup = json.dumps([params["musicbrainz"], params["sources"]], sort_keys=True, default=str)
-    key = f"find:{zlib.crc32(setup.encode()):08x}"
+    key = f"find:{zlib.crc32(setup.encode()):08x}{':ahead' if ahead else ''}"
     asked = request.app[SCHEDULER_KEY].ask(key, kind, folder, params)
     try:
         outcome, detail, _ = await asyncio.wait_for(asked, PATIENCE)

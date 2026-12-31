@@ -27,6 +27,10 @@ KINDS = {
     "apply": "kinds_for_tests:crowded",
     "undo": "kinds_for_tests:keeps",
     "lyrics": "kinds_for_tests:needs",
+    "lookup": "kinds_for_tests:lookup",
+    "ask": "kinds_for_tests:ask",
+    "which": "kinds_for_tests:which",
+    "shut": "kinds_for_tests:shut",
 }
 
 
@@ -177,6 +181,22 @@ async def test_a_full_disk_pauses_the_job_rather_than_fail_every_album(bench: Be
     bench.scheduler.poke()
     await bench.until(job, "finished")
     assert set(states(bench, job)) == {"done"} and len(bench.done()) == 51
+
+
+async def test_a_read_only_library_pauses_the_job_as_a_full_disk_does(bench: Bench) -> None:
+    (bench.folder / "shut").touch()
+    bench.hook("shut")
+    job = bench.add("1", "shut", [f"a{i}" for i in range(20)], shut=str(bench.folder / "shut"))
+    await bench.until(job, "paused")
+    shown = bench.jobs.get(job)
+    assert shown is not None
+    assert shown["params"]["why"].startswith("the library’s folder is read-only")
+    assert set(states(bench, job)) == {"pending"} and bench.done() == ["a0"]
+    (bench.folder / "shut").unlink()
+    bench.jobs.set_state(job, "queued")
+    bench.scheduler.poke()
+    await bench.until(job, "finished")
+    assert set(states(bench, job)) == {"done"}
 
 
 async def test_undo_records_that_cant_be_kept_pause_it_too(bench: Bench) -> None:
@@ -430,3 +450,14 @@ async def test_long_albums_leave_the_pages_their_threads(bench: Bench) -> None:
     began = time.monotonic()
     await asyncio.to_thread(lambda: None)
     assert time.monotonic() - began < 0.5
+
+
+def test_a_read_only_file_system_is_told_as_the_librarys_folder() -> None:
+    import errno
+
+    from gexis_curator.trouble import READ_ONLY, trouble, troubled
+
+    assert trouble(OSError(errno.EROFS, "Read-only file system")) == READ_ONLY
+    assert trouble(OSError(errno.EACCES, "Permission denied")) is None
+    assert troubled({"state": "failed", "code": "readonly"}) == READ_ONLY
+    assert troubled("[Errno 30] Read-only file system: '/m/a.mp3'") == READ_ONLY

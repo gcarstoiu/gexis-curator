@@ -119,10 +119,15 @@ async def test_what_the_user_chose_is_listed_and_can_be_replaced(
     await curator.post(f"{AT}/{group}/use", {"id": kept["id"]})
     await curator.idle()
     assert (curator.root / "Tide" / "cover.jpg").read_bytes() == picture(1, 900)
-    assert (await shown(curator, group))["kept"][0]["stands"] is True
+    # Taken, it is new and no longer kept; put back, it is kept again.
+    run = await shown(curator, group)
+    assert (run["kept"], counted(run)) == ([], {"covers": (1, 0, 0)})
+    assert [(c["id"], c["stands"]) for c in run["changes"]] == [(kept["id"], True)]
     await curator.post(f"{AT}/{group}/undo", {"id": kept["id"]})
     await curator.idle()
     assert (curator.root / "Tide" / "cover.jpg").read_bytes() == picture(5, 400)
+    run = await shown(curator, group)
+    assert (run["changes"], counted(run)) == ([], {"covers": (0, 0, 1)})
     # Said beforehand, it is replaced at once.
     _, run = await refresh(curator, kinds=["covers"], mine=True)
     assert counted(run) == {"covers": (1, 0, 0)}
@@ -217,7 +222,11 @@ async def test_a_change_and_what_stayed_of_one_album_are_two_things(
     await curator.post(f"{AT}/{group}/use", {"id": kept["id"]})
     await curator.idle()
     run = await shown(curator, group)
-    assert (run["changes"][0]["stands"], run["kept"][0]["stands"]) == (True, True)
+    assert [(c["id"], c["stands"]) for c in run["changes"]] == [
+        (new["id"], True),
+        (kept["id"], True),
+    ]
+    assert run["kept"] == []
     assert curator.tag("label") == ["Another"] * 2
     # The date goes back from under it, and the label stays.
     await curator.post(f"{AT}/{group}/undo", {"id": new["id"]})
@@ -246,7 +255,7 @@ async def test_an_album_renamed_since_is_the_same_one(made: Made, tmp_path: Path
     await curator.post(f"{AT}/{group}/use", {"id": kept["id"]})
     await curator.idle()
     assert (curator.root / "Aldo" / folder / "cover.jpg").read_bytes() == picture(1, 900)
-    assert (await shown(curator, group))["kept"][0]["stands"] is True
+    assert (await shown(curator, group))["changes"][0]["stands"] is True
     # The rename taken back from under a refresh made since: it is known by the old folder.
     group, run = await refresh(curator, kinds=["tags"])
     tell(releases=changed(), covers={ident("Tide"): [1, 900]})
@@ -338,3 +347,28 @@ async def test_each_kind_is_listed_however_many_there_are(
     await curator.post(f"{AT}/{group}/undo", {})
     await curator.idle()
     assert (await shown(curator, group))["standing"] == 0 and curator.snapshot() == before
+
+
+async def test_what_a_job_wrote_is_worked_out_once_however_many_entries(
+    made: Made, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Many entries of one job must not each work out the job's records again: the sheet
+    would grow with the square of the albums."""
+    for n in ("Tide", "Neap", "Ebb"):
+        album(tmp_path / "music", n, n, TIDE)
+    tell(releases={ident(n): release(n, TIDE) for n in ("Tide", "Neap", "Ebb")})
+    curator = await made()
+    await curator.identified("Tide", "Neap", "Ebb")
+    tell(releases={ident(n): release(n, TIDE, date="2005-06-07") for n in ("Tide", "Neap", "Ebb")})
+    group, run = await refresh(curator)
+    assert len(run["changes"]) >= 3
+    service, calls = curator.client.app[REFRESH_KEY], list[int]()
+    real = service._written
+
+    def counting(job: int) -> Any:
+        calls.append(job)
+        return real(job)
+
+    monkeypatch.setattr(service, "_written", counting)
+    await shown(curator, group)
+    assert len(calls) == len(set(calls)) <= 2

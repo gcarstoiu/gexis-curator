@@ -13,7 +13,7 @@ import hashlib
 import json
 import sqlite3
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Hashable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -34,6 +34,16 @@ class Answer:
     body: bytes  # compressed
 
 
+@dataclass(frozen=True)
+class _Kept:
+    """An answer as it was kept: with the version of the database it was worked out at, and the
+    mark (see Answers.give) by which it is still good after other things were written."""
+
+    version: tuple[int, int]
+    answer: Answer
+    mark: Hashable = None
+
+
 def _written(answer: Mapping[str, Any]) -> str:
     """JSON, a long list a row at a time: written in one go, the screens' other requests
     would wait for it."""
@@ -47,7 +57,11 @@ def _written(answer: Mapping[str, Any]) -> str:
     return "{" + ",".join(parts) + "}"
 
 
-def _answer(work: Callable[[], Mapping[str, Any]]) -> Answer:
+def _answer(
+    work: Callable[[], Mapping[str, Any]], prelude: Callable[[], object] | None = None
+) -> Answer:
+    if prelude is not None:
+        prelude()
     data = _written(work()).encode()
     tag = hashlib.blake2b(data, digest_size=12).hexdigest()
     return Answer(f'"{tag}"', gzip.compress(data, LEVEL, mtime=0))
@@ -62,9 +76,9 @@ class Answers:
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
-        self.kept: OrderedDict[str, tuple[tuple[int, int], Answer]] = OrderedDict()
+        self.kept: OrderedDict[str, _Kept] = OrderedDict()
         # Those being worked out now: asked for again meanwhile, they are worked out once.
-        self.coming: dict[tuple[str, tuple[int, int]], asyncio.Task[Answer]] = {}
+        self.coming: dict[tuple[str, tuple[int, int], Hashable], asyncio.Task[_Kept]] = {}
 
     def version(self) -> tuple[int, int]:
         """Changes with anything written: by the service's own connection, or by another,
@@ -73,32 +87,63 @@ class Answers:
         return (self.conn.total_changes, int(others))
 
     async def give(
-        self, request: web.Request, work: Callable[[], Mapping[str, Any]], lasting: bool
+        self,
+        request: web.Request,
+        work: Callable[[], Mapping[str, Any]],
+        lasting: bool,
+        prelude: Callable[[], object] | None = None,
+        mark: Callable[[], Hashable] | None = None,
     ) -> web.Response:
+        """The answer, worked out in a thread. lasting: kept until anything in the database
+        changes. prelude: what is done first, in a thread, and may write what the answer reads
+        (a list put right as it is asked for): the version it is kept at is taken after it, so
+        that its own writes don't make the answer old. mark: a cheap value (read on the loop)
+        that is the same as long as nothing the answer is made of has changed; an answer kept
+        under the same mark is given again though something else was written meanwhile."""
         if not lasting:
-            return _sent(request, await asyncio.to_thread(_answer, work))
+            return _sent(request, await asyncio.to_thread(_answer, work, prelude))
         asked, version = request.path_qs, self.version()
+        marked = mark() if mark is not None else None
         kept = self.kept.get(asked)
-        if kept is None or kept[0] != version:
-            key = (asked, version)
-            task = self.coming.get(key)
-            if task is None:
-                task = self.coming[key] = asyncio.create_task(asyncio.to_thread(_answer, work))
-                task.add_done_callback(lambda done: self._came(key, done))
-            # One screen going away doesn't take it from another that waits for it.
-            return _sent(request, await asyncio.shield(task))
-        self.kept.move_to_end(asked)
-        return _sent(request, kept[1])
+        # With a mark it is the mark that says: the same, and nothing it is made of has changed
+        # whatever else was written, even a change that wrote nothing; else it is the version.
+        if kept is not None and (
+            kept.mark == marked if mark is not None else kept.version == version
+        ):
+            self.kept.move_to_end(asked)
+            return _sent(request, kept.answer)
+        key = (asked, version, marked)
+        task = self.coming.get(key)
+        if task is None:
+            task = self.coming[key] = asyncio.create_task(self._make(work, prelude, mark))
+            task.add_done_callback(lambda done: self._came(key, done))
+        # One screen going away doesn't take it from another that waits for it.
+        return _sent(request, (await asyncio.shield(task)).answer)
 
-    def _came(self, key: tuple[str, tuple[int, int]], done: asyncio.Task[Answer]) -> None:
+    async def _make(
+        self,
+        work: Callable[[], Mapping[str, Any]],
+        prelude: Callable[[], object] | None,
+        mark: Callable[[], Hashable] | None,
+    ) -> _Kept:
+        """The prelude, then the version and the mark, then the answer: what was written by the
+        prelude is in the answer and in its version; what is written after the version was read
+        makes the answer old, as it should."""
+        if prelude is not None:
+            await asyncio.to_thread(prelude)
+        version = self.version()
+        marked = mark() if mark is not None else None
+        made = await asyncio.to_thread(_answer, work)
+        return _Kept(version, made, marked)
+
+    def _came(self, key: tuple[str, tuple[int, int], Hashable], done: asyncio.Task[_Kept]) -> None:
         """Kept in the moment it stops coming: asked for between the two, it would be worked
         out again."""
         self.coming.pop(key, None)
         if done.cancelled() or done.exception() is not None:
             return
-        asked, version = key
-        self.kept[asked] = (version, done.result())
-        self.kept.move_to_end(asked)
+        self.kept[key[0]] = done.result()
+        self.kept.move_to_end(key[0])
         while len(self.kept) > KEPT:
             self.kept.popitem(last=False)
 
@@ -121,12 +166,16 @@ def _sent(request: web.Request, answer: Answer) -> web.Response:
 
 
 async def worked_out(
-    request: web.Request, work: Callable[[], Mapping[str, Any]], lasting: bool = False
+    request: web.Request,
+    work: Callable[[], Mapping[str, Any]],
+    lasting: bool = False,
+    prelude: Callable[[], object] | None = None,
+    mark: Callable[[], Hashable] | None = None,
 ) -> web.Response:
     """An answer about a whole library, worked out and written in a thread, so that no other
     request waits for it (rc.23 findings). `work` only reads, but for summaries kept.
     lasting: it comes from the database alone, not from the disk or from what runs now."""
-    return await request.app[ANSWERS_KEY].give(request, work, lasting)
+    return await request.app[ANSWERS_KEY].give(request, work, lasting, prelude, mark)
 
 
 @web.middleware

@@ -12,6 +12,7 @@
   import { region, score, needed } from '../../lib/matching.svelte.js';
   import { folders } from '../../lib/folders.svelte.js';
   import { onTop } from '../../lib/onTop.js';
+  import Asking from '../shared/Asking.svelte';
 
   /**
    * @typedef {import('../../lib/folders.svelte.js').FolderRow} FolderRow
@@ -270,7 +271,7 @@
     scrolled = dialog?.scrollTop ?? 0;
     show('pair');
   }
-  /** Whether most of the files have no title to compare, which alone makes a score low. @param {Edition} e */
+  /** Whether most of the files have no title to compare, which alone lowers a score. @param {Edition} e */
   const untitled = (e) => e.files.filter((f) => !f.file_title).length * 2 > e.files.length;
 
   /** @param {string | null} file */
@@ -404,17 +405,17 @@
           <p class="cq-hint" style="margin: 0;">{count(found.more, 'more album')} {found.more === 1 ? 'has' : 'have'} a name less like it{typed.artist ? '' : ': type the artist too to find one of them'}.</p>
         {/if}
       {:else}
-        <p class="cq-hint" style="margin: 0;">{view === 'albums' ? 'MusicBrainz knows no artist of that name with a release of their own.' : 'MusicBrainz has nothing by these names. Try the artist alone, to see all their albums, or fewer words of the album’s name.'}</p>
+        <p class="cq-hint" style="margin: 0;">{view === 'albums' ? 'MusicBrainz knows no artist of that name with a release of their own.' : typed.artist ? 'MusicBrainz has nothing by these names. Try the artist alone, to see all their albums, or fewer words of the album’s name.' : 'MusicBrainz has nothing by that name. Try fewer words of the album’s name, or add the artist.'}</p>
       {/if}
     {/if}
 
-    {#if waiting}<p class="cq-hint" style="margin: 0;" role="status">{waiting}</p>{/if}
+    {#if waiting}<Asking what={waiting} />{/if}
 
     {#if view === 'tracks' && chosen}
       {#if set && edition}
         <div class="hm-ed">
           <b style="color: {tint(score(edition.distance))};">{score(edition.distance)}%</b>
-          <div><strong>{edition.title}</strong> · {edition.artist}<small>{about(edition)} · {count(edition.tracks, 'track')}{at === 0 && set.editions.length > 1 ? ' · the edition that fits your files best' : ''}</small>{#if untitled(edition)}<small>Most of the files have no title to compare, which makes its score low.</small>{/if}</div>
+          <div><strong>{edition.title}</strong> · {edition.artist}<small>{about(edition)} · {count(edition.tracks, 'track')}{at === 0 && set.editions.length > 1 ? ' · the edition that fits your files best' : ''}</small>{#if untitled(edition) && score(edition.distance) < 100}<small>Most of the files have no title to compare, which lowers its score.</small>{/if}</div>
           {#if set.editions.length > 1}<button type="button" class="cq-btn cq-btn--ghost" aria-expanded={others ? 'true' : 'false'} onclick={() => (others = !others)}>{others ? 'Hide the others' : count(set.editions.length - 1, 'other edition')}</button>{/if}
         </div>
         {#if others}
@@ -475,7 +476,8 @@
     {#if view === 'done' && following}
       {@const { next } = following}
       <div class="hm-done">
-        <p role="status"><strong>{stands.says}</strong>{stands.failed ? '' : ` ${following.says}`}</p>
+        {#if !read || (!stands.failed && stands.says === 'Looking the release up…')}<Asking what={stands.says} slow="" />
+        {:else}<p role="status"><strong>{stands.says}</strong>{stands.failed ? '' : ` ${following.says}`}</p>{/if}
         {#if stands.failed}<button type="button" class="cq-btn cq-btn--primary" disabled={using} onclick={use}>Try again</button>{/if}
         {#if next}<button type="button" class="cq-btn {stands.failed ? 'cq-btn--ghost' : 'cq-btn--primary'}" onclick={() => start(next)}>Next: {leaf(next.folder)}</button>{:else}<button type="button" class="cq-btn {stands.failed ? 'cq-btn--ghost' : 'cq-btn--primary'}" onclick={close}>Close</button>{/if}
       </div>

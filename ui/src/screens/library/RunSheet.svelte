@@ -6,6 +6,7 @@
      for want of a key, before Start (decision 0123). While it goes on, how far it is; then what was written, what wasn't, and
      why, with Undo for all of it and Try again for what a reason stopped. -->
 <script>
+  import { lasting } from '../../lib/lasting.js';
   import { onMount, untrack } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, fail, failed, takeBack, why } from '../../lib/toast.svelte.js';
@@ -62,7 +63,7 @@
   const tracks = albums.reduce((sum, a) => sum + (a.files ?? 0), 0);
   const artistNames = $derived(action === 'artists' ? unpicturedOf(albums) : []);
 
-  let old = $state(/** @type {{ name: string, files: number, albums: number, example: string, read_by?: string[], over?: boolean }[] | null} */ (null));
+  let old = $state(/** @type {{ name: string, plain?: string | null, files: number, albums: number, example: string, read_by?: string[], over?: boolean }[] | null} */ (null));
   let keep = $state(/** @type {Record<string, boolean>} */ ({}));
   let oldFault = $state('');
   // The health check: how much there is to play, and how long that took last time.
@@ -115,7 +116,7 @@
     const long = duration(tracks, sound.settings, sound.models === 'ready');
     // Before its first check, by what it read of a modelled array of disks that turn, and a little more.
     const seconds = much ? (much.seconds ?? much.bytes / 60e6) : 0;
-    const playing = seconds < 90 ? 'About a minute' : seconds < 5400 ? `About ${count(Math.round(seconds / 60), 'minute')}` : `About ${count(Math.round(seconds / 3600), 'hour')}`;
+    const playing = lasting(seconds).replace(/^./, (c) => c.toUpperCase());
     const back = 'Undo puts them all back, or one alone from its Changes.';
     /** @type {Record<string, [string, string, string, string]>} */
     const what = {
@@ -187,7 +188,7 @@
   async function undo() {
     if (!live || busy) return;
     busy = true;
-    const result = action === 'artists' ? await putBackArtists(artistIds()) : await undoJob(live.job);
+    const result = action === 'artists' ? await putBackArtists(artistIds(), live.job) : await undoJob(live.job);
     busy = false;
     if (!isOk(result.status)) return fail([{ head: 'It wasn’t undone.', text: why(result).text }], why(result).ref);
     await pokeJobs();
@@ -242,6 +243,15 @@
       <dl class="rs-facts">
         {#each facts as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
       </dl>
+      {#if action === 'rename'}
+        {@const first = albums.filter((a) => a.rename && a.to).slice(0, 4)}
+        {#if first.length}
+          <div class="cq-stack" role="group" aria-label="What the first folders become" style="gap: 6px;">
+            <strong>{albums.length > first.length ? `The first ${first.length} of ${n(albums.length)}` : 'What they become'}</strong>
+            {#each first as a (a.folder)}<span class="rs-became"><span class="cq-path">{a.folder}</span><span aria-hidden="true">→</span><span class="cq-path">{a.to}</span></span>{/each}
+          </div>
+        {/if}
+      {/if}
       {#if action === 'clean'}
         {#if oldFault}<p class="cq-fielderr" role="alert" style="margin: 0;">{oldFault}</p>
         {:else if !old}<p class="cq-hint">Reading the old tags in these albums…</p>
@@ -251,7 +261,7 @@
             {#each old as t (t.name)}
               <label class="rs-tag">
                 <input type="checkbox" checked={!keep[t.name]} onchange={() => (keep = { ...keep, [t.name]: !keep[t.name] })} />
-                <span><strong>{t.name}</strong><small>{count(t.files, 'file')} in {count(t.albums, 'album')}{t.read_by?.length ? ` · read by ${t.read_by.join(', ')}` : ''}{t.example ? ` · ${t.example}` : ''}</small></span>
+                <span><strong>{t.plain ?? t.name}</strong><small>{t.plain ? `${t.name} · ` : ''}{count(t.files, 'file')} in {count(t.albums, 'album')}{t.read_by?.length ? ` · read by ${t.read_by.join(', ')}` : ''}{t.example ? ` · ${t.example}` : ''}</small></span>
               </label>
             {/each}
           </div>
@@ -307,6 +317,11 @@
 </Held>
 
 <style>
+  .rs-became { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 14px; }
+  @media (max-width: 640px) {
+    .rs-became { grid-template-columns: minmax(0, 1fr); gap: 2px; padding-bottom: 6px; }
+    .rs-became > span[aria-hidden] { color: var(--ink-quiet); }
+  }
   .rs-sheet.asks { width: min(680px, calc(100vw - 32px)); }
   .rs-lost { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--r-lg); border: 1px solid rgba(224, 167, 88, 0.5); background: rgba(224, 167, 88, 0.09); }
   .rs-lost p { margin: 0; font-size: 15px; color: var(--ink-body); }

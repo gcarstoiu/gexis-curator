@@ -183,6 +183,25 @@
     album[d] = found.day;
     drafts[key] = typed === showDate(found.year, found.month, found.day) ? null : typed;
   }
+  // Numbers a file can't take as typed ("19x5" for a year): marked in the field, and said beside Save.
+  const WHOLE = /** @type {Record<string, RegExp>} */ ({
+    year: /^\d{1,4}$/, original_year: /^\d{1,4}$/, month: /^\d{1,2}$/, day: /^\d{1,2}$/, original_month: /^\d{1,2}$/, original_day: /^\d{1,2}$/,
+    track: /^\d{1,4}$/, disc: /^\d{1,3}$/, tracktotal: /^\d{1,4}$/, disctotal: /^\d{1,3}$/, bpm: /^\d{1,3}(\.\d+)?$/,
+  });
+  /** @param {string} key @param {string | undefined} value */
+  const badValue = (key, value) => !!value?.trim() && !!WHOLE[key] && !WHOLE[key].test(value.trim());
+  const badNumbers = $derived([
+    ...Object.entries(albumChanges).filter(([k, v]) => badValue(k, String(v))).map(([k, v]) => ({ key: k, at: '', label: LABELS[k] ?? k, value: String(v) })),
+    ...Object.entries(trackChanges).flatMap(([name, t]) => Object.entries(t).filter(([k, v]) => badValue(k, String(v))).map(([k, v]) => ({ key: k, at: name, label: LABELS[k] ?? k, value: String(v) }))),
+  ]);
+  const badSaid = $derived.by(() => {
+    const first = badNumbers[0];
+    if (!first) return '';
+    const more = badNumbers.length > 1 ? ` ${badNumbers.length - 1 === 1 ? 'Another field has' : `${badNumbers.length - 1} more fields have`} the same fault.` : '';
+    return `${first.label}${first.at ? ` of ${first.at}` : ''} can’t be “${first.value}”: use digits only.${more}`;
+  });
+  /** A date field holds what a file can't take: typed so, or made of a year, month or day that is. @param {'date' | 'original'} key */
+  const dateBad = (key) => badDate === key || DATES[key].some((k) => badValue(k, album[k]));
   const badDate = $derived(Object.entries(drafts).find(([, v]) => v !== null && !parseDate(v))?.[0] ?? null);
 
   const matched = $derived(!!detail?.matched);
@@ -269,8 +288,20 @@
     return 'No image in its folder is named the way players look for a cover. Choose one from the folders, or upload one.';
   });
 
+  /** The first field holding what a file can't take, in view: its section opened if it was shut. */
+  async function showBad() {
+    const keys = [...(badDate ? [badDate === 'date' ? 'date' : 'original'] : []), ...badNumbers.filter((x) => !x.at).map((x) => x.key)];
+    if (keys.some((k) => /** @type {readonly string[]} */ (RELEASE).includes(k) || ['year', 'month', 'day', 'original_year', 'original_month', 'original_day'].includes(k))) open.release = true;
+    if (keys.some((k) => /** @type {readonly string[]} */ (MORE).includes(k))) open.more = true;
+    await tick();
+    const first = /** @type {HTMLElement | null} */ (dialog?.querySelector('[aria-invalid="true"]'));
+    first?.scrollIntoView({ block: 'center' });
+    first?.focus({ preventScroll: true });
+  }
+
   async function add() {
-    if (busy || !changed || !detail || unreadable.length || badDate) return;
+    if (busy || !changed || !detail || unreadable.length) return;
+    if (badDate || badNumbers.length) return showBad();
     busy = true;
     fault = '';
     const body = {
@@ -333,7 +364,8 @@
       {#snippet field(/** @type {string} */ key, /** @type {Record<string, string>} */ model, /** @type {boolean} */ isNew, /** @type {string} */ hint, /** @type {string} */ label)}
         <label class="cq-field {WIDE.includes(key) ? 'is-wide' : ''} {key === 'lyrics' ? 'is-full' : ''}"
           ><span class="cq-hint">{LABELS[key]}</span>{#if key === 'lyrics'}<textarea class="cq-input {isNew ? 'k-changed' : ''}" bind:value={model[key]} placeholder={hint} aria-label={label} spellcheck="false"></textarea>{:else}<input
-              class="cq-input {isNew ? 'k-changed' : ''}"
+              class="cq-input {isNew ? 'k-changed' : ''} {badValue(key, model[key]) ? 'is-bad' : ''}"
+              aria-invalid={badValue(key, model[key]) ? 'true' : 'false'}
               bind:value={model[key]}
               placeholder={hint}
               inputmode={NUMBERS.includes(key) ? 'numeric' : undefined}
@@ -357,13 +389,13 @@
               {@const parts = key === 'date' ? ['year', 'month', 'day'] : ['original_year', 'original_month', 'original_day']}
               <label class="cq-field"
                 ><span class="cq-hint">{LABELS[key]}</span><input
-                  class="cq-input {releaseChanged(key) ? 'k-changed' : ''} {badDate === key ? 'is-bad' : ''}"
+                  class="cq-input {releaseChanged(key) ? 'k-changed' : ''} {dateBad(key) ? 'is-bad' : ''}"
                   value={dateValue(key)}
                   oninput={(event) => setDate(key, event.currentTarget.value)}
                   placeholder={parts.some((k) => start.mixed[k]) ? 'Mixed' : 'YYYY-MM-DD'}
                   inputmode="numeric"
                   aria-label={LABELS[key]}
-                  aria-invalid={badDate === key ? 'true' : 'false'}
+                  aria-invalid={dateBad(key) ? 'true' : 'false'}
                 /></label
               >
             {:else}
@@ -419,13 +451,13 @@
           {@const isOpen = openTrack === name}
           {@const lyrics = tracks[name].lyrics ?? ''}
           <div class="ed-trk ed-trk--more" id="ed-trk-{i}">
-            <input class="ed-n ed-disc {isChanged(name, 'disc') ? 'k-changed' : ''}" bind:value={tracks[name].disc} inputmode="numeric" placeholder="Disc" aria-label="Disc of {name}" />
-            <input class="ed-n ed-num {isChanged(name, 'track') ? 'k-changed' : ''}" bind:value={tracks[name].track} inputmode="numeric" aria-label="Track number of {name}" />
+            <input class="ed-n ed-disc {isChanged(name, 'disc') ? 'k-changed' : ''} {badValue('disc', tracks[name].disc) ? 'is-bad' : ''}" aria-invalid={badValue('disc', tracks[name].disc) ? 'true' : 'false'} bind:value={tracks[name].disc} inputmode="numeric" placeholder="Disc" aria-label="Disc of {name}" />
+            <input class="ed-n ed-num {isChanged(name, 'track') ? 'k-changed' : ''} {badValue('track', tracks[name].track) ? 'is-bad' : ''}" aria-invalid={badValue('track', tracks[name].track) ? 'true' : 'false'} bind:value={tracks[name].track} inputmode="numeric" aria-label="Track number of {name}" />
             <input class="ed-title {isChanged(name, 'title') ? 'k-changed' : ''}" bind:value={tracks[name].title} aria-label="Title of {name}" spellcheck="false" />
             <input class="ed-art {isChanged(name, 'artist') ? 'k-changed' : ''}" bind:value={tracks[name].artist} placeholder="Artist" aria-label="Artist of {name}" spellcheck="false" />
             <button type="button" class="ed-alltags {isOpen ? 'is-open' : ''} {REST.some((k) => isChanged(name, k)) ? 'k-changed' : ''}" aria-expanded={isOpen ? 'true' : 'false'} aria-label={(isOpen ? 'Close all tags of ' : 'All tags of ') + name} onclick={() => (openTrack = isOpen ? null : name)}>All tags</button>
             <div class="ed-sound">
-              <input class="ed-bpm {isChanged(name, 'bpm') ? 'k-changed' : ''}" bind:value={tracks[name].bpm} inputmode="numeric" placeholder="BPM" aria-label="BPM of {name}" />
+              <input class="ed-bpm {isChanged(name, 'bpm') ? 'k-changed' : ''} {badValue('bpm', tracks[name].bpm) ? 'is-bad' : ''}" aria-invalid={badValue('bpm', tracks[name].bpm) ? 'true' : 'false'} bind:value={tracks[name].bpm} inputmode="numeric" placeholder="BPM" aria-label="BPM of {name}" />
               <button type="button" class="ed-chipbtn {isChanged(name, 'initial_key') ? 'k-changed' : ''} {keyFor === name ? 'is-on' : ''}" aria-expanded={keyFor === name ? 'true' : 'false'} aria-label="Key of {name}" onclick={() => (keyFor = keyFor === name ? null : name)}>{tracks[name].initial_key || 'Key'}</button>
               <div class="ed-moods {isChanged(name, 'mood') ? 'k-changed' : ''}" role="group" aria-label="Moods of {name}">
                 {#each moodsOf(name) as m, mi (mi)}
@@ -510,16 +542,16 @@
 
       <p class="cq-sub" style="margin: 0;">Names stay as they are: Rename, in Library, names the folder and files by the library’s pattern.</p>
     {/if}
-    {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
-
     {#if asking}
       <Unsaved n={changed} keep={() => (asking = false)} discard={close} />
     {:else}
       <div class="ed-foot">
-        <span class="cq-hint">{busy ? 'Working out the changes from the files…' : changed === 0 ? 'No changes yet' : `${changed === 1 ? '1 change' : changed + ' changes'}, marked in teal`}</span>
+        {#if fault}<span class="cq-fielderr" role="alert">{fault}</span>
+        {:else if badSaid || badDate}<span class="cq-fielderr" role="alert">{badSaid || `Type the ${badDate === 'date' ? 'release date' : 'first release date'} as a year, such as 2012, or with its month and day: 2012-05-04.`}</span>
+        {:else}<span class="cq-hint">{busy ? 'Working out the changes from the files…' : changed === 0 ? 'No changes yet' : `${changed === 1 ? '1 change' : changed + ' changes'}, marked in teal`}</span>{/if}
         <div class="cq-row" style="gap: 10px;">
           <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
-          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !changed || !detail || unreadable.length > 0 || !!badDate} onclick={add}>Save</button>
+          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !changed || !detail || unreadable.length > 0} onclick={add}>Save</button>
         </div>
       </div>
     {/if}

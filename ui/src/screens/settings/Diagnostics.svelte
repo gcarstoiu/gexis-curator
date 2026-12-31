@@ -65,6 +65,14 @@
   });
 
   const at = (/** @type {string | null | undefined} */ iso) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '–');
+  /** A message with any machine time in it as the reader's own time. @param {string} text */
+  const said = (text) =>
+    text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?/g, (iso) =>
+      new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
+    );
+  /** Newest first by time, then number. @template {{ time: string, seq: number }} T @param {T[]} list */
+  const newestFirst = (list) => [...list].sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : b.seq - a.seq));
+  const entries = $derived(newestFirst(diag.entries));
   /** An entry's time: today's by the second, older ones with their day. @param {string} iso */
   function when(iso) {
     const d = new Date(iso);
@@ -86,7 +94,8 @@
   function libraryName(id) {
     const found = lib.libraries.find((l) => l.id === id);
     if (!found) return id == null ? 'Data folder' : `Library ${id}`;
-    return found.watched_for ? 'Watched folder' : found.name;
+    // The folder a library's music comes from by its own name, not the library's it is shown under.
+    return found.watched_for ? 'Watched folder' : (found.own ?? found.name);
   }
 
   /** @typedef {{ label: string, value: string, note?: string, warn?: boolean, off?: boolean, says?: string }} Row */
@@ -275,7 +284,7 @@
       <input class="cq-input dg-search" type="search" placeholder="Search the log" aria-label="Search the log" bind:value={diag.q} />
     </div>
     <div class="dg-entries" bind:this={log}>
-      {#each diag.entries as e (e.seq)}
+      {#each entries as e (e.seq)}
         {@const isOpen = open === e.seq}
         {@const more = fields(e).length > 0 || !!e.detail}
         <div class="dg-entry {isOpen ? 'is-open' : ''}">
@@ -283,14 +292,14 @@
             <button type="button" class="dg-erow" aria-expanded={isOpen ? 'true' : 'false'} onclick={() => (open = isOpen ? null : e.seq)}>
               <span class="dg-time">{when(e.time)}</span>
               <span class="dg-lvl is-{e.level}"><i></i>{LEVEL_NAMES[e.level] ?? e.level}</span>
-              <span class="dg-msg">{e.message}<span>{e.area}</span></span>
+              <span class="dg-msg">{said(e.message)}<span>{e.area}</span></span>
               <span class="dg-chev" aria-hidden="true"></span>
             </button>
           {:else}
             <div class="dg-erow is-plain">
               <span class="dg-time">{when(e.time)}</span>
               <span class="dg-lvl is-{e.level}"><i></i>{LEVEL_NAMES[e.level] ?? e.level}</span>
-              <span class="dg-msg">{e.message}<span>{e.area}</span></span>
+              <span class="dg-msg">{said(e.message)}<span>{e.area}</span></span>
             </div>
           {/if}
           {#if isOpen && more}

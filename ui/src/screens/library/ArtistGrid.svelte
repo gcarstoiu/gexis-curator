@@ -19,7 +19,7 @@
 
   const NONE = 'No artist tag';
   const every = $derived.by(() => {
-    /** @type {Map<string, { key: string, id: string, name: string, who: import('../../lib/artists.svelte.js').Artist | null, n: number, added: string, shared: number, with: Set<string>, pictured: boolean }>} */
+    /** @type {Map<string, { key: string, id: string, name: string, who: import('../../lib/artists.svelte.js').Artist | null, n: number, added: string, shared: number, with: Set<string>, pictured: boolean, own: boolean }>} */
     const map = new Map();
     for (const a of albums) {
       const credited = creditedOf(a, NONE);
@@ -28,7 +28,7 @@
         let e = map.get(key);
         if (!e) {
           const who = c.name === NONE ? null : whoOf(c);
-          e = { key, id: who?.mbid ?? c.id, name: who?.name || c.name, who, n: 0, added: '', shared: 0, with: new Set(), pictured: c.name === NONE || byVarious(a) || (!!who && !!artistPicture(who)) };
+          e = { key, id: who?.mbid ?? c.id, name: who?.name || c.name, who, n: 0, added: '', shared: 0, with: new Set(), pictured: c.name === NONE || byVarious(a) || (!!who && !!artistPicture(who)), own: c.name !== NONE && !byVarious(a) };
           map.set(key, e);
         }
         e.n += 1;
@@ -56,10 +56,12 @@
     if (sort === 'added') return all.sort((x, y) => textOrder(y.added, x.added) || byText(x, y));
     return all.sort(byText);
   });
+  // As the page's head counts them: artists of their own, not the entries for albums with no artist tag or by Various Artists.
+  const own = $derived(list.filter((e) => e.own).length);
 </script>
 
 <div class="ag-head">
-  <span class="ag-count">{list.length} {list.length === 1 ? 'artist' : 'artists'}</span>
+  <span class="ag-count">{own} {own === 1 ? 'artist' : 'artists'}{list.length > own ? ', and albums with none of their own' : ''}</span>
   {#if chips.length > 1}
     <div class="ag-chips" role="group" aria-label="Which artists">
       {#each chips as c (c.id)}<button type="button" class="ag-chip {only === c.id ? 'is-on' : ''}" aria-pressed={only === c.id ? 'true' : 'false'} onclick={() => (only = c.id)}>{c.label} <b>{c.n.toLocaleString('en-GB')}</b></button>{/each}

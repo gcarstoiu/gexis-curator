@@ -18,7 +18,7 @@ import itertools
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -73,6 +73,21 @@ REFUSALS = frozenset({429, 503})
 TOO_LONG = 15 * 60.0
 # A wait shorter than this (seconds) is no time of day to say.
 WORTH_SAYING = 60.0
+# How many requests in a row to a host that nothing answered (no answer in time, or no one
+# there) make it one that isn't answering.
+SILENT = 3
+# What answers for a host that nothing answers: nothing came, or the proxy in front of it says
+# the server behind didn't.
+UNANSWERED = frozenset({0, 502, 504})
+# How long (seconds) a request may be out before what asked for it says it waits for the
+# service, and before it says the service isn't answering: a look-up that takes its time on
+# a big album is slow, one that takes this long on anything is not heard from.
+ASKED_AFTER = 10.0
+NO_ANSWER_AFTER = 20.0
+# Or how many requests in a row it takes to say so, as a request given up on after ten seconds
+# is never out for as long as that.
+ASKED_NONE = 1
+NO_ANSWER_NONE = 2
 
 log = logging.getLogger(__name__)
 
@@ -116,10 +131,24 @@ def own(host: str) -> bool:
     return named_so and not any(host == p or host.endswith(f".{p}") for p in PUBLIC)
 
 
+# The servers of the user's own that are named for what they are, by host (mirror.py).
+MINE: dict[str, str] = {}
+
+
 def named(host: str) -> str:
+    """A host as the screens call it: never an address."""
     if host == "archive.org" or host.endswith(".archive.org"):
         return "Cover Art Archive"
-    return NAMES.get(host, host)
+    if host in MINE:
+        return MINE[host]
+    if host in NAMES:
+        return NAMES[host]
+    # An address says nothing to the user; a name does.
+    return (
+        host
+        if own(host) or any(host == p or host.endswith(f".{p}") for p in PUBLIC)
+        else "A server"
+    )
 
 
 class AskedToWait(ClientError):
@@ -180,6 +209,15 @@ class _Lane:
     last_at: float | None = None
     last_status: int | None = None
     result: str = "ok"
+    # How many requests in a row nothing answered, and how many in a row were refused as busy.
+    silent: int = 0
+    refusing: int = 0
+    # When the last turn was given, by the limiter's clock.
+    granted_at: float = float("-inf")
+    # The requests that left and have no answer yet: token -> (job, when it left).
+    out: dict[int, tuple[int | None, float]] = field(default_factory=dict)
+    # Who waits for a turn here, by job (None: a request outside any job), and how many.
+    waiters: dict[int | None, int] = field(default_factory=dict)
 
 
 class Limiter:
@@ -232,8 +270,9 @@ class Limiter:
         name = self.names.get(host) or named(host)
         return AskedToWait(f"{name} asks to wait until {clock_time(until)}.")
 
-    async def slot(self, host: str, *, urgent: bool = False) -> None:
-        """Wait until a request to this host may leave."""
+    async def slot(self, host: str, *, urgent: bool = False, job: int | None = None) -> int:
+        """Wait until a request to this host may leave; the token to give with its answer.
+        job: the job it is for, so that what the job waits for is known while its unit runs."""
         lane = self.lane(host)
         if (too_long := self._asked_to_wait(host)) is not None:
             raise too_long
@@ -241,7 +280,58 @@ class Limiter:
         heapq.heappush(lane.waiting, (0 if urgent else 1, next(self._order), turn))
         if lane.runner is None or lane.runner.done():
             lane.runner = asyncio.create_task(self._run(lane))
-        await turn
+        lane.waiters[job] = lane.waiters.get(job, 0) + 1
+        try:
+            await turn
+        finally:
+            lane.waiters[job] -= 1
+            if not lane.waiters[job]:
+                del lane.waiters[job]
+        token = next(self._order)
+        lane.out[token] = (job, self.clock())
+        return token
+
+    def dropped(self, host: str, token: int | None) -> None:
+        """A request that will not be answered, as its worker ended."""
+        if token is not None and (lane := self.lanes.get(host)) is not None:
+            lane.out.pop(token, None)
+
+    def out_for(self, job: int) -> dict[str, float]:
+        """How long the oldest request of a job's unit has been out, per host, as they are named."""
+        now, out = self.clock(), {}
+        for host, lane in self.lanes.items():
+            if ages := [now - at for who, at in lane.out.values() if who == job]:
+                out[self.names.get(host) or named(host)] = max(ages)
+        return out
+
+    def waiting_for(self, job: int, hosts: Collection[str] = ()) -> list[str]:
+        """The hosts a job's unit waits for its turn at now, as they are named; and, of those it
+        needs (hosts), the ones that were asked and haven't answered for a while."""
+        names = [
+            self.names.get(host) or named(host)
+            for host, lane in self.lanes.items()
+            if lane.waiters.get(job)
+        ]
+        for name in self._quiet(job, hosts, ASKED_AFTER, ASKED_NONE):
+            if name not in names:
+                names.append(name)
+        return names
+
+    def silent_for(self, job: int, hosts: Collection[str] = ()) -> list[str]:
+        """The services a job's unit asked, or needs (hosts), and nothing has come of for as
+        long as it takes to say that none will: as they are named."""
+        return self._quiet(job, hosts, NO_ANSWER_AFTER, NO_ANSWER_NONE)
+
+    def _quiet(self, job: int, hosts: Collection[str], after: float, times: int) -> list[str]:
+        """Those a request of the job has been out to for so long, or that gave no answer to
+        so many in a row."""
+        names = [n for n, age in self.out_for(job).items() if age >= after]
+        for host in hosts:
+            lane = self.lanes.get(host)
+            name = self.names.get(host) or named(host)
+            if lane is not None and lane.silent >= times and name not in names:
+                names.append(name)
+        return names
 
     async def _run(self, lane: _Lane) -> None:
         while lane.waiting:
@@ -253,7 +343,8 @@ class Limiter:
             if turn.done():  # given up while waiting
                 continue
             turn.set_result(None)
-            lane.next_at = self.clock() + lane.interval
+            lane.granted_at = self.clock()
+            lane.next_at = lane.granted_at + lane.interval
 
     def answered(
         self,
@@ -262,10 +353,15 @@ class Limiter:
         wait: float | None = None,
         took: float | None = None,
         waited: float | None = None,
+        token: int | None = None,
     ) -> None:
         """What the host answered; a refusal slows every request to it. took: how long the
-        request took; waited: how long it waited for its turn."""
+        request took; waited: how long it waited for its turn; token: the one its turn gave."""
         lane = self.lane(host)
+        self.dropped(host, token)
+        was_busy = lane.refusing >= SILENT
+        lane.silent = lane.silent + 1 if status in UNANSWERED else 0
+        lane.refusing = lane.refusing + 1 if status in REFUSALS else 0
         if status in REFUSALS:
             lane.refused_at = self.clock()
             lane.interval = min(MAX_INTERVAL, max(lane.base, lane.interval * 2 or STEP))
@@ -283,7 +379,20 @@ class Limiter:
             # Back at the published limit once within 1% of it, or a hundredth of a second.
             near = max(lane.base * 0.01, 0.01)
             lane.interval = lane.base if narrowed - lane.base < near else narrowed
+            if was_busy and status not in UNANSWERED:
+                # The first good answer of a host that refused for long: it is back. Asked again
+                # at its published limit at once, not after the gap its refusals had grown to;
+                # nothing leaves sooner than that limit after the last request.
+                lane.interval = lane.base
+                lane.next_at = min(lane.next_at, lane.granted_at + lane.base)
+                self._hurry(lane)
         self._said(host, lane, status, took, waited)
+
+    def _hurry(self, lane: _Lane) -> None:
+        """Those that wait for a turn are looked at again: the next may leave sooner."""
+        if lane.waiting and lane.runner is not None and not lane.runner.done():
+            lane.runner.cancel()
+            lane.runner = asyncio.create_task(self._run(lane))
 
     def _said(
         self, host: str, lane: _Lane, status: int, took: float | None, waited: float | None
@@ -328,6 +437,18 @@ class Limiter:
             log.info("%s answers again", name)
         lane.result = result
 
+    def not_answering(self, host: str) -> bool:
+        """Whether the host's last requests were all unanswered: it is down, or too slow to
+        be waited for. One answer of any kind ends it."""
+        lane = self.lanes.get(host)
+        return lane is not None and lane.silent >= SILENT
+
+    def busy(self, host: str) -> bool:
+        """Whether the host's last requests were all refused as busy: it is there, and keeps
+        saying no. One other answer ends it."""
+        lane = self.lanes.get(host)
+        return lane is not None and lane.refusing >= SILENT
+
     def refused_lately(self, host: str, within: float = MAX_INTERVAL) -> bool:
         """Whether the host refused a request as busy within the longest wait it is given."""
         lane = self.lanes.get(host)
@@ -342,12 +463,15 @@ class Limiter:
         async def middleware(request: ClientRequest, handler: ClientHandlerType) -> ClientResponse:
             host = request.url.host or ""
             began = time.monotonic()
-            await self.slot(host, urgent=True)
+            token = await self.slot(host, urgent=True)
             waited, sent = time.monotonic() - began, time.monotonic()
             try:
                 response = await handler(request)
             except Exception:
-                self.answered(host, 0, None, time.monotonic() - sent, waited)
+                self.answered(host, 0, None, time.monotonic() - sent, waited, token)
+                raise
+            except BaseException:  # cancelled: no answer will come
+                self.dropped(host, token)
                 raise
             self.answered(
                 host,
@@ -355,6 +479,7 @@ class Limiter:
                 retry_after(response.headers.get("Retry-After")),
                 time.monotonic() - sent,
                 waited,
+                token,
             )
             return response
 

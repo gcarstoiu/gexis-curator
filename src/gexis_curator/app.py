@@ -72,6 +72,7 @@ from .apply import (
     apply_sure,
     edits_written,
     tidied,
+    undo_asked,
     undo_hooks,
     undone_at,
     use_picked,
@@ -200,9 +201,52 @@ def _describer(app: web.Application) -> Any:
         head = str(job["library"]).split(":")[0]
         if not head.isdigit():
             return subjects
+        if job["kind"] == "undo" and (one := job["params"].get("album")):
+            # One album of the job's: that album, not the folder it was taken out of.
+            folder = str(one["folder"])
+            [title] = app[SERVICE_KEY].libraries.titles(int(one["library"]), [folder])
+            # Gone from the library once it is put back: its folder's name, without its year.
+            return [
+                re.sub(r"^\d{4} - (?=.)", "", title) if title == folder.rsplit("/")[-1] else title
+            ]
         return app[SERVICE_KEY].libraries.titles(int(head), subjects)
 
     return describe
+
+
+_BEGUN: set[asyncio.Task[None]] = set()
+
+
+def _undo_asked(
+    app: web.Application, letting: letting_go.LettingGo, _scheduler: Scheduler, job: dict[str, Any]
+) -> None:
+    """A job that stopped or wrote an album, and had an Undo asked for: begun in the background,
+    after what a stop left half done is put right."""
+
+    async def begin() -> None:
+        try:
+            while letting.tasks:
+                await asyncio.wait(set(letting.tasks))
+            await undo_asked(app[APPLY_KEY], int(job["id"]))
+            app[SCHEDULER_KEY].poke()
+        except Exception:
+            log.exception("Job %d: an Undo kept for it couldn't be begun", job["id"])
+
+    task = asyncio.create_task(begin())
+    _BEGUN.add(task)
+    task.add_done_callback(_BEGUN.discard)
+
+
+def _needs(app: web.Application) -> Any:
+    """The hosts a job can't go on without: MusicBrainz, or the mirror that stands in for it."""
+
+    def needs(job: dict[str, Any]) -> list[str]:
+        if jobs.first_of(job) not in jobs.NEEDS_MUSICBRAINZ:
+            return []
+        mirror = app[MIRROR_KEY].current()
+        return [mirror.host if mirror else "musicbrainz.org"]
+
+    return needs
 
 
 def _caller(app: web.Application) -> Any:
@@ -244,6 +288,7 @@ def _queue(
         scheduler.at_now = undone_at(app[APPLY_KEY])
         app[SERVICE_KEY].libraries.on = scheduler.on
         scheduler.describe = _describer(app)
+        scheduler.needs = _needs(app)
         scheduler.called = _caller(app)
         # The log names units by number, and workers send their records to it (0061).
         scheduler.about = diagnostics.about_units(app)
@@ -261,6 +306,12 @@ def _queue(
             partial(artists.adopt, app[artists.ARTISTS_KEY]),
         )
         letting.start(scheduler)
+        # Undos pressed while a job was under way, begun as what they are for is written.
+        asked = partial(_undo_asked, app, letting)
+        scheduler.stopped.append(asked)
+        scheduler.written.append(asked)
+        for number in app[APPLY_KEY].jobs.undo_kept():
+            asked(scheduler, {"id": number})
         scheduler.settling = app[PLAYERS_KEY].settling
         app[PLAYERS_KEY].carry_on()
         task = asyncio.create_task(scheduler.run())
@@ -361,6 +412,7 @@ def create_app(
         server=app[MIRROR_KEY].params,
         settings=settings,
         places=app[MATCH_KEY].places,
+        places_mark=app[MATCH_KEY].standing_mark,
     )
     app[artists.ARTISTS_KEY].artists.changed = live.store("artists")
     # Covers as the lists show them (decision 0096), in /config/covers.
@@ -400,6 +452,7 @@ def create_app(
     # What is damaged of the music, and what happens to it (decision 0127).
     app[damage.DAMAGE_KEY] = damage.DamageService(libraries, app[MATCH_KEY], settings)
     app[MATCH_KEY].damaged = app[damage.DAMAGE_KEY].albums
+    app[MATCH_KEY].damage_mark = app[damage.DAMAGE_KEY].stamp
     app[APPLY_KEY] = ApplyService(
         app[MATCH_KEY].proposals,
         libraries,
@@ -412,6 +465,9 @@ def create_app(
     )
     app[MATCH_KEY].picked = app[APPLY_KEY].picked
     app[APPLY_KEY].rehoused = store.rehoused
+    app[APPLY_KEY].curators = partial(artists.curators_in, app[artists.ARTISTS_KEY])
+    app[APPLY_KEY].curators_gone = partial(artists.curators_gone, app[artists.ARTISTS_KEY])
+    app[APPLY_KEY].listed = partial(artists.still_written, app[artists.ARTISTS_KEY])
     # The rows of folders of loose tracks, and the jobs that write them (decision 0129).
     book = loose_rows.LooseBook(
         app[MATCH_KEY].proposals,

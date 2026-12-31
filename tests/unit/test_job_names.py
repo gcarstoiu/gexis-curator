@@ -72,6 +72,12 @@ def test_every_kind_of_job_has_a_name_of_its_own(kind: str) -> None:
         ("undo", {"what": ["tags"]}, 2, "Undo release tags in 2 albums"),
         ("undo", {"what": ["lyrics"]}, 2, "Undo lyrics in 2 albums"),
         ("undo", {"what": ["rename"]}, 1, "Undo new names in 1 album"),
+        # One album of a job's several; a whole job's albums, not its folders.
+        ("undo", {"what": ["copy"], "album": {"folder": "x"}}, 1, "Remove the copy of 1 album"),
+        ("undo", {"what": ["copy"], "groups": 3}, 1, "Remove the copies of 3 albums"),
+        ("undo", {"what": ["sort"], "album": {"folder": "x"}}, 1, "Put back songs of 1 album"),
+        ("undo", {"what": ["sort"], "groups": 2}, 1, "Put back songs of 2 albums"),
+        ("undo", {"what": ["sort"]}, 2, "Put back songs of 2 folders"),
         ("scan", {}, 17, "Check 17 folders"),
         ("scan", {}, 0, "Check the library"),
         ("scan", {"load": True}, 212, "Load 212 folders"),
@@ -132,6 +138,8 @@ def test_every_kind_of_job_has_a_name_of_its_own(kind: str) -> None:
             "Undo biographies of 1 artist",
         ),
         ("models", {}, 4, "Download the mood and style models"),
+        ("apply", {"what": ["rename"], "moves": True}, 2, "Move 2 albums into the library"),
+        ("apply", {"what": ["rename"]}, 2, "Rename 2 albums"),
         ("delete-copies", {}, 1, "Delete 1 folder from disk"),
         ("delete-copies", {}, 3, "Delete 3 folders from disk"),
     ],
@@ -162,3 +170,13 @@ def test_an_entry_about_one_album_names_the_act_alone(
     kind: str, params: dict[str, object], brief: str
 ) -> None:
     assert job_names.brief(job_names.named(kind, params, 3)) == brief
+
+
+def test_an_album_moved_into_another_library_is_called_a_move_in_its_changes() -> None:
+    from gexis_curator.apply import _moved
+
+    assert _moved("move", ["rename"]) == ["move"]
+    assert _moved("move", ["tags", "rename", "covers"]) == ["move", "tags", "covers"]
+    assert _moved("move", ["sort"]) == ["sort"]
+    assert _moved("inplace", ["rename"]) == ["rename"]
+    assert _moved("copy", ["rename"]) == ["rename"]

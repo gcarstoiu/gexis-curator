@@ -149,6 +149,8 @@ async def test_each_says_what_is_wrong_and_goes_into_quarantine(
     assert (await posted(client, f"/api/jobs/{out['job']['id']}/undo", {}))[0] == 202
     assert {p.name: p.read_bytes() for p in (old / "Band" / "Tide").iterdir()} == before
     assert not (to / "Band").exists()
+    # Nothing is left of what was said of them.
+    assert not (to / "What is wrong with these files.txt").exists()
     assert len((await said(client, "/api/libraries/1/unreadable"))["files"]) == 6
 
 

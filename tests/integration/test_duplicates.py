@@ -842,7 +842,7 @@ async def paired(library: Library, better: str = "incoming/flac") -> MatchServic
 
 async def test_two_in_identify_one_can_go_or_both_stay_as_before(library: Library) -> None:
     """Same new folder (0075) leaves one where it is; once its better copy is deleted it
-    waits for Use as it did. Kept both, the two go on as today, both still to do."""
+    waits for Use as it did. Kept both, the two go on as before."""
     match = await paired(library)
     shown = await library.shown()
     assert folders(shown) == [("incoming/flac", None), ("incoming/mp3", "incoming/flac")]
@@ -852,7 +852,8 @@ async def test_two_in_identify_one_can_go_or_both_stay_as_before(library: Librar
         ("sure", "incoming/flac", None),
     ]
     assert await keep(library) == 200
-    assert match.to_identify(1, match.proposals.counts(1)[1]) == 2
+    # The copy left as it is is listed under Kept copies, and isn't to do.
+    assert match.to_identify(1, match.proposals.counts(1)[1]) == 1
     assert await keep(library, on=False) == 200
     # The user keeps the MP3: it is ready for Use again, and wasn't written to.
     plan = await library.plan("incoming/flac", "incoming/mp3")

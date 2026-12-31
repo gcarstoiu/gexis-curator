@@ -56,6 +56,7 @@ def test_a_job_with_nothing_done_has_no_estimate(tmp_path: Path) -> None:
     jobs, job = jobs_with(tmp_path, 4, [])
     assert progress(jobs, Limiter(), jobs.get(job) or {}) == {
         "services": [],
+        "waiting_for": [],
         "seconds_left": None,
     }
 

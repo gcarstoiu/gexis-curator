@@ -364,3 +364,29 @@ async def test_new_music_waits_while_the_library_isnt_there(
     assert [j["kind"] for j in client.app[SERVICE_KEY].jobs.all() if j["library"] == "2"]
     assert (await said(client, "/api/libraries/1/watch"))["fault"] is None
     await idle(client)
+
+
+async def test_a_library_folder_that_is_gone_says_so(
+    aiohttp_client: ClientMaker, tmp_path: Path, old: Path
+) -> None:
+    """Not only empty: the folder isn't there. The library says gone beside empty, its albums
+    are kept, and the check failed."""
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    learnt(client)
+    before = known(client)
+    away = old.rename(old.with_name("disconnected"))
+    job = await check(client)
+    assert [(u["subject"], u["state"]) for u in job["came"]] == [("/", "failed")]
+    assert job["units"] == {"total": 1, "done": 0, "failed": 1}
+    shown_now = await shown(client)
+    assert (shown_now["gone"], shown_now["empty"], known(client)) == (True, True, before)
+    # Connected again: found, and no longer gone.
+    away.rename(old)
+    await check(client)
+    shown_now = await shown(client)
+    assert (shown_now["gone"], shown_now["empty"]) == (False, False)
+    # A folder that is there but empty is empty, not gone.
+    disconnect(old)
+    await check(client)
+    shown_now = await shown(client)
+    assert (shown_now["gone"], shown_now["empty"]) == (False, True)

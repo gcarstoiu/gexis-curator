@@ -41,7 +41,7 @@
   let topic = $state(/** @type {'picture' | 'background'} */ ('picture'));
   /** @type {Source[]} */
   let sources = $state([]);
-  /** Each service's state: asking, done, or why it gave nothing. @type {Record<string, { state: 'asking' | 'done' | 'failed', why?: string, none?: boolean }>} */
+  /** Each service's state: asking, done, or why it gave nothing. @type {Record<string, { state: 'asking' | 'done' | 'failed', why?: string, none?: boolean, unread?: number, refused?: number }>} */
   let asked = $state({});
   /** @type {Candidate[]} */
   let found = $state([]);
@@ -112,7 +112,7 @@
           // One that two services offer is shown once, as the first of them gave it.
           const had = new Set(found.map((c) => c.id));
           found = [...found, .../** @type {Candidate[]} */ (result.data.candidates ?? []).filter((c) => !had.has(c.id))];
-          asked[s.id] = { state: 'done', none: !result.data.candidates?.length };
+          asked[s.id] = { state: 'done', none: !result.data.candidates?.length, unread: result.data.unread ?? 0, refused: result.data.refused ?? 0 };
         } else {
           asked[s.id] = { state: 'failed', why: why(result).text };
         }
@@ -205,7 +205,10 @@
   const said = $derived([
     ...sources.filter((s) => s.state !== 'ready' && s.id !== 'web').map((s) => `${s.name}: ${s.note}`),
     ...sources.filter((s) => asked[s.id]?.state === 'failed').map((s) => `${s.name}: ${asked[s.id]?.why ?? ''}`),
-    ...sources.filter((s) => asked[s.id]?.none).map((s) => `${s.name}: nothing for ${cover ? 'this album' : looked ? looked : 'this artist'}.`),
+    // One the service lists and didn't give just now isn't the same as one it doesn't have.
+    ...sources.filter((s) => asked[s.id]?.none && asked[s.id]?.unread).map((s) => `${s.name}: has ${asked[s.id]?.unread === 1 ? 'one' : 'some'}, but ${asked[s.id]?.unread === 1 ? 'it' : 'they'} couldn’t be read now. Try again later.`),
+    ...sources.filter((s) => asked[s.id]?.none && !asked[s.id]?.unread && asked[s.id]?.refused).map((s) => `${s.name}: has ${asked[s.id]?.refused === 1 ? 'one' : 'some'}, but ${asked[s.id]?.refused === 1 ? 'it is' : 'they are'} too large or not a JPEG or PNG, so ${asked[s.id]?.refused === 1 ? 'it can’t' : 'they can’t'} be used.`),
+    ...sources.filter((s) => asked[s.id]?.none && !asked[s.id]?.unread && !asked[s.id]?.refused).map((s) => `${s.name}: nothing for ${cover ? 'this album' : looked ? looked : 'this artist'}.`),
   ]);
   const KINDS = /** @type {Record<string, string>} */ ({ front: 'Front', back: 'Back', booklet: 'Booklet', medium: 'Disc', tray: 'Tray', picture: '', background: '' });
   /** @param {Candidate} c */
@@ -451,7 +454,9 @@
       {/each}
     </div>
   {:else if !asking.length && sources.length}
-    <p class="cq-hint" style="margin: 0;">No service has {cover ? 'a cover for this album' : topic === 'picture' ? 'a picture of this artist' : 'a background for this artist'}. Upload one, or paste one’s address.</p>
+    {@const unread = sources.some((s) => asked[s.id]?.unread)}
+    {@const refused = sources.some((s) => asked[s.id]?.refused)}
+    <p class="cq-hint" style="margin: 0;">{unread ? 'None could be read just now' : refused ? `Some services have ${cover ? 'covers' : 'pictures'}, but none can be used` : `No service has ${cover ? 'a cover for this album' : topic === 'picture' ? 'a picture of this artist' : 'a background for this artist'}`}. Upload one, or paste one’s address.</p>
   {/if}
 
   <form class="cq-stack" style="gap: 6px;" onsubmit={(event) => (event.preventDefault(), fetchAddress())}>
