@@ -48,7 +48,7 @@ from .db import relaxed, whole
 from .limits import Limiter
 from .limits import named as service_name
 from .listing import Unlisted
-from .logs import parts_of
+from .logs import new_ref, parts_of
 from .slots import SlotServer
 from .trouble import Trouble, trouble, troubled
 from .worker import MORE
@@ -226,6 +226,17 @@ def _in_words(error: Exception) -> str:
     if isinstance(error, OSError) and error.strerror:
         return f"the disk gave an error ({error.strerror})"
     return f"{type(error).__name__}: {error}"
+
+
+def _unkept(job: Mapping[str, Any], ref: str) -> str:
+    """What a unit says whose result the curator made an error keeping (ref, as in the log):
+    where files may have been written or put back, that they may have been changed."""
+    if job["kind"] in ("apply", "undo"):
+        return (
+            f"The curator made an error keeping what came of it ({ref}). Its files may have been "
+            "changed; look at them before trying again."
+        )
+    return f"The curator made an error with it ({ref}); its files are as they were."
 
 
 # What a unit that stopped on the disk's refusal says: "[Errno 13] Permission denied: '<path>'",
@@ -1955,12 +1966,14 @@ class Scheduler:
         except Exception as error:
             if (why := trouble(error)) is not None and not hooks.once:
                 raise Trouble(why) from error
+            ref = new_ref()
             log.exception(
-                "Job %d: a result couldn't be kept",
+                "Job %d: a result couldn't be kept (%s)",
                 number,
-                extra={"job": number, "names": self.about(job, subject)[2]},
+                ref,
+                extra={"job": number, "ref": ref, "names": self.about(job, subject)[2]},
             )
-            outcome, detail = "failed", f"Its result couldn't be kept: {error}"
+            outcome, detail = "failed", _unkept(job, ref)
         return outcome, detail
 
     def _recorded(
