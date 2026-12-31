@@ -311,6 +311,7 @@ function tell(done) {
       const r = d.result;
       if (!r) return { head: `${d.folder}:`, text: 'not deleted: it was cancelled before its turn.' };
       if (r.state === 'refused') return { head: `${d.folder}:`, text: `not deleted: ${r.reason}` };
+      if (r.state === 'interrupted') return { head: `${d.folder}:`, text: `not known: ${r.reason}` };
       const stays = r.stays.length > 5 ? [...r.stays.slice(0, 4), { file: count(r.stays.length - 4, 'more file'), why: '' }] : r.stays;
       const which = andList(stays.map((/** @type {{ file: string, why: string }} */ s) => (s.why ? `${s.file} (${s.why})` : s.file)));
       return { head: `${d.folder}:`, text: `${count(r.deleted, 'file')} deleted, ${count(r.stays.length, 'stays', 'stay')}: ${which}.${r.reason ? ` ${r.reason[0].toUpperCase()}${r.reason.slice(1)}` : ''}` };

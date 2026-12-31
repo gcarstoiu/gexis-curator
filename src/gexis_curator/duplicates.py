@@ -32,6 +32,7 @@ from typing import Any
 from aiohttp import web
 
 from . import job_names, trail
+from .away import away
 from .answers import worked_out
 from .applying import cover_name, dimensions
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
@@ -1018,6 +1019,9 @@ def _files(n: int) -> str:
     return f"{n} {'file' if n == 1 else 'files'}"
 
 
+INTERRUPTED = "interrupted"
+
+
 def delete_hooks(service: DuplicateService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         """The plan the user confirmed, if what the curator knows still allows it; what is
@@ -1042,9 +1046,12 @@ def delete_hooks(service: DuplicateService) -> Hooks:
         if library is None or row is None:
             return detail
         plan = row["plan"]
-        stopped = row["result"] is None and (came != "done" or not isinstance(detail, dict))
-        if row["result"] is not None:
-            detail = row["result"]
+        told = row["result"]
+        if told is not None and told.get("state") == INTERRUPTED:
+            told = None  # not known then; looked at again now
+        stopped = told is None and (came != "done" or not isinstance(detail, dict))
+        if told is not None:
+            detail = told
         elif stopped:
             # The worker itself ended: what became of the copy is on the disk.
             if plan is not None and row["phase"] == "deleting":
@@ -1060,6 +1067,17 @@ def delete_hooks(service: DuplicateService) -> Hooks:
                     ),
                 }
         detail = dict(detail)
+        if detail.get("state") == "deleted" and detail.get("gone") and plan is not None:
+            if not _proves_gone(service, library, plan):
+                # Not there is no proof of deleted while the library's own folder may be away.
+                # Its plan stays: the start of the service looks at it again.
+                said = (
+                    "the library’s folder wasn’t all there to look at, so it isn’t known whether"
+                    " the copy was deleted. Is its disk or share connected? Nothing was forgotten;"
+                    " the curator looks at it again once the library is back."
+                )
+                service.deletions.ended(row["id"], {"state": INTERRUPTED, "reason": said})
+                return f"Interrupted: {said}"
         # Whether the copy kept still waits in Identify.
         detail.setdefault("waits", bool(plan) and plan["keep_place"] == "identify")
         service.deletions.ended(row["id"], detail)
@@ -1080,6 +1098,24 @@ def delete_hooks(service: DuplicateService) -> Hooks:
         return {**{k: detail.get(k) for k in keep}, "stays": stays}
 
     return Hooks(prepare=prepare, record=record, once=True)
+
+
+def _proves_gone(
+    service: DuplicateService, library: Mapping[str, Any], plan: Mapping[str, Any]
+) -> bool:
+    """Whether a copy's folder not being there is the copy deleted: the library's own folder is
+    there, and holds what the index says of other folders (a sample of them, as a share only
+    part mounted may hold a few)."""
+    root = Path(library["folder"])
+    others = [
+        f
+        for f in service.libraries.folders(int(library["id"]))
+        if f != plan["folder"] and not f.startswith(f"{plan['folder']}/")
+    ]
+    if away(root, bool(others)) is not None:
+        return False
+    sample = others[:: max(1, len(others) // 40)][:40]
+    return all((root / f).is_dir() for f in sample)
 
 
 def _still(service: DuplicateService, library: Mapping[str, Any], plan: Mapping[str, Any]) -> str:
