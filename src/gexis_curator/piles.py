@@ -77,6 +77,9 @@ class Pile:
     own: dict[str, str] = field(default_factory=dict)
     # What the folder's files are called, which finds the files that are tracks by that alone.
     by_name: Names | None = None
+    # Of a group that may become a row: the second files of what went, each with the one it is,
+    # noted (Piles.twice) only once it does.
+    after: dict[str, str] = field(default_factory=dict)
 
     @property
     def names(self) -> list[str]:
@@ -332,14 +335,18 @@ def piled(
         of = [shelf[r] for r in files[name]["recordings"] if r in shelf]
         return any(key in groups for groups in of) if key else bool(of)
 
-    def build(kind: str, key: str, mine: Sequence[str]) -> Pile | None:
-        """An album's files, but for the second files of what went; None where none is left."""
+    def build(kind: str, key: str, mine: Sequence[str], note: bool = True) -> Pile | None:
+        """An album's files, but for the second files of what went; None where none is left.
+        Those second files are noted as staying at once, or (note) only where the group becomes
+        a row (Pile.after)."""
         before = [n for n in went if key == (files[n]["of"] if done[n] is None else done[n])]
         pile = Pile(kind, key, [])
         for song in alike(found, key, [*before, *mine]):
             theirs = [n for n in song if n not in before]
             if len(theirs) < len(song):  # another file of it went
-                out.twice.update({n: next(b for b in song if b in before) for n in theirs})
+                (out.twice if note else pile.after).update(
+                    {n: next(b for b in song if b in before) for n in theirs}
+                )
                 continue
             pile.songs.append(theirs)
             pile.rest += theirs
@@ -548,7 +555,7 @@ def piled(
         for key, its in sparse.items():
             its = [n for n in its if n not in skip]
             listed = any(laid.usable(lists.get(r)) for r in found["albums"][key]["releases"])
-            if its and listed and (pile := build(ASK, key, its)):
+            if its and listed and (pile := build(ASK, key, its, note=False)):
                 taken(pile)
                 few.append(pile)
         return few
@@ -646,6 +653,7 @@ def piled(
             move(name, [*real, to], to)
             if name in to.names and len(alike(found, to.key, to.names)) >= limits.files:
                 gone.update(to.names)
+                out.twice.update(to.after)
                 out.rows.append(to)
             else:
                 _restore(here, kept[0])
@@ -682,6 +690,7 @@ def piled(
             if len(alike(found, pile.key, mine)) + len(its) >= limits.files:
                 join(pile, its)
                 gone.update(mine)
+                out.twice.update(pile.after)
                 out.rows.append(pile)
         out.look = [n for n in out.look if n not in gone]
         single[:] = [n for n in single if n not in gone]
