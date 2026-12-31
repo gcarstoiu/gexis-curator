@@ -49,6 +49,11 @@ BROKEN_SAYS = (
     "The curator couldn't work out which albums its music is from. Its files are as they "
     "were. Identify it again; if it says the same, the diagnostics tell why."
 )
+# What an album says whose state couldn't be worked out.
+COULDNT_SAYS = (
+    "The curator couldn't work out what state this folder is in. Its files are as they "
+    "were. The diagnostics tell why."
+)
 # States a mixed folder is still worked on in.
 _WORKED = ("review", "applying")
 
