@@ -109,6 +109,50 @@ _TAKE = frozenset(
 )
 
 
+# What a qualifier in brackets or after " - " says of a take that is another than the plain one: a
+# remix, an instrumental, a demo, a live one. "Remastered", a year, mono or stereo, "album version",
+# "original version", explicit or clean, a bonus track and a guest say the same song again.
+_OTHER = re.compile(
+    r"\b(?:(re)?mix(?:es|ed)?|rework(?:ed)?|dub|instrumental|karaoke|a\s*cap+ella|demo|live|"
+    r"acoustic|unplugged|alternat(?:e|ive)|take\s*\d+|rehearsal|session|reprise|"
+    r"(?:piano|orchestral|extended|radio|club|stripped)\s+(?:version|edit|mix))\b",
+    re.I,
+)
+_SAME_SAYING = re.compile(
+    r"\b(?:(?:re)?master(?:ed)?|mono|stereo|(?:album|original|lp|stereo|mono|explicit|clean)"
+    r"\s+(?:version|mix|edit)|explicit|clean|bonus(?:\s+track)?|(?:19|20)\d\d|"
+    r"(?:feat|ft|featuring|with)\b.*)",
+    re.I,
+)
+# An album that says it is live, or of remixes: what its files are called is no reason against.
+_KIND_OF = (
+    (re.compile(r"\blive\b", re.I), frozenset({"live"})),
+    (
+        re.compile(r"\bremix|\bre-?work|\bmixes\b|\bdub\b", re.I),
+        frozenset({"remix", "mix", "rework", "dub"}),
+    ),
+)
+
+
+def _qualifiers(text: str) -> list[str]:
+    """What a name or a title says of the take besides the song: what stands in brackets, and
+    what follows its first part after " - "."""
+    found = re.findall(r"[(\[]([^()\[\]]*)[)\]]", text)
+    return [*found, *_SPLIT.split(re.sub(r"[(\[][^()\[\]]*[)\]]", " ", text))[1:]]
+
+
+def other_takes(qualifiers: Iterable[str]) -> frozenset[str]:
+    """The other takes these qualifiers name (each a word, lower case), those that are the same
+    song said again left out."""
+    out: set[str] = set()
+    for text in qualifiers:
+        rest = _SAME_SAYING.sub(" ", text)
+        for found in _OTHER.finditer(rest):
+            word = re.sub(r"\s+(?:version|edit|mix)$", "", found[0].casefold()).strip()
+            out.add(word.replace("remixed", "remix").replace("mixes", "mix"))
+    return frozenset(out)
+
+
 class Own(NamedTuple):
     """What a file's own tags say: "" or 0 where they say nothing."""
 
@@ -126,6 +170,8 @@ class Album(NamedTuple):
 
     title: str
     artist: str
+    # Its kinds (Live, Remix, Compilation ...): a live album's files are called live.
+    kinds: tuple[str, ...] = ()
 
 
 class _Run(NamedTuple):
@@ -410,6 +456,8 @@ class Names:
                     if file not in want:
                         continue
                     info = self._info[file]
+                    if self._another_take(info, info.runs[no], notes, title, album):
+                        continue
                     points = self._points(
                         info, info.runs[no], notes, spots[t], known, album, length, place(file)
                     )
@@ -426,6 +474,23 @@ class Names:
             ((points, file, t) for (file, t), points in best.items()),
             key=lambda r: (-r[0], natural(r[1]), r[2]),
         )
+
+    @staticmethod
+    def _another_take(
+        info: _Info, run: _Run, notes: tuple[str, ...], title: str, album: Album
+    ) -> bool:
+        """Whether a file's name or title says it is another take or mix of the song than the
+        track, which the track's own title doesn't say: a remix is not the plain song by its
+        name alone. A live album's files are called live, a remix album's remixes."""
+        said = other_takes([*notes, *run.others, *_qualifiers(info.own.title)])
+        if not said:
+            return False
+        said -= other_takes(_qualifiers(title))
+        words = f"{album.title} {' '.join(album.kinds)}"
+        for pattern, allowed in _KIND_OF:
+            if pattern.search(words):
+                said -= allowed
+        return bool(said)
 
     def _points(
         self,

@@ -261,3 +261,67 @@ def test_a_dash_without_blanks_splits_only_where_it_makes_sense() -> None:
     assert fits("Wake-Dawn Chorus.mp3", LONG, length=180.0) is None
     assert fits("Duo-Dawn Chorus.mp3") == 2
     assert fits("03-Dawn Chorus.mp3") == 2
+
+
+def strong(file: str, title: str = "Dawn Chorus", title_tag: str = "", **more: Any) -> int | None:
+    """As fits, with all else for the track: its number, its length, its artist and album tags."""
+    own = Own(title=title_tag, artist="Duo", album="Morning Songs", length=180.0)
+    return fits(file, own, title=title, length=180.0, **more)
+
+
+@pytest.mark.parametrize(
+    "file",
+    [
+        "03 Dawn Chorus (Soulwax Remix).mp3",
+        "03 Dawn Chorus (instrumental).mp3",
+        "03 Dawn Chorus (Demo Version).mp3",
+        "03 Dawn Chorus (alternate take).mp3",
+        "03 Dawn Chorus (Piano Version).mp3",
+        "03 Dawn Chorus - Live.mp3",
+        "03 Dawn Chorus [Club Mix].mp3",
+        "03 Dawn Chorus (take 2).mp3",
+        "03 Dawn Chorus - Radio Edit.mp3",
+        "03 Dawn Chorus (A Cappella).mp3",
+    ],
+)
+def test_a_file_named_as_another_take_is_not_the_plain_track_by_its_name(file: str) -> None:
+    assert strong(file) is None, file
+
+
+@pytest.mark.parametrize(
+    "file",
+    [
+        "03 Dawn Chorus (Remastered).mp3",
+        "03 Dawn Chorus (2011 Remaster).mp3",
+        "03 Dawn Chorus (mono).mp3",
+        "03 Dawn Chorus (Album Version).mp3",
+        "03 Dawn Chorus (Original Version).mp3",
+        "03 Dawn Chorus (Explicit).mp3",
+        "03 Dawn Chorus (Bonus Track).mp3",
+        "03 Dawn Chorus (feat. Someone).mp3",
+        "03 Dawn Chorus (with Someone).mp3",
+    ],
+)
+def test_a_file_that_says_the_same_song_again_still_fits(file: str) -> None:
+    assert strong(file) is not None, file
+
+
+def test_a_track_that_has_the_qualifier_itself_fits_a_file_that_has_it() -> None:
+    assert (
+        strong("03 Dawn Chorus (Soulwax Remix).mp3", title="Dawn Chorus (Soulwax Remix)")
+        is not None
+    )
+    assert strong("03 Dawn Chorus (Soulwax Remix).mp3", title="Dawn Chorus (Radio Edit)") is None
+
+
+def test_a_tag_that_says_another_take_counts_too() -> None:
+    assert strong("03 Dawn Chorus.mp3", title_tag="Dawn Chorus (Demo)") is None
+
+
+def test_on_a_live_or_remix_album_that_word_is_no_reason_against() -> None:
+    live = Album("Morning Songs (Live)", "Duo")
+    assert strong("03 Dawn Chorus (Live).mp3", album=live) is not None
+    assert strong("03 Dawn Chorus (Live).mp3", album=Album("Morning", "Duo", ("Live",))) is not None
+    assert strong("03 Dawn Chorus (Demo).mp3", album=live) is None
+    remix = Album("Morning Songs", "Duo", ("Remix",))
+    assert strong("03 Dawn Chorus (Soulwax Remix).mp3", album=remix) is not None
