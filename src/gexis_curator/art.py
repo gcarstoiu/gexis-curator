@@ -46,7 +46,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from . import covering, fanart, theaudiodb
 from .apply import APPLY_KEY, queue_cover
-from .applying import dimensions
+from .applying import dimensions, dimensions_in
 from .artists import (
     ARTISTS_KEY,
     BEING_WRITTEN,
@@ -551,7 +551,7 @@ def _here(root: Path, folders: Sequence[Path], album: dict[str, Any]) -> list[di
             continue
         try:
             with path.open("rb") as f:
-                size = dimensions(f.read(262144))
+                size = dimensions_in(f)
             length = path.stat().st_size
         except OSError:
             continue
