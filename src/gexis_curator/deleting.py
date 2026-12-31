@@ -314,6 +314,7 @@ class _Copy:
         except FileNotFoundError as error:
             raise Refused(KEPT_GONE) from error
         self._own_files()
+        self._readable()
         self._kept_files()
         self._two_places()
 
@@ -330,6 +331,21 @@ class _Copy:
         if self.plan["tagged"]:
             for path in now.audio:
                 self._release(self.root / self.folder / path, CHANGED, unread=True)
+
+    def _readable(self) -> None:
+        """The files only this copy has were read for the plan: one that can't be now isn't
+        known to be anywhere else, so nothing is deleted."""
+        for path in self.plan.get("readable") or []:
+            try:
+                with within(self.here, path) as (inside, name):
+                    os.close(os.open(name, _FILE, dir_fd=inside))
+            except FileNotFoundError:
+                raise Refused(CHANGED) from None
+            except OSError as error:
+                raise Refused(
+                    f"{path} can’t be read now, so nothing was deleted: it isn’t known to be"
+                    " anywhere else."
+                ) from error
 
     def _release(self, path: Path, why: str, unread: bool = False) -> None:
         """Whether a file still names the release."""

@@ -317,6 +317,9 @@ class KeptCopies:
         )
 
 
+INTERRUPTED = "interrupted"
+
+
 class Deletions:
     """Each copy asked to be deleted: its plan, how far it got, and what came of it
     (schema 27)."""
@@ -381,6 +384,18 @@ class Deletions:
             " WHERE d.plan IS NOT NULL"
             " AND COALESCE(j.state, '') NOT IN ('queued', 'running', 'paused')"
         ).fetchall()
+
+    def interrupted(self, library: int) -> list[tuple[int, str]]:
+        """The deletes of a library not known to have ended (a folder not there while the
+        library's own may be away): the job and the folder."""
+        return [
+            (int(job), str(folder))
+            for job, folder in self.conn.execute(
+                "SELECT job_id, folder FROM deletions WHERE library_id = ? AND plan IS NOT NULL"
+                " AND json_extract(result, '$.state') = ?",
+                (library, INTERRUPTED),
+            )
+        ]
 
     def of(self, job: int) -> list[dict[str, Any]]:
         rows = self.conn.execute(
@@ -847,6 +862,16 @@ class DuplicateService:
         if mine.found.unread:
             raise Refused(UNREAD_AUDIO)
         lost = self.lost(root, copy, mine, other, theirs)
+        if lost["unreadable"]:
+            # Not known to be anywhere else, and not to be moved: never deleted with the copy.
+            first = lost["unreadable"][0]
+            more = len(lost["unreadable"]) - 1
+            raise Refused(
+                f"can’t be deleted yet: {first}{f' and {more} more' if more else ''} can’t be"
+                f" read, so it isn’t known whether {'it is' if not more else 'they are'} in the"
+                " copy kept. This copy can be deleted once"
+                f" {'it' if not more else 'they'} can be read."
+            )
         moves, cover = self._moves(root, copy, mine, other, theirs, lost) if move else ([], None)
         seen = {f["path"]: f for f in theirs.found.files}
         plan: dict[str, Any] = {
@@ -871,6 +896,7 @@ class DuplicateService:
                 for name in sorted(other.files)
             ],
             "move": bool(moves or cover),
+            "readable": sorted(mine.extras),
             "moves": moves,
             "cover": cover,
             "keep_silent": sorted(other.silent.values()),
@@ -930,7 +956,10 @@ class DuplicateService:
                     steps = steps[-1:]
                 to = _free("/".join(steps), held)
                 held.add(to.casefold())
-                moves.append({"from": path, "to": to, "sha": sha_in(here, path)})
+                try:
+                    moves.append({"from": path, "to": to, "sha": sha_in(here, path)})
+                except OSError as error:
+                    raise Refused(f"can’t be deleted yet: {path} can’t be read.") from error
             cover = None
             if lost["cover"] and mine.cover:
                 name = str(mine.cover["name"])
@@ -1017,9 +1046,6 @@ DUPLICATES_KEY = web.AppKey("duplicates", DuplicateService)
 
 def _files(n: int) -> str:
     return f"{n} {'file' if n == 1 else 'files'}"
-
-
-INTERRUPTED = "interrupted"
 
 
 def delete_hooks(service: DuplicateService) -> Hooks:
@@ -1109,8 +1135,11 @@ def _proves_gone(
     service: DuplicateService, library: Mapping[str, Any], plan: Mapping[str, Any]
 ) -> bool:
     """Whether a copy's folder not being there is the copy deleted: the library's own folder is
-    there, and holds what the index says of other folders (a sample of them, as a share only
-    part mounted may hold a few)."""
+    there, and holds what the index says of other folders: at least half of a sample of them
+    (one the user renamed or removed since the last check mustn't make every delete unknown).
+    Where this was the library's only album, there is nothing of the index to hold: the folder
+    is a mounted disk of its own (another device than the one it is in), or the folder this
+    copy was in is there; otherwise it isn't known."""
     root = Path(library["folder"])
     others = [
         f
@@ -1119,8 +1148,15 @@ def _proves_gone(
     ]
     if away(root, bool(others)) is not None:
         return False
+    if not others:
+        parent = str(plan["folder"]).rpartition("/")[0]
+        try:
+            mounted = root.stat().st_dev != root.parent.stat().st_dev
+        except OSError:
+            return False
+        return mounted or bool(parent and (root / parent).is_dir())
     sample = others[:: max(1, len(others) // 40)][:40]
-    return all((root / f).is_dir() for f in sample)
+    return 2 * sum((root / f).is_dir() for f in sample) >= len(sample)
 
 
 def _still(service: DuplicateService, library: Mapping[str, Any], plan: Mapping[str, Any]) -> str:
@@ -1174,11 +1210,30 @@ def recover(service: DuplicateService) -> None:
         service.told(library)
 
 
+def again(service: DuplicateService, queue: str) -> None:
+    """After a library's check: deletes that were not known to have ended, as its folder wasn't
+    all there, are looked at again."""
+    try:
+        number = int(queue.split(":")[0])
+    except ValueError:
+        return
+    hooks = delete_hooks(service)
+    found = service.deletions.interrupted(number)
+    for job, folder in found:
+        if hooks.record:
+            hooks.record({"id": job, "params": {"library": number}}, folder, "failed", "")
+    if found:
+        service.matches.pairs(number)
+        service.told(number)
+
+
 def copies_deleted(service: DuplicateService) -> Callable[[Any, dict[str, Any]], None]:
     """Told of each finished job: once copies were deleted, those left of a pair in
     Identify wait there as they did before it (decision 0075)."""
 
     def finished(_scheduler: Any, job: dict[str, Any]) -> None:
+        if job["kind"] == "scan":
+            again(service, str(job["library"]))
         if job["kind"] == KIND:
             service.matches.pairs(int(job["params"]["library"]))
             service.told(int(job["params"]["library"]))
