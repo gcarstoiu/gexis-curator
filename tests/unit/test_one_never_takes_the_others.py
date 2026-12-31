@@ -250,6 +250,12 @@ async def _a_world(
     _world(tmp_path / "music" / ("old" if mode == "copy" else ""))
     away = await begun(aiohttp_client, tmp_path, mode)
     service = away.client.app[MATCH_KEY]
+    # A paused job, and a finished one with an Undo asked for while it was under way.
+    paused = service.jobs.add(str(away.source), "lyrics", [FOLDERS[0]], {"library": away.source})
+    service.jobs.set_state(paused, "paused")
+    kept = service.jobs.add(str(away.source), "apply", [FOLDERS[1]], {"library": away.source})
+    service.jobs.set_state(kept, "finished")
+    service.jobs.keep_undo(kept, {"all": True})
     number = (await away.row())["proposal"]
     paths = _paths(away.client.app, (away.source, away.home), number)
     return (

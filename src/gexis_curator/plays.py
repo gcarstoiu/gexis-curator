@@ -892,8 +892,7 @@ def wrong_of(text: str | None) -> dict[str, Any] | None:
         found = json.loads(text)
     except ValueError:
         return {"kind": "file", "why": UNKNOWN}
-    ok = isinstance(found, dict) and "kind" in found
-    return found if ok else {"kind": "file", "why": UNKNOWN}
+    return found if isinstance(found, dict) else {"kind": "file", "why": UNKNOWN}
 
 
 def _left_so(

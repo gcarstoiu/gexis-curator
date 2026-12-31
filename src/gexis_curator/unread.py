@@ -70,12 +70,12 @@ def look_at(root: Path, f: Mapping[str, Any], again: bool, until: float) -> dict
     same = stat is not None and (stat.st_size, stat.st_mtime_ns) == (f["size"], f["mtime_ns"])
     settled = f.get("looked", True)  # else only an earlier version judged it (_renew)
     if same and not again and known and known.get("kind") != "disk" and settled:
-        return {**known, "size": f["size"]}
+        return {"kind": "file", **known, "size": f["size"]}
     size = stat.st_size if stat is not None else f["size"]
     # One that wasn't played whole is judged as it was then: by its beginning and its end.
     ending = same and not again and not settled and not f.get("played")
     if known and settled and time.monotonic() >= until:
-        return {**known, "size": size, "before": True}
+        return {"kind": "file", **known, "size": size, "before": True}
     try:
         opened: dict[str, Mended | None] = {}
         read = read_file(path, opened)
