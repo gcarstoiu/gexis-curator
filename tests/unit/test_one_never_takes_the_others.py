@@ -8,6 +8,7 @@ Per-item functions covered: _Ground._verdict (Identify's rows and counts), _in_w
 checks.shown (the row of Library → Folders and of Library's albums), LooseBook.folder and
 piles.summed (a mixed folder's screen and its rows), and Scheduler progress (Jobs)."""
 
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,9 @@ from copies_for_tests import make
 from loose_for_tests import SILENCE, ClientMaker, begun
 
 from gexis_curator import albums, counting, loose_rows, proposals
+from gexis_curator.duplicates import COULDNT as COULDNT_COPIES
+from gexis_curator.duplicates import DUPLICATES_KEY, DuplicateService
+from gexis_curator.library import LIBRARY_COULDNT, SERVICE_KEY
 from gexis_curator.proposals import MATCH_KEY
 
 # Streams that never end, and a download that is its own test.
@@ -158,6 +162,7 @@ async def test_a_fault_in_one_folder_leaves_every_endpoint_answering_and_the_lis
 PAIR = ("Kite Season/Paper Lanterns", "Kite Season/Paper Lanterns [MP3]")
 ELSE = "Tin Roof/Harbour Lights"
 BROKEN = "Static/Hiss"
+KITE, ROOF = "5a0b1c2d-0000-4000-8000-000000000001", "5a0b1c2d-0000-4000-8000-000000000002"
 
 
 def _world(root: Path) -> None:
@@ -167,6 +172,16 @@ def _world(root: Path) -> None:
     make(root / PAIR[0], "rel-a", cover=300)
     make(root / PAIR[1], "rel-a", kind="mp3", cover=300)
     make(root / ELSE, "rel-b", album="Harbour Lights")
+    # Two artists MusicBrainz knows: one with two copies of an album, one with one.
+    for folder, name, mbid in (
+        (PAIR[0], "Kite Season", KITE),
+        (PAIR[1], "Kite Season", KITE),
+        (ELSE, "Tin Roof", ROOF),
+    ):
+        for path in (root / folder).glob("*.[fm][lp]*"):
+            media = MediaFile(str(path))
+            media.albumartist, media.artist, media.mb_albumartistid = name, name, mbid
+            media.save()
     (root / BROKEN).mkdir(parents=True)
     (root / BROKEN / "01 Hiss.mp3").write_bytes(b"not audio at all" * 40)
     (root / BROKEN / "02 Hiss.flac").write_bytes(b"fLaC" + bytes(30))
@@ -197,12 +212,12 @@ async def _every(client: Any, paths: list[str]) -> dict[str, int]:
 
 
 async def _a_world(
-    aiohttp_client: ClientMaker, tmp_path: Path
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str = "copy"
 ) -> tuple[Any, Any, list[str], list[str]]:
     """The service over _world, with a job running and one paused, an Undo kept, and the lists
     that are asked for it; the paths of the whole walk and of each album's readers."""
-    _world(tmp_path / "music" / "old")
-    away = await begun(aiohttp_client, tmp_path)
+    _world(tmp_path / "music" / ("old" if mode == "copy" else ""))
+    away = await begun(aiohttp_client, tmp_path, mode)
     service = away.client.app[MATCH_KEY]
     number = (await away.row())["proposal"]
     paths = _paths(away.client.app, (away.source, away.home), number)
@@ -212,3 +227,164 @@ async def _a_world(
         paths,
         [p for f in (*FOLDERS, *PAIR, ELSE, BROKEN) for p in _at_folder(away.source, f)],
     )
+
+
+def _of_artist(library: int, mbid: str) -> list[str]:
+    q = urlencode({"mbid": mbid, "topic": "picture", "name": "Kite Season"})
+    base = f"/api/libraries/{library}/artists"
+    # Not what asks MusicBrainz (names, bios, discography): no test asks a service outside.
+    return [f"{base}/one?{q}", f"{base}/art/sources?{q}"]
+
+
+async def test_every_reader_answers_with_the_folder_away_or_a_folder_gone(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """Part 5: the walk of every GET endpoint, with what each album and artist asks, answers
+    under 500 as it is, with an album's folder deleted between the list and the request, and
+    with the library's own folder away (an empty mount point)."""
+    away, _service, paths, items = await _a_world(aiohttp_client, tmp_path)
+    paths += items + _of_artist(away.source, KITE) + _of_artist(away.source, ROOF)
+    client, music = away.client, tmp_path / "music" / "old"
+    assert len(paths) > 150
+    stands = await _every(client, paths)
+    assert {p: s for p, s in stands.items() if s >= 500} == {}
+    # Several of what is asked for are answered, not all refused.
+    assert sum(1 for s in stands.values() if s == 200) > 60
+    shutil.rmtree(music / "Solo 2")
+    shutil.rmtree(music / PAIR[1])
+    gone = await _every(client, paths)
+    assert {p: s for p, s in gone.items() if s >= 500} == {}
+    music.rename(tmp_path / "music" / "unmounted")
+    music.mkdir()
+    empty = await _every(client, paths)
+    assert {p: s for p, s in empty.items() if s >= 500} == {}
+
+
+async def test_a_library_that_cant_be_read_is_listed_beside_the_other(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, _service, *_ = await _a_world(aiohttp_client, tmp_path)
+    real = away.client.app[SERVICE_KEY].libraries.__class__._shown
+    for broken in (away.source, away.home):
+
+        def shown(self: Any, row: Any, counts: bool = True, broken: int = broken) -> Any:
+            if row[0] == broken:
+                raise AssertionError
+            return real(self, row, counts)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(away.client.app[SERVICE_KEY].libraries.__class__, "_shown", shown)
+            answer = await away.client.get("/api/libraries")
+            body = await answer.json()
+            assert answer.status == 200
+        listed = {lib["id"]: lib for lib in body["libraries"]}
+        assert set(listed) == {away.source, away.home}
+        assert listed[broken]["error"] == LIBRARY_COULDNT
+        # What lists a library by another's own may fail with it: the others are listed.
+        assert len(listed) == 2 and listed[broken]["error"] == LIBRARY_COULDNT
+
+
+async def test_a_file_the_facts_cant_count_is_counted_as_unreadable(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away, service, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    at = f"/api/libraries/{away.source}/facts"
+    before = await (await away.client.get(at)).json()
+    conn = service.libraries.conn
+    conn.execute(
+        "UPDATE files SET extra = '[1]', tags = '5' WHERE folder = ? AND name LIKE '01%'",
+        (PAIR[0],),
+    )
+
+    service.facts.clear()
+    answer = await away.client.get(at)
+    assert answer.status == 200, await answer.text()
+    after = await answer.json()
+    assert after["tracks"] == before["tracks"]
+    assert after["unreadable"] >= before["unreadable"] + 1
+
+
+async def test_copies_that_cant_be_compared_are_listed_as_such_and_none_can_go(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, _service, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    duplicates = away.client.app[DUPLICATES_KEY]
+    at = f"/api/libraries/{away.source}/duplicates"
+    before = await (await away.client.get(at, params={"detail": "1"})).json()
+    assert [r["release"] for r in before["releases"]] == ["rel-a"]
+    real = DuplicateService._copy
+
+    def copy(self: Any, library: int, folder: str, *rest: Any) -> Any:
+        if folder == PAIR[1]:
+            raise AssertionError
+        return real(self, library, folder, *rest)
+
+    monkeypatch.setattr(DuplicateService, "_copy", copy)
+    duplicates._cache.clear()
+    answer = await away.client.get(at, params={"detail": "1"})
+    assert answer.status == 200
+    shown = (await answer.json())["releases"]
+    assert [r["release"] for r in shown] == ["rel-a"]
+    copies = {c["folder"]: c for c in shown[0]["copies"]}
+    assert set(copies) == set(PAIR)
+    assert all(c["why"] == COULDNT_COPIES for c in copies.values())
+    assert all(c["instead"] is None and c["among"] is None for c in copies.values())
+    # Nothing of it can be deleted: its plan is refused, in words, and the files are there.
+    plan = await away.client.post(
+        f"{at}/plan", json={"items": [{"folder": PAIR[1], "keep": PAIR[0], "move": False}]}
+    )
+    items = (await plan.json())["items"]
+    assert items[0]["why"] and "plan" not in items[0]
+    assert len(list((tmp_path / "music" / PAIR[1]).iterdir())) >= 3
+
+
+async def test_a_copy_whose_plan_fails_is_told_and_the_others_are_planned(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, _service, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    real = DuplicateService.plan
+
+    def plan(self: Any, library: Any, folder: str, *rest: Any) -> Any:
+        if folder == PAIR[1]:
+            raise AssertionError
+        return real(self, library, folder, *rest)
+
+    monkeypatch.setattr(DuplicateService, "plan", plan)
+    items = [
+        {"folder": PAIR[1], "keep": PAIR[0], "move": False},
+        {"folder": ELSE, "keep": FOLDERS[0], "move": False},
+    ]
+    answer = await away.client.post(
+        f"/api/libraries/{away.source}/duplicates/plan", json={"items": items}
+    )
+    assert answer.status == 200
+    said = (await answer.json())["items"]
+    assert said[0]["why"] == COULDNT_COPIES
+    assert said[1]["folder"] == ELSE and said[1]["why"] != COULDNT_COPIES
+
+
+async def test_what_the_index_kept_of_a_file_in_the_wrong_shape_takes_nothing_with_it(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """Part 1: a file's record that isn't the record the curator kept (an older version's, or
+    another type altogether) makes the file one that can't be read: every list answers, with
+    the other albums in it."""
+    away, service, paths, items = await _a_world(aiohttp_client, tmp_path, "inplace")
+    paths += items + _of_artist(1, KITE) + _of_artist(1, ROOF)
+    client, conn = away.client, service.libraries.conn
+    albums_at = "/api/libraries/1/albums"
+    shelf = {a["folder"] for a in (await (await client.get(albums_at)).json())["albums"]}
+    assert {PAIR[0], PAIR[1], ELSE, BROKEN} <= shelf
+    for column in ("tags", "extra", "images", "wrong", "format", "length", "played"):
+        for bad in ("[1]", "5", '"x"', '{"a": [1]}', "null"):
+            for folder in (PAIR[0], ELSE):
+                conn.execute(
+                    f"UPDATE files SET {column} = ? WHERE folder = ? AND name LIKE '01%'",
+                    (bad, folder),
+                )
+            service.libraries.stamps[1] = service.libraries.stamps.get(1, 0) + 1
+            service.facts.clear()
+            stands = await _every(client, paths)
+            assert {p: s for p, s in stands.items() if s >= 500} == {}, (column, bad)
+            got = {a["folder"] for a in (await (await client.get(albums_at)).json())["albums"]}
+            assert got == shelf, (column, bad)

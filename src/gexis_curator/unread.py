@@ -24,7 +24,7 @@ from typing import Any
 from aiohttp import web
 
 from . import faults, plays
-from .alone import aalone
+from .alone import aalone, alone
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .jobs import SCHEDULER_KEY, plain
 from .library import SERVICE_KEY, LibraryService, resolve
@@ -46,6 +46,14 @@ SETTING = "quarantine.folder"
 LONG = 60.0
 
 
+UNLOOKED = "The curator couldn’t look at this file. Its file is as it was."
+
+
+def _unlooked(f: Mapping[str, Any], _error: Exception) -> dict[str, Any]:
+    """A file that couldn't be looked at: told apart as one that can't be read."""
+    return {"kind": "file", "size": f.get("size") or 0, "why": UNLOOKED}
+
+
 def look_at(root: Path, f: Mapping[str, Any], again: bool, until: float) -> dict[str, Any]:
     """What is wrong with one file: as was found before, where it hasn't changed since, or
     looked at again. kind: "well" where it plays now, "gone", else plays.py's or faults.py's.
@@ -61,7 +69,7 @@ def look_at(root: Path, f: Mapping[str, Any], again: bool, until: float) -> dict
         stat = None
     same = stat is not None and (stat.st_size, stat.st_mtime_ns) == (f["size"], f["mtime_ns"])
     settled = f.get("looked", True)  # else only an earlier version judged it (_renew)
-    if same and not again and known and known["kind"] != "disk" and settled:
+    if same and not again and known and known.get("kind") != "disk" and settled:
         return {**known, "size": f["size"]}
     size = stat.st_size if stat is not None else f["size"]
     # One that wasn't played whole is judged as it was then: by its beginning and its end.
@@ -99,7 +107,15 @@ def look(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> list[d
     for n in sorted(range(len(files)), key=lambda n: files[n].get("played") or ""):
         f = files[n]
         out[n] = {"folder": f["folder"], "name": f["name"], "unread": f["unread"]}
-        out[n] |= look_at(root, f, again, until)
+        # One file that can't be looked at is listed as one, and the others are looked at.
+        out[n] |= alone(
+            partial(look_at, root, f, again, until),
+            partial(_unlooked, f),
+            log,
+            "A file couldn't be looked at",
+            f["folder"],
+            f["name"],
+        )
     return out
 
 

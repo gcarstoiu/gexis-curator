@@ -1132,7 +1132,7 @@ class Libraries:
             return was
 
         def says(w: Mapping[str, Any]) -> bool:
-            return bool(w["played"] or json.loads(w["wrong"] or "{}").get("left"))
+            return bool(w["played"] or (plays.wrong_of(w["wrong"]) or {}).get("left"))
 
         return [w for w in was if w["folder"] != folder or w["read_at"] < began[0] or says(w)]
 
@@ -1207,7 +1207,7 @@ class Libraries:
                 "length": length or 0,
                 "error": error,
                 "unread": error is not None,
-                "wrong": json.loads(wrong) if wrong else None,
+                "wrong": plays.wrong_of(wrong),
                 "played": played,
                 # Not so where what was found is to be looked at again.
                 "looked": bool(looked),
@@ -1578,7 +1578,7 @@ class Libraries:
             (library, folder),
         )
         found = [dict(zip(columns, row, strict=True)) for row in rows]
-        return [{**f, "tags": json.loads(f["tags"])} for f in found]
+        return [{**f, "tags": _kept_dict(f["tags"]) or {}} for f in found]
 
     def _follow(
         self, library: int, gone: str, into: int, folder: str, files: list[dict[str, Any]]
@@ -1685,6 +1685,7 @@ class Libraries:
         albums: dict[str, dict[str, Any]] = {}
         for folder, name, fmt, length, tags, images, front, error, extra, *known in rows:
             wrong, played, looked = known
+            kept_tags = _kept_dict(tags)
             album = albums.setdefault(
                 folder, {"folder": folder, "cover": covers.get(folder), "files": []}
             )
@@ -1693,12 +1694,13 @@ class Libraries:
                     "name": name,
                     "format": fmt,
                     "length": length,
-                    "tags": json.loads(tags),
+                    "tags": kept_tags if kept_tags is not None else {},
                     "images": images,
                     "front": bool(front),
-                    "error": error,
-                    "extra": json.loads(extra) if extra else None,
-                    "wrong": json.loads(wrong) if wrong else None,
+                    # Tags that can't be read from the index make a file one that can't be read.
+                    "error": error or (UNREAD_TAGS if kept_tags is None else None),
+                    "extra": _kept_dict(extra) if extra else None,
+                    "wrong": plays.wrong_of(wrong),
                     "played": played,
                     # Not so where what is wrong with it is to be looked at again.
                     "looked": bool(looked),
@@ -2209,6 +2211,18 @@ class LibraryService:
             }
             for f in self.folders
         ]
+
+
+UNREAD_TAGS = "Its tags can’t be read from what the curator kept. Check the library again."
+
+
+def _kept_dict(text: str | None) -> dict[str, Any] | None:
+    """What the index kept of a file as a record; None where it can't be read as one."""
+    try:
+        found = json.loads(text or "")
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) else None
 
 
 def _unread_library(row: tuple[Any, ...], counts: bool, _error: Exception) -> dict[str, Any]:

@@ -878,6 +878,24 @@ def carried(files: Sequence[Mapping[str, Any]], was: Sequence[Mapping[str, Any]]
     return out
 
 
+# What stands for a record of what is wrong with a file that can't be read: the file is told apart
+# as one that isn't known to play, and the others are read as they are.
+UNKNOWN = "What is known of this file can’t be read. Check the library again."
+
+
+def wrong_of(text: str | None) -> dict[str, Any] | None:
+    """What is wrong with a file, as the index kept it; None where nothing is, and a record of
+    a file that can't be told about where what was kept can't be read."""
+    if not text:
+        return None
+    try:
+        found = json.loads(text)
+    except ValueError:
+        return {"kind": "file", "why": UNKNOWN}
+    ok = isinstance(found, dict) and "kind" in found
+    return found if ok else {"kind": "file", "why": UNKNOWN}
+
+
 def _left_so(
     wrong: Mapping[str, Any] | None,
     was: Mapping[str, Any] | None,
@@ -887,7 +905,7 @@ def _left_so(
     as before. looked: the file, of which only the beginning and the end were looked at; what
     only playing it whole tells, in music as long as before, is kept until it is played again
     (unheard)."""
-    old = json.loads(was["wrong"]) if was is not None and was["wrong"] else {}
+    old = (wrong_of(was["wrong"]) if was is not None else None) or {}
     if was is None or not old.get("left"):
         return wrong
     if wrong:
@@ -909,7 +927,7 @@ class Known:
 
 
 def _of(row: Mapping[str, Any]) -> Known:
-    wrong = json.loads(row["wrong"]) if row["wrong"] else None
+    wrong = wrong_of(row["wrong"])
     return Known(wrong, row["played"], bool(row["looked"]))
 
 
