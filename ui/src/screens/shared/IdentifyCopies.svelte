@@ -7,7 +7,7 @@
   import { go } from '../../lib/router.svelte.js';
   import { albums } from '../../lib/albums.svelte.js';
   import { size } from '../../lib/applying.svelte.js';
-  import { besideLibrary, betterFor, chosen, copies, count, flagsOf, format, isUnsure, keepBoth, leaf, loadDuplicates, moving, named, pairsInIdentify, quality, trackLine, unsureLine, viewOf, writtenLine } from '../../lib/duplicates.svelte.js';
+  import { besideLibrary, betterFor, chosen, copies, count, flagsOf, format, isUncompared, isUnsure, keepBoth, leaf, loadDuplicates, moving, named, pairsInIdentify, quality, trackLine, unsureLine, viewOf, writtenLine } from '../../lib/duplicates.svelte.js';
   import CopyCards from './CopyCards.svelte';
   import ListWait from './ListWait.svelte';
   import DeleteCopies from './DeleteCopies.svelte';
@@ -84,6 +84,7 @@
   });
   /** @param {Release} r */
   function pairNote(r) {
+    if (isUncompared(r.copies)) return 'These folders are the same MusicBrainz release, but the curator couldn’t compare them. Their files are as they were, and none can be deleted.';
     const view = viewOf(r);
     const keep = view.cards.find((c) => !c.instead)?.copy ?? r.copies[0];
     const best = r.copies[0];
@@ -112,7 +113,7 @@
 </script>
 
 {#if copies.detail === null && copies.failed}
-  <ListWait line what="copies" failed again={() => loadDuplicates(true)} />
+  <ListWait line what="copies" path="/duplicates" failed again={() => loadDuplicates(true)} />
 {:else if copies.detail === null}
   <p class="cq-hint">Looking at each folder on the disk…</p>
 {:else if !beside.length && !pairs.length}

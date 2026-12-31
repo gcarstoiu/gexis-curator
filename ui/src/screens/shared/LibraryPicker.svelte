@@ -45,9 +45,9 @@
         {@const on = each.id === shownLibrary()?.id}
         <button type="button" role="radio" aria-checked={on ? 'true' : 'false'} class="cq-choice {on ? 'is-on' : ''}" onclick={() => pick(each.id)}
           ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px; min-width: 0;"
-            ><strong style="overflow-wrap: anywhere;">{each.name}</strong><span class="cq-hint"
+            ><strong style="overflow-wrap: anywhere;">{each.name}</strong>{#if each.error}<span class="cq-hint cq-warn">{each.error}</span>{:else}<span class="cq-hint"
               >{each.counts.albums} {each.counts.albums === 1 ? 'album' : 'albums'}{each.profile ? ` · ${each.profile.name}` : ''}</span
-            ></span
+            >{/if}</span
           ></button
         >
       {/each}

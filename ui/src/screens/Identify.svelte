@@ -22,6 +22,7 @@
   import { onMount, tick as settled, untrack } from 'svelte';
   import { api, isOk } from '../lib/api.js';
   import { say, failed, sentence } from '../lib/toast.svelte.js';
+  import { leftOutCouldnt } from '../lib/applying.svelte.js';
   import { go, openHere, route, stayHere } from '../lib/router.svelte.js';
   import { lib, current, shownLibrary, sourcesOf, identifyIn, latestCheck, when, settingsView, working } from '../lib/library.svelte.js';
   import { loadMoving, moving, sources } from '../lib/moving.svelte.js';
@@ -611,6 +612,7 @@
     const bad = results.find((x) => !isOk(x.status));
     if (bad) failed(bad, 'They weren’t started again');
     else say(`${results.map((x) => startedOf(x.data.job)).join(' · ')} · progress in Jobs`);
+    leftOutCouldnt(results.reduce((n, x) => n + (x.data?.couldnt ?? 0), 0));
     ticked = [];
     await Promise.all([loadFolders(), loadProposals(), pokeJobs()]);
   }
@@ -695,6 +697,7 @@
       return;
     }
     say([startedOf(result.data.job), leftSays(result.data.left_out ?? 0), thereSays(result.data.there ?? 0), result.data.going ? `${result.data.going.toLocaleString('en-GB')} ${result.data.going === 1 ? 'was' : 'were'} on ${result.data.going === 1 ? 'its' : 'their'} way already` : '', 'progress in Jobs'].filter(Boolean).join(' · '));
+    leftOutCouldnt(result.data.couldnt);
     ticked = [];
     await Promise.all([loadFolders(), loadProposals()]);
   }
@@ -1243,6 +1246,8 @@
         {/if}
       </div>
     {/if}
+    <!-- Without what is damaged, its chips and list are missing: said, not left out unsaid. -->
+    {#if damage.failed && !hurt}<ListWait line what="damaged music" path="/damage" failed again={loadDamage} />{/if}
     {#snippet chip(/** @type {string} */ id, /** @type {string} */ label, /** @type {string} */ color, /** @type {number} */ held)}
       {#if id === 'todo' || held || (['dupes', 'unread', ...OF_DAMAGED].includes(id) && filter === id)}
         <button type="button" class="id-chip {filter === id ? 'is-on' : ''}" style="--st: {color};" aria-pressed={filter === id ? 'true' : 'false'} onclick={() => ((filter = id), (openFolder = null))}

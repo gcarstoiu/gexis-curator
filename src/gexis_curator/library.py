@@ -2225,6 +2225,14 @@ def _kept_dict(text: str | None) -> dict[str, Any] | None:
     return found if isinstance(found, dict) else None
 
 
+def _id_or_none(row: tuple[Any, ...], at: int) -> int | None:
+    """A number a library's row holds, or None where it holds none."""
+    try:
+        return int(row[at]) if row[at] is not None else None
+    except IndexError, TypeError, ValueError:
+        return None
+
+
 def _unread_library(row: tuple[Any, ...], counts: bool, _error: Exception) -> dict[str, Any]:
     """A library whose row can't be read: its number and name, empty, and that it couldn't be."""
     library: dict[str, Any] = {
@@ -2237,9 +2245,10 @@ def _unread_library(row: tuple[Any, ...], counts: bool, _error: Exception) -> di
         "template": None,
         "id3": None,
         "favour": None,
-        "watched_for": None,
-        "every": None,
-        "source_for": None,
+        # Whose folder it is stays known, or the screens would list it as a library of its own.
+        "watched_for": _id_or_none(row, 10),
+        "every": _id_or_none(row, 11),
+        "source_for": _id_or_none(row, 12),
         "loose": "albums",
         "gone": False,
         "empty": False,

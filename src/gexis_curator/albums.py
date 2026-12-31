@@ -120,7 +120,6 @@ def listed(
         folder: str,
         summary: Mapping[str, Any],
         brief: Mapping[str, Any] | None,
-        bad: str | None = None,
     ) -> dict[str, Any]:
         first = (discs.get(folder) or [folder])[0]
         cover, added = covers.get(first, (None, None))
@@ -201,9 +200,55 @@ def listed(
         """Not left out of the list: the album is there, and says it couldn't be read."""
 
         def row(_: Exception) -> dict[str, Any]:
-            return album_row(
-                folder, {"title": folder, "files": summary.get("files", 0)}, None, COULDNT_SAYS
-            )
+            files = int(summary.get("files") or 0)
+            # What the screens read of every row, as of an album of which nothing is known.
+            blank = {
+                "title": folder,
+                "files": files,
+                "artist": "",
+                "formats": [],
+                "year": None,
+                "genre": "",
+                "seconds": 0,
+                "matched": False,
+                "embedded": 0,
+                "unreadable": files,
+                "wrong": 0,
+                "played": False,
+            }
+            # Made of nothing that can fail again: the fault that brought it here may be in
+            # anything album_row reads.
+            return {
+                "folder": folder,
+                **blank,
+                "words": None,
+                "cover_file": None,
+                "added": None,
+                "state": None,
+                "proposal": None,
+                "unwritten": None,
+                "place": "library",
+                "loose": False,
+                "hurt": 0,
+                "of": 0,
+                "discs": 0,
+                "strays": 0,
+                "split": 0,
+                "rename": False,
+                "to": None,
+                "unsure": False,
+                "beside": False,
+                "stays": None,
+                "edition": "",
+                "bare": False,
+                "twice": False,
+                "found": False,
+                "looked": None,
+                "analysed": None,
+                "asked": [],
+                "written": None,
+                "error": COULDNT_SAYS,
+            }
 
         return row
 

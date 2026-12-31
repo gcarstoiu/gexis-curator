@@ -14,13 +14,13 @@
 
 <div class="cp-copies">
   {#each view.cards as c (c.copy.folder)}
-    {@const kept = !c.instead}
+    {@const kept = !c.instead && !c.copy.couldnt}
     <button type="button" class="cp-copy {kept ? 'is-keep' : c.stays ? '' : 'is-del'}" aria-pressed={kept ? 'true' : 'false'} onclick={() => pick(release, c.copy.folder)}>
       <span class="cp-top"
         ><span class="cq-badge {kept ? 'cp-keep' : c.stays ? 'cp-stays' : 'cp-del'}">{kept ? 'Keep' : c.stays ? 'Can’t go' : 'Delete'}</span>{#if places}<span class="cq-chip">{c.copy.place === 'library' ? 'In Library' : 'In Identify'}</span>{/if}</span
       >
       <span class="cq-path cp-path">{c.copy.folder || 'The library’s own folder'}</span>
-      <span class="cp-facts">{facts(release, c.copy)}</span>
+      {#if !c.copy.couldnt}<span class="cp-facts">{facts(release, c.copy)}</span>{/if}
       {#if c.flags.length}
         <span class="cp-flags">{#each c.flags as f, i (i)}<span class={f.cls}>{f.text}</span>{/each}</span>
       {/if}

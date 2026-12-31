@@ -56,7 +56,7 @@
         <div class="cq-flow__end">
           <span class="gx-label">{copy ? 'Originals' : 'Old folder'}</span>
           <span class="cq-path cq-after">{source.folder}</span>
-          <span class="cq-hint">{held && !held.there ? 'The folder can’t be found. Check that it is still mounted, or let go of it above.' : held ? leftIn(held) : copy ? 'Never written to.' : 'What isn’t identified stays here.'}</span>
+          <span class="cq-hint">{held?.error ? held.error : held && !held.there ? 'The folder can’t be found. Check that it is still mounted, or let go of it above.' : held ? leftIn(held) : copy ? 'Never written to.' : 'What isn’t identified stays here.'}</span>
         </div>
         <span class="cq-flow__arrow" aria-hidden="true">→</span>
       {/if}
@@ -82,6 +82,9 @@
         <h2 class="cq-h2">{library.name}</h2>
         <button type="button" class="cq-btn cq-btn--quiet cq-warn" aria-label="Remove {library.name}" onclick={() => (sheet = { kind: 'remove', id: library.id })}>Remove</button>
       </div>
+      {#if library.error}
+        <p class="cq-hint cq-warn" style="margin: 0;" role="alert">{library.error}</p>
+      {:else}
       <SettingRow type="choice" label="Profile" value={library.profile?.name ?? 'None'} note={profileNote(library)} marks="N" onTap={() => (sheet = { kind: 'profile', id: library.id })} />
       {#each from.length ? from : [null] as source (source?.id ?? 0)}
         <SettingRow
@@ -104,6 +107,7 @@
         onTap={() => (sheet = { kind: 'watch', id: library.id })}
       />
       {#if library.watch?.unopened?.length}<p class="cq-hint cq-warn" style="margin: 0; overflow-wrap: anywhere;">{unopened(library.watch.unopened)}</p>{/if}
+      {/if}
     </div>
   {:else}
     {#if lib.loaded && !lib.failed}

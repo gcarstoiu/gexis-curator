@@ -7,6 +7,12 @@ import { fail } from './toast.svelte.js';
 
 /** @typedef {{ seq: number, subject: string, state: string, result: Record<string, any> | null, error: string | null, name?: string | null }} Unit */
 
+/** Albums the curator couldn't look at, left out of Use and said, in a message that stays: they are as they were. @param {number | undefined} n */
+export function leftOutCouldnt(n) {
+  if (!n) return;
+  fail([{ head: `${n.toLocaleString('en-GB')} left out:`, text: `the curator couldn’t work out ${n === 1 ? 'whether it can be used' : 'whether they can be used'}. ${n === 1 ? 'Its files are' : 'Their files are'} as they were. Identify ${n === 1 ? 'it' : 'them'} again, or use ${n === 1 ? 'it' : 'them'} one by one.` }]);
+}
+
 export const undo = $state({
   loaded: false,
   bytes: 0,

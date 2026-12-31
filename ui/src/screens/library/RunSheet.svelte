@@ -153,6 +153,9 @@
     const result = await asked;
     busy = false;
     if (!isOk(result.status)) return fail([{ head: `${name} didn’t start.`, text: why(result).text }], why(result).ref);
+    // Artists the service couldn't read are asked for no look-up: said, with the rest going on.
+    const unread = /** @type {string[]} */ (result.data.unread ?? []);
+    if (unread.length) fail([{ head: `${listed(unread)} couldn’t be read.`, text: 'Nothing was looked up for them. Their files are as they were; the others are being looked up.' }]);
     if (live) sawRun(live.job);
     found = null;
     key = `job:${result.data.job?.id}`;

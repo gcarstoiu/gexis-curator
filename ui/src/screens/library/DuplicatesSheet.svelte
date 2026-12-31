@@ -5,7 +5,7 @@
 <script>
   import { onMount } from 'svelte';
   import { size } from '../../lib/applying.svelte.js';
-  import { chosen, copies, count, inLibrary, isUnsure, keepBoth, loadDuplicates, viewOf } from '../../lib/duplicates.svelte.js';
+  import { chosen, copies, count, inLibrary, isUncompared, isUnsure, keepBoth, loadDuplicates, viewOf } from '../../lib/duplicates.svelte.js';
   import { onTop } from '../../lib/onTop.js';
   import CopyCards from '../shared/CopyCards.svelte';
   import ListWait from '../shared/ListWait.svelte';
@@ -23,11 +23,12 @@
   });
 
   const releases = $derived(copies.detail ? inLibrary(copies.detail).filter((r) => !only || r.copies.some((c) => only.has(c.folder))) : null);
-  const views = $derived((releases ?? []).map((r) => ({ release: r, view: viewOf(r) })));
+  const views = $derived((releases ?? []).map((r) => ({ release: r, view: viewOf(r), meta: [r.artist, r.year, r.media, r.copies.some((c) => c.couldnt) ? '' : count(r.tracks, 'track')].filter(Boolean).join(' · ') })));
   const items = $derived(views.flatMap((v) => v.view.items));
   const files = $derived(views.reduce((n, v) => n + v.view.files, 0));
   const bytes = $derived(views.reduce((n, v) => n + v.view.bytes, 0));
   const unsure = $derived((releases ?? []).some((r) => isUnsure(r.copies)));
+  const uncompared = $derived((releases ?? []).some((r) => isUncompared(r.copies)));
   const three = $derived((releases ?? []).some((r) => r.copies.length > 2));
 
   /** @param {import('../../lib/duplicates.svelte.js').Release} r */
@@ -53,10 +54,10 @@
     </div>
     <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
   </div>
-  {#if releases === null && copies.failed}<ListWait line what="copies" failed again={() => loadDuplicates(true)} />{/if}
+  {#if releases === null && copies.failed}<ListWait line what="copies" path="/duplicates" failed again={() => loadDuplicates(true)} />{/if}
   {#if releases?.length}
     <p class="cq-hint" style="margin: 0;">
-      The copy to keep is chosen for you: every track first, then lossless, then the higher resolution or bit rate. Tap the other copy to keep it instead.{unsure ? ' Where a file couldn’t be read, none is chosen to go until it can be: tap the one you want to keep.' : ''}{three ? ' Of three or more, tap each you want to keep.' : ''}
+      The copy to keep is chosen for you: every track first, then lossless, then the higher resolution or bit rate. Tap the other copy to keep it instead.{unsure ? ' Where a file couldn’t be read, none is chosen to go until it can be: tap the one you want to keep.' : ''}{three ? ' Of three or more, tap each you want to keep.' : ''}{uncompared ? ' A copy that couldn’t be compared is listed, and can’t be deleted.' : ''}
     </p>
   {/if}
   {#each views as v (v.release.release)}
@@ -64,9 +65,9 @@
       <div class="du-relhead">
         <div style="min-width: 0;">
           <span class="du-title">{v.release.title}</span>
-          <span class="du-meta">· {[v.release.artist, v.release.year, v.release.media, count(v.release.tracks, 'track')].filter(Boolean).join(' · ')}</span>
+          {#if v.meta}<span class="du-meta">· {v.meta}</span>{/if}
         </div>
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => keep(v.release)}>{v.release.copies.length === 2 ? 'Keep both' : `Keep all ${v.release.copies.length}`}</button>
+        <button type="button" class="cq-btn cq-btn--ghost" disabled={v.release.copies.some((c) => c.couldnt)} onclick={() => keep(v.release)}>{v.release.copies.length === 2 ? 'Keep both' : `Keep all ${v.release.copies.length}`}</button>
       </div>
       <CopyCards release={v.release} />
     </section>

@@ -83,8 +83,28 @@ export function answered(got) {
 // the reference of its entry in the log, said by the list it came for (ListWait's path).
 export const refused = $state({ path: '', text: '', kind: '' });
 
+// What each path was last answered with when the curator answered it, but not with the list:
+// the service's words (with its log reference for an unexpected failure), by path, so that a
+// list that couldn't be read says what it was told, and "didn't answer" is said only where
+// nothing came. Gone again once the same path is answered, or not at all.
+export const answers = $state(/** @type {Record<string, { status: number, text: string }>} */ ({}));
+const KEPT = 40;
+
+/** What was said when this path was last answered with a refusal or an error, whose path holds `path`. @param {string} path */
+export const answerTo = (path) => (path ? Object.entries(answers).find(([k]) => k.includes(path))?.[1] : undefined);
+
+/** What was said when exactly this path was last answered with a refusal or an error. @param {string} path */
+export const answerAt = (path) => answers[path];
+
 /** @param {string} path @param {number} status @param {Record<string, any>} data */
 export function refusal(path, status, data) {
+  if (status === 0 || (status >= 200 && status < 400)) delete answers[path];
+  else if (status >= 400 && status !== 401 && !isProxys(status)) {
+    delete answers[path];
+    const keys = Object.keys(answers);
+    if (keys.length >= KEPT) delete answers[keys[0]];
+    answers[path] = { status, text: typeof data?.message === 'string' ? data.message : '' };
+  }
   if (['room', 'records'].includes(data?.error) && typeof data.message === 'string') [refused.path, refused.text, refused.kind] = [path, data.message, 'storage'];
   else if (status >= 500 && typeof data?.message === 'string' && typeof data.ref === 'string') [refused.path, refused.text, refused.kind] = [path, data.message, 'error'];
   else if (status >= 200 && status < 300 && refused.path === path) [refused.path, refused.text, refused.kind] = ['', '', ''];

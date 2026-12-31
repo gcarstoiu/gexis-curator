@@ -30,6 +30,7 @@ export async function api(path, body, tag) {
   } catch {
     // The service couldn't be reached: status 0, which every caller treats as a failure.
     answered(false);
+    refusal(path, 0, {});
     return { status: 0, data: {} };
   }
   // A proxy in front of a curator that is down answers for it with these, or with a 404 for a
@@ -44,6 +45,7 @@ export async function api(path, body, tag) {
   } catch {
     // The answer broke off while it was read: it said nothing, which is not that there is none.
     if (maybeProxy) answered(false);
+    refusal(path, 0, {});
     return { status: 0, data: {} };
   }
   if (text) {
@@ -53,7 +55,10 @@ export async function api(path, body, tag) {
       // An answer that says it went well and can't be read broke off, or came by a proxy that
       // changed it: as if the service couldn't be reached, and not as an empty one, which the
       // lists would show as none (decision 0094). Another status is what counts.
-      if (response.status >= 200 && response.status < 300) return { status: 0, data: {} };
+      if (response.status >= 200 && response.status < 300) {
+        refusal(path, 0, {});
+        return { status: 0, data: {} };
+      }
     }
   }
   if (maybeProxy) answered(isCurators(data));

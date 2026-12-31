@@ -9,6 +9,7 @@
   import { damage, loadDamage, GRADES, chooseLevel, chooseFor, outcome, broken } from '../../lib/damage.svelte.js';
   import { mmss } from '../../lib/tags.js';
   import QuarantineSheet from '../shared/QuarantineSheet.svelte';
+  import { answerTo } from '../../lib/live.svelte.js';
 
   /** @typedef {import('../../lib/damage.svelte.js').DamagedAlbum} DamagedAlbum */
   /** @typedef {import('../../lib/damage.svelte.js').DamagedFile} DamagedFile */
@@ -18,6 +19,8 @@
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
   const count = (/** @type {number} */ x, /** @type {string} */ one) => `${n(x)} ${x === 1 ? one : one + 's'}`;
   const data = $derived(damage.library === library ? damage.data : null);
+  // What the curator said where it answered, but not with the figures.
+  const told = $derived(answerTo('/damage'));
   const goes = $derived(data?.goes ?? null);
   const Goes = $derived(goes === 'move' ? 'Move' : 'Copy');
   const gone = $derived(goes === 'move' ? 'moved' : 'copied');
@@ -136,7 +139,7 @@
 </script>
 
 {#if !data}
-  <p class="cq-hint" role="status" style="margin: 0;">{damage.failed ? 'What is damaged couldn’t be read.' : 'Reading what is damaged…'}</p>
+  <p class="cq-hint" role="status" style="margin: 0;">{damage.failed ? `What is damaged couldn’t be read. ${told ? (told.text ? told.text.charAt(0).toUpperCase() + told.text.slice(1) : 'The curator answered, but not with it.') : 'The curator didn’t answer.'}` : 'Reading what is damaged…'}</p>
   {#if damage.failed}<div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={loadDamage}>Try again</button></div>{/if}
 {:else}
   <div class="dm-top">

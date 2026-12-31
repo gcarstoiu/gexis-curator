@@ -19,7 +19,7 @@ import { readStored, writeStored } from './stored.js';
  *   players: string[], player_names: string[], favour: string | null, id3: string, template: string | null,
  *   set_by: number | null, several: Several,
  *   counts: { albums: number, files: number, bytes: number, stale?: number, wrong?: number }, profile: { id: number, name: string } | null,
- *   empty?: boolean, gone?: boolean, watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null, own?: string,
+ *   empty?: boolean, gone?: boolean, error?: string, watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null, own?: string,
  *   loose: import('./loose.svelte.js').Way }} Library
  * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null, unopened?: string[] }} Watch
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,

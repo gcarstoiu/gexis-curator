@@ -54,7 +54,7 @@
 </p>
 <div class="fs-lab"><span class="cq-label">The players that read it</span><span class="cq-hint">Tags are written so every ticked player reads them. Gexis Player reads its library through Lyrion.</span></div>
 {#if !players.loaded}
-  <ListWait line what="players" failed={players.failed} again={loadPlayers} />
+  <ListWait line what="players" path="/api/players" failed={players.failed} again={loadPlayers} />
 {:else}
   <div class="cq-checks" role="group" aria-label="Players that read it">
     {#each players.offered as p (p.id)}

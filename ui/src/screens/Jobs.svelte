@@ -12,7 +12,7 @@
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { go } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
-  import { lib, shownLibrary, showLibrary, identifyIn } from '../lib/library.svelte.js';
+  import { lib, shownLibrary, showLibrary, identifyIn, pokeJobs } from '../lib/library.svelte.js';
   import { undo, loadUndo, undoJob, jobReport, albumName, OWNER, stayedTiles } from '../lib/applying.svelte.js';
   import {
     jobsView, jobGroups, groupTitle, groupLine, groupStamp, groupTroubled, chain, cancelGroup,
@@ -24,6 +24,7 @@
   import { change } from './home/home.js';
   import { actionOf, runOfJob } from '../lib/runs.svelte.js';
   import RunCame from './shared/RunCame.svelte';
+  import ListWait from './shared/ListWait.svelte';
   import HealthCame from './shared/HealthCame.svelte';
 
   /** @typedef {import('../lib/library.svelte.js').Job} Job */
@@ -513,6 +514,9 @@
     {/if}
   </div>
 
+  {#if !lib.jobsLoaded}
+    <ListWait what="list of jobs" path="/api/jobs" failed={lib.jobsAsked} again={pokeJobs} />
+  {/if}
   {#if lib.jobsLoaded && !sections.length}
     <section class="cq-card">
       <h2 class="cq-h2">Nothing runs now</h2>

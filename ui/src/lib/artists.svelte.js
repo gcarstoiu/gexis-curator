@@ -12,7 +12,7 @@ import { loadProfiles, profileQuery } from './profiles.svelte.js';
  * @typedef {{ name: string, own: boolean }} First The picture in an artist's folder players look for first, and whether it is the user's.
  * @typedef {{ mbid: string, name: string, folder: string | null, albums: string[], shared?: string[], shown?: string[], wrote?: string[],
  *   has: string[], own?: string[], first?: First | null, id: number | null,
- *   state: string | null, detail: { facts?: Record<string, string>, picture?: Found, background?: Found,
+ *   state: string | null, error?: string, detail: { facts?: Record<string, string>, picture?: Found, background?: Found,
  *   bio?: Bio, bios?: Bio[], written?: { name: string, sha256: string }[], written_in?: string | null, former?: { name: string, folder: string }[],
  *   replaced?: { name: string, folder: string }[], skipped?: string[],
  *   write_error?: string | null, changed_since?: string[], waiting?: Topic[] } | null,

@@ -116,6 +116,15 @@ export function loudnessLine(t) {
   return parts.join(' · ');
 }
 
+/** What a file's tags hold that can't be shown: said as it is, and left as it is. @param {string[] | undefined} fields */
+export function unshownLine(fields) {
+  const names = [...new Set((fields ?? []).map((f) => LABELS[f] ?? f))];
+  if (!names.length) return '';
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  const said = list.charAt(0).toLocaleUpperCase() + list.slice(1);
+  return `${said} can’t be shown: kept as ${names.length > 1 ? 'they are' : 'it is'}.`;
+}
+
 /** The one value every file shares, else null (and whether they differ). @param {Record<string, any>[]} all @param {string} field */
 export function shared(all, field) {
   const values = [...new Set(all.map((t) => (t[field] === undefined || t[field] === null ? '' : String(t[field]))))];

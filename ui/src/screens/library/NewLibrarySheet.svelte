@@ -133,7 +133,7 @@
         <p class="cq-sub" style="margin: 0;">
           Start from a profile. It says how the files are tagged and named, for which players, and what is looked up. Everything it sets can be changed later, in Settings → Profiles, for every library that uses it.
         </p>
-        {#if !profiles.loaded}<ListWait line what="profiles" failed={profiles.failed} again={read} />{/if}
+        {#if !profiles.loaded}<ListWait line what="profiles" path="/profiles" failed={profiles.failed} again={read} />{/if}
         <div class="cq-stack" role="radiogroup" aria-label="Profile" style="gap: 10px;">
           {#each profiles.list as p (p.id)}
             {@const on = p.id === chosen}

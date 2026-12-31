@@ -1338,6 +1338,8 @@ def _shown(service: DuplicateService, library: Mapping[str, Any], detail: bool) 
                 "silent": sorted(c.silent.values()),
                 "unsure": c.unsure,
                 "how": c.how if c.place == "identify" else None,
+                # Whether it couldn't be compared with the others: it is listed, and can't go.
+                "couldnt": bool(c.couldnt),
             }
             if detail:
                 disk = disks.get(c.folder)
@@ -1372,7 +1374,29 @@ def _shown(service: DuplicateService, library: Mapping[str, Any], detail: bool) 
         """Its folders are listed, and none can go."""
 
         def stand(_: Exception) -> dict[str, Any]:
-            copies = [{"folder": c.folder, "place": c.place, "why": COULDNT} for c in r.copies]
+            copies: list[dict[str, Any]] = [
+                {
+                    "folder": c.folder,
+                    "place": c.place,
+                    "instead": None,
+                    "among": None,
+                    "beside": None,
+                    "formats": [],
+                    "lossless": False,
+                    "depth": 0,
+                    "rate": 0,
+                    "kbps": 0,
+                    "tracks": 0,
+                    "missing": [],
+                    "silent": [],
+                    "unsure": [],
+                    "how": None,
+                    "couldnt": True,
+                    "why": COULDNT,
+                    "unkeepable": COULDNT,
+                }
+                for c in r.copies
+            ]
             return {"release": r.release, **r.about, "tracks": r.total, "copies": copies}
 
         return stand

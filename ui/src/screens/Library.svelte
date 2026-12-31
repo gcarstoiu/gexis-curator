@@ -31,7 +31,7 @@
   import { andList } from '../lib/players.svelte.js';
   import { match, region } from '../lib/matching.svelte.js';
   import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, coverShown, coverMissed, status, hurtOf } from '../lib/albums.svelte.js';
-  import { releaseFacts, LABELS, audioLine, loudnessLine, mmss, showDate } from '../lib/tags.js';
+  import { releaseFacts, LABELS, audioLine, loudnessLine, mmss, showDate, unshownLine } from '../lib/tags.js';
   import { shownLyrics } from '../lib/lyrics.svelte.js';
   import FilterBar from './library/FilterBar.svelte';
   import ActionPanel from './library/ActionPanel.svelte';
@@ -295,7 +295,7 @@
   }
   /** @param {Album} a */
   function meta(a) {
-    return [a.artist || 'No artist tag', a.year].filter(Boolean).join(' · ');
+    return [a.artist || (a.error ? '' : 'No artist tag'), a.year].filter(Boolean).join(' · ');
   }
   const artists = $derived(new Set(identified.filter((a) => a.artist && !byVarious(a)).flatMap((a) => creditedOf(a).map((c) => keyOf(c, whoOf)))).size);
   const checkedAt = $derived(check?.finished ?? lib.report?.created ?? null);
@@ -656,7 +656,7 @@
 {#if artistOpen}
   <div class="cq-page" style="max-width: none;">
     {#if renewed}<div class="lb-runs">{@render refreshChip()}</div>{/if}
-    {#if here && artistInfo.library !== library?.id}<ListWait line what="artists’ pictures" failed={artistInfo.failed} again={loadArtists} />{/if}
+    {#if here && artistInfo.library !== library?.id}<ListWait line what="artists’ pictures" path="/artists" failed={artistInfo.failed} again={loadArtists} />{/if}
     {#if here}
       <ArtistPage
         name={artistOpen}
@@ -685,7 +685,7 @@
       <div class="rl-main">
         <div class="cq-stack" style="gap: 6px;">
           <h1 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{titled(album)}</h1>
-          {#if credited.length > 1}<AlbumArtists folder={album?.folder ?? ''} title={album?.title ?? ''} part="credits" open={byArtist} />{:else if album.artist}<button type="button" class="lb-artistlink" onclick={() => byArtist()}>{album.artist}</button>{:else}<span class="cq-hint">No artist tag</span>{/if}
+          {#if credited.length > 1}<AlbumArtists folder={album?.folder ?? ''} title={album?.title ?? ''} part="credits" open={byArtist} />{:else if album.artist}<button type="button" class="lb-artistlink" onclick={() => byArtist()}>{album.artist}</button>{:else if !album.error}<span class="cq-hint">No artist tag</span>{/if}
           <span class="cq-hint" style="overflow-wrap: anywhere;">{[album.year, album.genre, count(album.files, 'track'), minutes(album.seconds), album.formats.join(', ')].filter(Boolean).join(' · ')}</span>
         </div>
         <div class="cq-stack" style="gap: 6px;">
@@ -696,6 +696,7 @@
           {#if silent.length > 3}<span class="cq-hint cq-warn">and {count(silent.length - 3, 'more file')} that {silent.length === 4 ? 'doesn’t' : 'don’t'} play.</span>{/if}
         </div>
         {#if credited.length > 1}<AlbumArtists folder={album?.folder ?? ''} title={album?.title ?? ''} part="shown" open={byArtist} />{/if}
+        {#if !album.error}
         {#if actions.length}
           <div class="cq-actions">
             {#each actions as b, i (b.label)}
@@ -716,10 +717,11 @@
           </div>
           <p class="cq-hint" style="margin: 0;">Each writes what it finds for this album, and shows it; the health check writes nothing. Changes, below, can undo it.</p>
         </div>
+        {/if}
         <AlbumChanges folder={album?.folder ?? ''} title={album?.title ?? ''} />
         <div class="cq-stack" style="gap: 2px;">
           <span class="gx-label">Tracks · {album.files}</span>
-          {#if !detail}<ListWait line what="tracks" failed={tracksLost} again={() => album && readTracks(album.folder)} />{/if}
+          {#if !detail}<ListWait line what="tracks" path="/album?" failed={tracksLost} again={() => album && readTracks(album.folder)} />{/if}
           <div class="lb-trkhead" aria-hidden="true"><span>No.</span><span>Title · moods</span><span>BPM</span><span class="lb-key">Key</span><span title="Lyrics">Ly</span><span class="lb-len">Time</span></div>
           <div class="lb-tracks">
             {#each tracks as t (t.name)}
@@ -738,6 +740,7 @@
                     <dl class="cq-facts">
                       {#each everyTag(t.file) as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
                     </dl>
+                    {#if t.file.unshown?.length}<p class="cq-hint cq-warn" style="margin: 0;">{unshownLine(t.file.unshown)}</p>{/if}
                     <!-- Those the track shows as having: in a file beside it, else in its tags. -->
                     {#if t.file.words}
                       <span class="gx-label">Lyrics</span>
@@ -748,7 +751,7 @@
                       <p class="lb-lyrics">{shownLyrics(String(t.file.tags.lyrics))}</p>
                     {/if}
                   {:else}
-                    <ListWait line what="tags" failed={tagsLost || release?.folder === album.folder} again={() => album && readTags(album.folder)} />
+                    <ListWait line what="tags" path="/album/tags" failed={tagsLost || release?.folder === album.folder} again={() => album && readTags(album.folder)} />
                   {/if}
                   <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={() => album && (editing = { folder: album.folder, browse: false, track: t.name })}>Edit this track</button></div>
                 </div>
@@ -949,7 +952,7 @@
                       {@render markOf(a)}
                       {#if w}<span class="lb-why">{w}</span>{/if}
                     </span>
-                    <span class="lb-c">{a.artist || 'No artist tag'}</span>
+                    <span class="lb-c">{a.artist || (a.error ? '' : 'No artist tag')}</span>
                     <span class="lb-c lb-num">{a.year ?? '—'}</span>
                     <span class="lb-c">{a.genre || '—'}</span>
                     <span class="lb-c lb-num">{a.files}</span>

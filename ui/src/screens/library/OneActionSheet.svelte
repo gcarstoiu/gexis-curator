@@ -169,23 +169,23 @@
     } else if (action === 'clean') {
       found = { lead: `${count(clearing.length, 'old tag')} removed from ${count(result.written ?? 0, 'file')}: ${clearing.map((t) => t.name).join(', ')}.`, head: [], rows: [], more: '' };
     } else if (action === 'sound') {
-      const got = await albumSound(library, folder);
+      const { sound: got, error } = await albumSound(library, folder);
       const tracks = /** @type {any[]} */ (got?.tracks ?? []);
       found = {
         lead: `Written into ${count(result.written ?? 0, 'file')}: worked out here from the music. No outside service.`,
         head: ['Track', 'Tempo and key', 'Moods'],
         rows: tracks.slice(0, 4).map((t) => (t.skipped ? { a: track(t.file), b: t.skipped === 'long' ? 'Longer than 40 minutes: not analysed' : 'Couldn’t be analysed', c: '' } : { a: track(t.file), b: `${t.bpm} BPM · ${t.key}`, c: t.moods.length ? t.moods.map((/** @type {{ name: string }} */ m) => m.name).join(', ') : got.models ? 'no mood' : 'moods need the models' })),
-        more: tracks.length > 4 ? `and ${count(tracks.length - 4, 'track')} more` : '',
+        more: error ? `What it found can’t be shown here. ${error}` : tracks.length > 4 ? `and ${count(tracks.length - 4, 'track')} more` : '',
       };
     } else {
-      const got = await albumLyrics(library, folder);
+      const { lyrics: got, error } = await albumLyrics(library, folder);
       const tracks = Object.entries(/** @type {Record<string, { state: string }>} */ (got?.tracks ?? {}));
       const added = tracks.filter(([, t]) => ['synced', 'plain'].includes(t.state));
       found = {
-        lead: `Written. Looked up on LRCLIB for its ${count(tracks.length, 'track')}: ${added.length} found, ${tracks.filter(([, t]) => t.state === 'synced').length} of them synced.`,
+        lead: error ? 'Written.' : `Written. Looked up on LRCLIB for its ${count(tracks.length, 'track')}: ${added.length} found, ${tracks.filter(([, t]) => t.state === 'synced').length} of them synced.`,
         head: ['Track', 'Found', ''],
         rows: tracks.slice(0, 6).map(([file, t]) => ({ a: track(file), b: LOOKED[t.state] ?? t.state, c: '', cls: ['synced', 'plain'].includes(t.state) ? '' : 'is-quiet' })),
-        more: tracks.length > 6 ? `and ${count(tracks.length - 6, 'track')} more` : '',
+        more: error ? `What it found can’t be shown here. ${error}` : tracks.length > 6 ? `and ${count(tracks.length - 6, 'track')} more` : '',
       };
     }
     phase = 'shown';
