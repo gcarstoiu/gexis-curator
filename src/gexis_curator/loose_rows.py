@@ -444,6 +444,22 @@ class LooseBook:
             "by": self._by(library, str(found["folder"]), heard, fresh, home),
         }
 
+    def kept(self, found: dict[str, Any], detail: Mapping[str, Any]) -> dict[str, Any]:
+        """summed, for after files were written or put back: an error there doesn't make what
+        was done look undone; the folder is kept as one whose groups couldn't be worked out."""
+
+        def broken(_: Exception) -> dict[str, Any]:
+            return {"again": True, "broken": BROKEN}
+
+        return alone(
+            lambda: self.summed(found, detail),
+            broken,
+            log,
+            "A mixed folder's rows couldn't be worked out",
+            found["library"],
+            found["folder"],
+        )
+
     def _stay(self, detail: Mapping[str, Any]) -> set[str]:
         """The second files of what is on its way, which stay where they are."""
         jobs = set(self.asked(detail))

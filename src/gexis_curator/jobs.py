@@ -1424,7 +1424,7 @@ class Scheduler:
         """A unit's entry: its subject by number, never by name. also: what else it names."""
         if not log.isEnabledFor(level):
             return
-        what, fields, names = self.about(job, subject)
+        what, fields, names = self._about(job, subject)
         log.log(
             level,
             "Job %d (%s), %s: " + text,
@@ -1477,7 +1477,7 @@ class Scheduler:
         for why, n, subject in self.jobs.failed_for(number) if units["failed"] else ():
             whys.append(f"{n} failed: {why}")
             # What a reason may name of its album is blanked, as in the album's own entry.
-            names += self.about(job, subject)[2]
+            names += self._about(job, subject)[2]
         log.log(
             logging.WARNING if whys or units["failed"] else logging.INFO,
             "Job %d finished: %s, %s%s%s",
@@ -1781,12 +1781,43 @@ class Scheduler:
             return True
         if self._taken(number, job, subject):
             return False
-        return not job["params"].get("find") or not self.held(job, subject)
+        # What can't be told of one album doesn't hold the job: its unit is taken up, and fails
+        # with its own words if it must.
+        return not job["params"].get("find") or not alone(
+            lambda: self.held(job, subject),
+            lambda _: False,
+            log,
+            "A job's album couldn't be asked",
+            job["id"],
+            subject,
+        )
+
+    def _about(self, job: dict[str, Any], subject: str) -> tuple[str, dict[str, int], list[str]]:
+        """What the log says of a unit's album, or of nothing where that can't be worked out."""
+        return alone(
+            lambda: self.about(job, subject),
+            lambda _: ("a unit", {}, []),
+            log,
+            "A unit couldn't be named",
+            job["id"],
+            subject,
+        )
+
+    def _at(self, job: dict[str, Any], subject: str) -> list[tuple[str, str]]:
+        """The folders a unit is on, none where that can't be worked out."""
+        return alone(
+            lambda: self.at_now(job, subject),
+            lambda _: [],
+            log,
+            "A unit's folders couldn't be told",
+            job["id"],
+            subject,
+        )
 
     def _taken(self, number: int, job: dict[str, Any], subject: str) -> bool:
         """Whether a unit of another job is on a unit's album."""
         others = any(who != number for who in self.on.values())
-        return others and any(self.on.get(at, number) != number for at in self.at_now(job, subject))
+        return others and any(self.on.get(at, number) != number for at in self._at(job, subject))
 
     async def _wait_for(self, number: int, job: dict[str, Any], unit: tuple[int, str]) -> None:
         """Every album left is one something else is on: looked at again once one is let go.
@@ -1826,7 +1857,7 @@ class Scheduler:
             self.freed.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.freed.wait(), timeout=2)
-        mine = [at for at in self.at_now(job, subject) if at not in self.on]
+        mine = [at for at in self._at(job, subject) if at not in self.on]
         self.on.update(dict.fromkeys(mine, number))
         try:
             yield
@@ -1888,7 +1919,7 @@ class Scheduler:
         where any would fail by the same, the job's."""
         if (why := trouble(error)) is not None:
             raise Trouble(why) from error
-        extra = {"job": number, **_library_of(job), "names": self.about(job, subject)[2]}
+        extra = {"job": number, **_library_of(job), "names": self._about(job, subject)[2]}
         log.exception("Job %d: a unit couldn't be done", number, extra=extra)
         return _in_words(error)
 
@@ -1972,7 +2003,7 @@ class Scheduler:
                 "Job %d: a result couldn't be kept (%s)",
                 number,
                 ref,
-                extra={"job": number, "ref": ref, "names": self.about(job, subject)[2]},
+                extra={"job": number, "ref": ref, "names": self._about(job, subject)[2]},
             )
             outcome, detail = "failed", _unkept(job, ref)
         return outcome, detail
