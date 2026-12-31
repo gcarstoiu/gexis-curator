@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Pause and Cancel end a file that a worker has been reading for long, at once, and nothing else."""
+"""Pause and Cancel end a file that a worker has been reading for long, and nothing else."""
 
 import asyncio
 import time
