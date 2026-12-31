@@ -65,7 +65,7 @@ from .body import (
 )
 from .checks import LOSSLESS, describe
 from .choosing import there
-from .counting import tally
+from .counting import BROKEN_SAYS, tally
 from .db import whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain, vanished
 from .keys import KeyService
@@ -3048,7 +3048,8 @@ def _matched(
                 # Why it wasn't found, written or edited, the last time it was tried.
                 "error": detail.get("error")
                 or detail.get("apply_error")
-                or detail.get("edit_error"),
+                or detail.get("edit_error")
+                or (BROKEN_SAYS if (detail.get("loose") or {}).get("broken") else None),
                 # Why the release picked last wasn't looked up, or the folder not looked at again:
                 # it is as it was before.
                 "pick_failed": _in_words(detail.get("pick_error")),
