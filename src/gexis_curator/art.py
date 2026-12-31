@@ -54,6 +54,7 @@ from .artists import (
     IMAGE_HOSTS,
     LARGEST,
     NO_BIO,
+    UNREAD,
     WIDTH,
     WIKIDATA,
     _musicbrainz,
@@ -798,6 +799,8 @@ def _artist(request: web.Request, mbid: str) -> dict[str, Any] | web.Response:
     entry = album_artists(service.credited(library["id"])).get(mbid)
     if entry is None:
         return refuse("not found", NO_ARTIST, 404)
+    if entry.get("error"):
+        return refuse("unread", UNREAD, 409)
     return {"library": library, "entry": entry}
 
 

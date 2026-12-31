@@ -15,6 +15,12 @@ from pathlib import Path
 from .logs import parts_of
 from .trouble import trouble
 
+
+class Said(Exception):
+    """An error whose message is words for the user: a job's unit or a request that fails with
+    it says it as it is, with no name of an exception before it."""
+
+
 # How many different faults are remembered as told; past that, all are told again.
 KEPT = 256
 _PACKAGE = Path(__file__).resolve().parent

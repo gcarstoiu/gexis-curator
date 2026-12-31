@@ -38,6 +38,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
@@ -45,6 +46,8 @@ from urllib.parse import quote
 from aiohttp import ClientError, ClientTimeout, web
 
 from . import fanart, fresh, one_go, theaudiodb
+from .alone import Said
+from .alone import alone as contained
 from .answers import worked_out
 from .body import NO_ARTIST, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse
 from .checks import credits, release_of
@@ -97,13 +100,20 @@ def standing(here: Path, names: Sequence[str] = FILES) -> list[str]:
     return sorted(found, key=lambda n: (FILES.index(str(stands_for(n))), stands_for(n) != n, n))
 
 
-def _has(root: Path, entries: list[tuple[str, dict[str, Any]]]) -> dict[str, list[str]]:
-    """Which of the artist files each artist's folder has now."""
-    out = {}
+def _has(root: Path, entries: list[tuple[str, dict[str, Any]]]) -> dict[str, list[str] | None]:
+    """Which of the artist files each artist's folder has now; None where that can't be told,
+    which is not the same as none."""
+    out: dict[str, list[str] | None] = {}
     for _, entry in entries:
         if folder := entry["folder"]:
-            there = {stands_for(name) for name in standing(root / folder)}
-            out[folder] = [f for f in FILES if f in there]
+
+            def has_there(at: str = folder) -> list[str] | None:
+                there = {stands_for(name) for name in standing(root / at)}
+                return [f for f in FILES if f in there]
+
+            out[folder] = contained(
+                has_there, lambda _: None, log, "An artist's folder couldn't be looked at", folder
+            )
     return out
 
 
@@ -127,7 +137,9 @@ def wanted_of(listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         a
         for a in listed
-        if not (set(PICTURES) <= set(a["has"]) and NFO in a["has"])
+        # One that couldn't be read is asked for by no one: it is told apart (unread_of).
+        if not a.get("error")
+        and not (set(PICTURES) <= set(a["has"]) and NFO in a["has"])
         and (
             a["state"] not in ("found", "written", "writing", "dismissed", "kept")
             or (a["state"] == "written" and not looked(a.get("detail")))
@@ -1298,6 +1310,39 @@ def joined(
     return list(out.values())
 
 
+UNREAD = (
+    "The curator couldn’t read this artist’s albums. Their files are as they were, and nothing is "
+    "looked up or written for it."
+)
+_UNREAD = "unread:"
+
+
+def unread_key(folder: str) -> str:
+    """What stands for the artist of an album whose credits couldn't be read."""
+    return _UNREAD + folder
+
+
+def _unread_artist(mbid: str, albums: list[str]) -> dict[str, Any]:
+    """An artist that can't be read: listed with its albums, and says so; nothing is looked up
+    for it or written for it."""
+    name = mbid.removeprefix(_UNREAD).rsplit("/", 1)[-1] if mbid.startswith(_UNREAD) else mbid
+    return {
+        "mbid": mbid,
+        "name": name,
+        "albums": albums,
+        "shared": [],
+        "folder": None,
+        "error": UNREAD,
+    }
+
+
+def readable(entry: Mapping[str, Any]) -> Mapping[str, Any]:
+    """An artist's entry, for something that writes: said, not written, where it can't be read."""
+    if entry.get("error"):
+        raise Said(UNREAD)
+    return entry
+
+
 def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     """Each album artist with a MusicBrainz artist: its name, its albums, those credited to
     other artists too ("shared", decision 0080), and its own folder (None without one). An
@@ -1308,16 +1353,18 @@ def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, An
     not identified yet, or one by someone else, kept many artists from having any (rc.29
     findings). Without one, it is the one folder holding its albums and no one else's."""
     by_artist: dict[str, dict[str, Any]] = {}
+    out: dict[str, dict[str, Any]] = {}
     by_parent: dict[str, set[str]] = defaultdict(set)
     music = {str(album["folder"]) for album in albums}
-    for album in albums:
+
+    def add(album: Mapping[str, Any]) -> None:
         credited = album["credits"]
         parent = str(PurePosixPath(album["folder"]).parent)
         parent = "" if parent == "." else parent
         owner = credited[0][0] if credited else ""
         by_parent[parent].add(owner)
         if not owner or owner == VARIOUS_ARTISTS:
-            continue
+            return
         for n, (mbid, name) in enumerate(credited):
             if mbid == VARIOUS_ARTISTS:
                 continue
@@ -1346,6 +1393,24 @@ def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, An
                 entry["parents"][parent] += 1
             elif n == 0:
                 entry["top"] = True
+
+    def unread_album(album: Mapping[str, Any]) -> Callable[[Exception], None]:
+        """An album whose credits can't be read stands as an artist that can't be read."""
+
+        def stand(_: Exception) -> None:
+            folder = str(album.get("folder"))
+            out[unread_key(folder)] = _unread_artist(unread_key(folder), [folder])
+
+        return stand
+
+    for album in albums:
+        contained(
+            partial(add, album),
+            unread_album(album),
+            log,
+            "An album's artists couldn't be read",
+            album.get("folder") or "",
+        )
     named: dict[str, list[tuple[int, str]]] = defaultdict(list)
     for mbid, entry in by_artist.items():
         names = entry.pop("names") - {""}
@@ -1359,8 +1424,8 @@ def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, An
         for parent, claims in named.items()
         if len(claims) == 1 or max(claims)[0] > sorted(claims)[-2][0]
     }
-    out = {}
-    for mbid, entry in by_artist.items():
+
+    def made(mbid: str, entry: dict[str, Any]) -> dict[str, Any]:
         parents = entry.pop("parents")
         spread = len(parents) + bool(entry.pop("top", False)) > 1
         mine = [p for p in parents if whose.get(p) == mbid]
@@ -1375,7 +1440,19 @@ def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, An
         # Without a name of its own, by its album's, which is of all that are on it.
         entry["name"] = best(alone(entry["spelt"])) or entry.pop("with_others", "")
         entry.pop("with_others", None)
-        out[mbid] = entry
+        return entry
+
+    def unread_artist(mbid: str, entry: Mapping[str, Any]) -> Callable[[Exception], dict[str, Any]]:
+        return lambda _: _unread_artist(mbid, list(entry.get("albums") or []))
+
+    for mbid, entry in by_artist.items():
+        out[mbid] = contained(
+            partial(made, mbid, entry),
+            unread_artist(mbid, entry),
+            log,
+            "An artist couldn't be worked out",
+            mbid,
+        )
     return out
 
 
@@ -1447,7 +1524,10 @@ class ArtistService:
     ) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, Any]]:
         found = self.artists.all(library["id"], texts=False)
         artists = album_artists(self.credited(library["id"]))
-        for mbid, entry in artists.items():
+
+        def spelled(mbid: str, entry: dict[str, Any]) -> None:
+            if entry.get("error"):
+                return
             # As MusicBrainz writes it, where an album does, or where none names it.
             known = str(((found.get(mbid) or {}).get("detail", {}).get("facts") or {}).get("name"))
             known = "" if known == "None" else known
@@ -1465,8 +1545,26 @@ class ArtistService:
                         spelt.items(), key=lambda w: (w[0] != entry["name"], -len(w[1]), w[0])
                     )
                 ]
+
+        def unspelled(mbid: str, entry: dict[str, Any]) -> Callable[[Exception], None]:
+            def stand(_: Exception) -> None:
+                albums = list(entry.get("albums") or [])
+                entry.clear()
+                entry.update(_unread_artist(mbid, albums))
+
+            return stand
+
+        for mbid, entry in artists.items():
+            contained(
+                partial(spelled, mbid, entry),
+                unspelled(mbid, entry),
+                log,
+                "An artist's names couldn't be read",
+                mbid,
+            )
         shown = self.shown(library["id"])
-        for folder, album in shown.items():
+
+        def with_albums(folder: str, album: Mapping[str, Any]) -> None:
             with_it = artists.get(album["shown"])
             if with_it is not None and album["in_library"]:
                 with_it.setdefault("shown", []).append(folder)
@@ -1475,6 +1573,15 @@ class ArtistService:
                     wrote = artists[w["mbid"]].setdefault("wrote", [])
                     if folder not in wrote:
                         wrote.append(folder)
+
+        for folder, album in shown.items():
+            contained(
+                partial(with_albums, folder, album),
+                lambda _: None,
+                log,
+                "An album shown with an artist couldn't be read",
+                folder,
+            )
         entries = sorted(artists.items(), key=lambda kv: kv[1]["name"].casefold())
         return entries, found
 
@@ -1519,7 +1626,7 @@ class ArtistService:
     def _merged(
         entries: list[tuple[str, dict[str, Any]]],
         found: dict[str, Any],
-        has: dict[str, list[str]],
+        has: dict[str, list[str] | None],
     ) -> list[dict[str, Any]]:
         out = []
         for mbid, entry in entries:
@@ -1529,7 +1636,14 @@ class ArtistService:
                     "shown": [],
                     "wrote": [],
                     **entry,
-                    "has": has.get(entry["folder"] or "", []),
+                    "has": has.get(entry["folder"] or "") or [],
+                    **(
+                        {"error": UNREAD}
+                        if entry["folder"]
+                        and entry["folder"] in has
+                        and has[entry["folder"]] is None
+                        else {}
+                    ),
                     "id": kept["id"] if kept else None,
                     "state": kept["state"] if kept else None,
                     "detail": kept["detail"] if kept else None,
@@ -1627,7 +1741,7 @@ def _there(service: ArtistService, library: int, mbid: str, topics: list[str]) -
     found = service.artists.one(library, mbid)
     detail = found["detail"] if found else {}
     stays = _stays(service.staging, found["state"] if found else "failed", detail)
-    entry = album_artists(service.credited(library)).get(mbid) or {}
+    entry = readable(album_artists(service.credited(library)).get(mbid) or {})
     folder, written = entry.get("folder") or "", detail.get("written") or []
     albums = {f: a["written"] for f, a in service.shown(library).items() if _with(a, mbid)}
     return {
@@ -2107,7 +2221,9 @@ def artist_hooks(service: ArtistService, store: fresh.Store | None = None) -> Ho
         # With a refresh, not once more what the user's own files left no room for.
         asked = [t for t in TOPICS if t not in mine and not (again and was == "written")]
         kept["waiting"] = [t for t in TOPICS if kept.get(t) and (t in takes or t in asked)]
-        homeless = not (album_artists(service.credited(library)).get(mbid) or {}).get("folder")
+        homeless = not readable(album_artists(service.credited(library)).get(mbid) or {}).get(
+            "folder"
+        )
         if homeless:
             # No folder of its own (decision 0080): kept in the curator, and only what goes
             # into the albums shown with it is written there.
@@ -2232,7 +2348,7 @@ def file_hooks(service: ArtistService) -> Hooks:
         library = service.libraries.found(int(job["params"]["library"]))
         if found is None or library is None:
             return {"root": "/nonexistent", "folder": "", "action": "none"}
-        entry = album_artists(service.credited(library["id"])).get(found["mbid"], {})
+        entry = readable(album_artists(service.credited(library["id"])).get(found["mbid"], {}))
         detail = found["detail"]
         # Only what was asked: a topic chosen by hand, one applied from the preview, or all
         # that waits (decision 0064).
@@ -2615,7 +2731,18 @@ async def show_artist(request: web.Request) -> web.Response:
         if mbid in found and (whole := service.artists.one(library["id"], mbid)):
             found = {mbid: {**found[mbid], "detail": _without(whole["detail"], REFRESHED)}}
         for row in service._merged(mine, found, _has(Path(library["folder"]), mine)):
-            return {**row, **whose(service, library, row, "picture")}
+            if row.get("error"):
+                return row
+            return {
+                **row,
+                **contained(
+                    partial(whose, service, library, row, "picture"),
+                    lambda _: {"own": [], "first": None, "error": UNREAD},
+                    log,
+                    "An artist's folder couldn't be looked at",
+                    mbid,
+                ),
+            }
         return None
 
     artist = await asyncio.to_thread(work)
@@ -2665,6 +2792,8 @@ async def pick_bio(request: web.Request) -> web.Response:
         entry = album_artists(service.credited(library["id"])).get(body["mbid"])
         if entry is None:
             return refuse("not found", NO_ARTIST, 404)
+        if entry.get("error"):
+            return refuse("unread", UNREAD, 409)
         service.artists.keep(
             library["id"], body["mbid"], "kept", {"name": entry["name"], "waiting": []}
         )
@@ -2737,6 +2866,8 @@ async def one_name(request: web.Request) -> web.Response:
     entry = album_artists(service.credited(library["id"])).get(body["mbid"])
     if entry is None:
         return refuse("not found", NO_ARTIST, 404)
+    if entry.get("error"):
+        return refuse("unread", UNREAD, 409)
     facts = (service.artists.one(library["id"], body["mbid"]) or {}).get("detail") or {}
     known = str((facts.get("facts") or {}).get("name") or "")
     spelt = alone(entry["spelt"], known)
@@ -2765,7 +2896,8 @@ async def artists_plan(request: web.Request) -> web.Response:
     return web.json_response(
         {
             "artists": len(wanted_of(every)),
-            "without_folder": sum(1 for a in every if a["folder"] is None),
+            "without_folder": sum(1 for a in every if a["folder"] is None and not a.get("error")),
+            "unread": sum(1 for a in every if a.get("error")),
             "mirror": params["musicbrainz"] is not None,
             "order": params["order"],
             "copy": library["mode"] == "copy",
@@ -2781,6 +2913,8 @@ async def look_up_artists(request: web.Request) -> web.Response:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     every = await service.listed_now(library)
+    # An artist that can't be read is asked for by no one: said, and nothing is written for it.
+    unread = [a for a in every if a.get("error")]
     queue = f"{library['id']}:artists"
     # Those a look-up under way has yet to come to.
     coming = service.jobs.pending_subjects([queue])
@@ -2796,6 +2930,9 @@ async def look_up_artists(request: web.Request) -> web.Response:
         wanted = wanted_of(of) or of
     else:
         wanted = wanted_of(every)
+    said_of = [a["name"] for a in unread if _asked_for(body, a)]
+    if said_of and not wanted:
+        return refuse("unread", UNREAD, 409, unread=said_of)
     if wanted and all(a["mbid"] in coming for a in wanted):
         return refuse(
             "running",
@@ -2818,7 +2955,16 @@ async def look_up_artists(request: web.Request) -> web.Response:
     )
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
-    return web.json_response({"job": service.jobs.get(job)}, status=202)
+    return web.json_response({"job": service.jobs.get(job), "unread": said_of}, status=202)
+
+
+def _asked_for(body: Mapping[str, Any], artist: Mapping[str, Any]) -> bool:
+    """Whether a look-up asked for this artist, by name or by one of its albums."""
+    if "artists" in body:
+        return artist["mbid"] in body["artists"]
+    if "folders" in body:
+        return bool(set(body["folders"]) & set(artist["albums"]))
+    return True
 
 
 async def artist_picture(request: web.Request) -> web.StreamResponse:

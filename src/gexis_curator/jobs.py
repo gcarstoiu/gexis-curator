@@ -42,7 +42,7 @@ from typing import Any
 from aiohttp import web
 
 from . import job_names, worker
-from .alone import alone
+from .alone import Said, alone
 from .answers import worked_out
 from .body import NO_JOB, read_json, refuse
 from .db import relaxed, whole
@@ -222,6 +222,8 @@ class Unanswered:
 
 def _in_words(error: Exception) -> str:
     """Why a unit couldn't be begun or followed, for its report."""
+    if isinstance(error, Said):
+        return str(error)
     if isinstance(error, FileNotFoundError):
         return "a file it needs isn’t there any more"
     if isinstance(error, OSError) and error.strerror:
