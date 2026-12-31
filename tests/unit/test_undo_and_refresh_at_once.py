@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Q2: two threads at one thing: what undo holds asked for while a tidying removes it, and what
+"""two threads at one thing: what undo holds asked for while a tidying removes it, and what
 a refresh came to asked for by two pages while the refresh goes on."""
 
 import hashlib

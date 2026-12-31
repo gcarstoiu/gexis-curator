@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Q2: a database from before profiles (schema 22 and older) whose libraries have names that the
+"""a database from before profiles (schema 22 and older) whose libraries have names that the
 step to 23 makes the same: the service doesn't start."""
 
 from pathlib import Path

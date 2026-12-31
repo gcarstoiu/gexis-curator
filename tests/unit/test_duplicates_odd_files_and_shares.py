@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Q2: Duplicates over a real service: one file that can't be read takes the whole page, and a
+"""Duplicates over a real service: one file that can't be read takes the whole page, and a
 service that starts before its share is mounted takes a copy for deleted."""
 
 import asyncio

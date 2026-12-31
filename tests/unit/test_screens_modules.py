@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Q2: the screens' own modules (ui/src/lib), run in node over their source with what they import
+"""the screens' own modules (ui/src/lib), run in node over their source with what they import
 stood in for: an answer that failed, or that a proxy gave, taken for what it isn't."""
 
 from __future__ import annotations
@@ -132,3 +132,40 @@ def test_a_tracks_length_as_people_say_it(seconds: float, shown: str) -> None:
         module("tags.js"), f"console.log(JSON.stringify(audioLine({{ length: {seconds} }})));"
     )
     assert said == shown
+
+
+def test_a_browser_that_refuses_its_storage_still_opens_the_screens() -> None:
+    """Private windows and full quotas make localStorage throw: kept for this visit only."""
+    said = run(
+        "globalThis.localStorage = { getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); } };",  # noqa: E501
+        module("stored.js"),
+        "writeStored('a', [1]);",
+        "console.log(JSON.stringify([readStored('a', 7), readList('a')]));",
+    )
+    assert said == [7, []]
+
+
+def test_a_proxys_404_is_no_word_of_the_curators() -> None:
+    """A container that is gone answers 404 from the proxy; only JSON with an error is the
+    curator's."""
+    said = run(
+        module("live.svelte.js"),
+        "console.log(JSON.stringify([isProxys(404), isCurators({}), isCurators({ error: 'gone' })]));",  # noqa: E501
+    )
+    assert said == [True, False, True]
+
+
+def test_the_jobs_are_asked_again_though_one_read_failed() -> None:
+    """A screen's callback that throws as the jobs end doesn't end the asking for good."""
+    text = module("library.svelte.js")
+    assert (
+        "async function readJobs()" in text
+        and "finally {" in text.split("async function read()")[1][:400]
+    )  # noqa: E501
+
+
+def test_a_list_that_wasnt_read_is_asked_for_whole_again() -> None:
+    """Proposals: loaded is set only once they were read."""
+    text = module("matching.svelte.js")
+    body = text.split("const loadProposals")[1].split("});")[0]
+    assert body.index("match.loaded = true") < body.index("Not read")

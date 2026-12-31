@@ -25,6 +25,6 @@ export function writeStored(key, value) {
 
 /** A list kept under a key; empty where there is none or it isn't a list. @param {string} key @returns {any[]} */
 export function readList(key) {
-  const found = readStored(key, []);
+  const found = readStored(key, /** @type {any} */ (null));
   return Array.isArray(found) ? found : [];
 }
