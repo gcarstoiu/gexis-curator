@@ -194,3 +194,13 @@ def within(size: int) -> Iterator[None]:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, old)
         _BEGUN[0] = None
+
+
+def tagged(opened: Any, field: str, default: Any = None) -> Any:
+    """What mediafile reads of a tag, or `default` where the tag is of a kind it can't read:
+    APEv2 text stored as binary or as an address, a number that isn't one. The tag is left
+    as it is on writing: it is only written if it is given a new value."""
+    try:
+        return getattr(opened, field, default)
+    except Exception:
+        return default

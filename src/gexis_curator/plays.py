@@ -672,7 +672,8 @@ def _at_first(path: Path, heard: _Heard | None) -> dict[str, Any] | None:
 
 def ends(path: Path, length: float) -> dict[str, Any] | None:
     """What is wrong with where a file ends."""
-    with contextlib.suppress(OSError, struct.error, IndexError):
+    # A header that says what can't be: the file's end isn't told, and it is read as it is.
+    with contextlib.suppress(OSError, struct.error, IndexError, ValueError, ArithmeticError):
         return _early(end_of(path, sort_of(path)), length)
     return None
 
@@ -957,6 +958,8 @@ def play_album(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
             said = error.strerror if isinstance(error, OSError) else str(error)
             why = f"The disk gave an error while it was played ({said})."
             wrong = {"kind": "disk", "why": why}
+        except Exception:  # a header that has gone bad since it was read
+            wrong = {"kind": "file", "why": "Its header can’t be read."}
         out.append({"folder": f["folder"], "name": f["name"], "wrong": wrong})
     took = round(time.monotonic() - began, 2)
     # Which piece of the album this was (playing.py): the service's to know.

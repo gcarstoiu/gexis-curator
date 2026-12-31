@@ -47,6 +47,7 @@ from .matching import (
     dates_of,
     given,
 )
+from .media import tagged
 from .one_go import HELD_BY, OneGo
 from .one_go import start as start_action
 from .outside import USER_AGENT
@@ -112,7 +113,7 @@ def _now(path: Path, media: MediaFile, field: str) -> Any:
         if field in several.LISTED:
             # A mood in TXXX:MOOD (ID3v2.3) is one mediafile doesn't read.
             return values[0] if values else None
-    return _none(getattr(media, field, None))
+    return _none(tagged(media, field))
 
 
 def _audio(here: Path, skip: Sequence[str] = ()) -> list[str]:

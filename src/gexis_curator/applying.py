@@ -63,6 +63,7 @@ from .came import UNKNOWN
 from .came import missing as gone_from_it
 from .listing import COVER_NAMES as PLAYED_COVERS
 from .listing import IMAGES, as_told, cover_file, left_out, legible
+from .media import tagged
 from .scan import read_file
 from .slots import SlotClient
 from .slots import in_turn as _alone
@@ -694,7 +695,7 @@ def _as_it_was(p: Mapping[str, Any]) -> bool:
         elif tag["field"] in credits.FIELDS:
             current = credited.get(tag["field"])
         else:
-            current = getattr(media, tag["field"], None)
+            current = tagged(media, tag["field"])
         if not _unchanged(p["source"], tag["field"], current, tag["from"]):
             return False
     return True
@@ -1922,7 +1923,7 @@ def _as_album(source: Path, folder: Path, change: Mapping[str, Any]) -> dict[str
         return None
     path, media = beside
     own = MediaFile(str(source))
-    values: dict[str, Any] = {f: getattr(media, f, None) for f in _SHARED}
+    values: dict[str, Any] = {f: tagged(media, f) for f in _SHARED}
     same_disc = (media.disc or 1) == home["disc"]
     values.update(
         track=home["track"],

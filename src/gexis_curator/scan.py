@@ -80,6 +80,19 @@ def read_file(path: Path, opened: dict[str, mend.Mended | None] | None = None) -
         entry["error"] = f"{type(error).__name__}: {error}"
         entry["read_v"] = TRIED
         return entry
+    try:
+        # What the audio's header says: one that can't be read makes the file one that can't be.
+        audio = {
+            "samplerate": int(media.samplerate or 0),
+            "bitdepth": int(media.bitdepth or 0),
+            "bitrate": int(media.bitrate or 0),
+        }
+        length = round(float(media.length or 0), 3)
+        sort = media.type
+    except Exception as error:  # a header that is damaged where the tag layer doesn't mind
+        entry["error"] = f"{type(error).__name__}: {error}"
+        entry["read_v"] = TRIED
+        return entry
     if opened is not None:
         opened[path.name] = mend.of(media.mgfile)
     parts = _Parts()
@@ -98,10 +111,10 @@ def read_file(path: Path, opened: dict[str, mend.Mended | None] | None = None) -
     if unread_pictures(media.mgfile) and "a picture" not in parts.unread:
         parts.unread.append("a picture")
     front = [i for i in images if i.type == ImageType.front] or images
-    extra = _extra(path, media, parts)
+    extra = _extra(path, media, parts) | audio
     entry.update(
-        format=media.type,
-        length=round(float(media.length or 0), 3),
+        format=sort,
+        length=length,
         tags=tags,
         images=len(images),
         front=any(image.type == ImageType.front for image in images),
@@ -206,9 +219,6 @@ def _extra(path: Path, media: MediaFile, parts: _Parts) -> dict[str, Any]:
     moods = parts.read("a tag", partial(_moods, opened), list[str]())
     lyrics = parts.read("a tag", lambda: media.lyrics, None)
     return {
-        "samplerate": int(media.samplerate or 0),
-        "bitdepth": int(media.bitdepth or 0),
-        "bitrate": int(media.bitrate or 0),
         "lyrics": parts.read("the lyrics beside it", partial(held, path, lyrics, sylt), ""),
         # Values since version 3, for Home's facts; each still reads as whether it has one.
         "bpm": parts.read("a tag", lambda: int(media.bpm or 0), 0),
