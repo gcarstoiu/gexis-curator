@@ -9,6 +9,7 @@ import { loadArtists } from './artists.svelte.js';
 import { paceOf } from './live.svelte.js';
 import { single } from './paced.js';
 import { fail, failed, takeBack } from './toast.svelte.js';
+import { readList, writeStored } from './stored.js';
 
 /**
  * @typedef {'covers' | 'pictures' | 'biographies' | 'lyrics' | 'tags' | 'sound'} Kind
@@ -36,7 +37,7 @@ export const KINDS = /** @type {[Kind, string][]} */ ([
 
 const EVERY = 2000;
 const SEEN = 'curator.refresh.seen';
-let seen = $state(/** @type {string[]} */ (JSON.parse(localStorage.getItem(SEEN) ?? '[]')));
+let seen = $state(/** @type {string[]} */ (readList(SEEN)));
 
 // The refresh as it came, replaced whole (decision 0094).
 let run = $state.raw(/** @type {Refresh | null} */ (null));
@@ -111,7 +112,7 @@ export async function findRefresh() {
 export function sawRefresh() {
   if (!run || run.state === 'going' || seen.includes(run.group)) return;
   seen = [...seen, run.group].slice(-50);
-  localStorage.setItem(SEEN, JSON.stringify(seen));
+  writeStored(SEEN, seen);
 }
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */

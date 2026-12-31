@@ -58,8 +58,9 @@ export const loadProposals = single(async () => {
     match.identify = data.identify ?? 0;
     changed = match.mark = data.changed;
     loadedAt = Date.now();
+    match.loaded = true;
   }
-  match.loaded = true;
+  // Not read: not loaded, so the next ask is for the whole list again, not for its counts.
 });
 
 // Asked again before the answer is here, the last one asked is the one kept.

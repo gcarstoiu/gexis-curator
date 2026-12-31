@@ -9,6 +9,7 @@ import { single } from './paced.js';
 import { route } from './router.svelte.js';
 import { session } from './session.svelte.js';
 import { nameOf, startedOf } from './jobNames.js';
+import { readStored, writeStored } from './stored.js';
 
 /**
  * @typedef {{ names: string[], shows: Record<string, string[]>, album: Record<string, string[]> | null }} Outcome
@@ -44,7 +45,7 @@ export const lib = $state({
   /** The libraries couldn't be read, the last time they were asked for. */
   failed: false,
   /** @type {number | null} */
-  shown: Number(localStorage.getItem(SHOWN)) || null,
+  shown: Number(readStored(SHOWN, 0)) || null,
   /** @type {Library[]} */
   libraries: [],
   /** @type {Job[]} */
@@ -118,7 +119,7 @@ const queues = (/** @type {Library | null} */ library) => new Set(library ? [lib
 export function showLibrary(id) {
   lib.shown = lib.libraries.find((l) => l.id === id)?.source_for ?? id;
   identifyIn.id = null;
-  localStorage.setItem(SHOWN, String(lib.shown));
+  writeStored(SHOWN, lib.shown);
   lib.report = null;
   lib.previous = null;
   lib.reportOf = null;
@@ -397,6 +398,18 @@ export function takeJobs(data) {
 }
 
 async function read() {
+  try {
+    await readJobs();
+  } finally {
+    // One thing failing after the jobs were read (the libraries, a screen's callback) doesn't
+    // end the asking for good.
+    const busy = lib.jobs.some((j) => j.state === 'running' || j.state === 'queued') || !!latestCheck()?.active;
+    clearTimeout(timer);
+    if (watching) timer = setTimeout(poll, paceOf(busy ? 2000 : idleWait()));
+  }
+}
+
+async function readJobs() {
   const was = latestCheck()?.active;
   const before = new Set(lib.jobs.filter((j) => ['running', 'queued', 'paused'].includes(j.state)).map((j) => j.id));
   const { status, data } = await api('/api/jobs');
@@ -412,10 +425,6 @@ async function read() {
   if (over.length) {
     for (const then of ended) then();
   }
-  // Every 2 seconds while any job runs, so its progress per service stays current.
-  const busy = !!now || lib.jobs.some((j) => j.state === 'running' || j.state === 'queued');
-  clearTimeout(timer);
-  if (watching) timer = setTimeout(poll, paceOf(busy ? 2000 : idleWait()));
 }
 
 /** Keep the jobs current while logged in. */

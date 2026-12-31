@@ -3,6 +3,7 @@
 // 0107): each finds something for an album and writes it before the next, so that a run is
 // going or done, and never waits for a second go-ahead.
 import { lib, current } from './library.svelte.js';
+import { readList, writeStored } from './stored.js';
 
 /**
  * @typedef {{ key: string, job: number, action: string, state: 'going' | 'done', done: number, total: number,
@@ -15,12 +16,12 @@ const SEEN = 'curator.runs.seen';
 // A run that ended longer ago says no more on Library; Jobs has it.
 const DAY = 86400000;
 
-let seen = $state(/** @type {number[]} */ (JSON.parse(localStorage.getItem(SEEN) ?? '[]')));
+let seen = $state(/** @type {number[]} */ (readList(SEEN)));
 /** A run that ended was looked at: its chip goes. @param {number} job */
 export function sawRun(job) {
   if (seen.includes(job)) return;
   seen = [...seen, job].slice(-200);
-  localStorage.setItem(SEEN, JSON.stringify(seen));
+  writeStored(SEEN, seen);
 }
 
 /** Which of Library's actions a job is, or '' for any other. @param {any} job */

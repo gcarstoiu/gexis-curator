@@ -264,7 +264,11 @@ export async function deleteCopies(items, confirmed) {
   if (isOk(result.status) && library) {
     const doing = { library: library.id, job: result.data.job.id };
     // Told once it ends, on whichever page, and after a reload too.
-    localStorage.setItem(DOING, JSON.stringify(doing));
+    try {
+      localStorage.setItem(DOING, JSON.stringify(doing));
+    } catch {
+      // Told while this page stays open, not after a reload.
+    }
     say(`${startedOf(result.data.job)} · progress in Jobs`);
     void followed(doing);
   }
@@ -278,7 +282,11 @@ export function carryOn() {
     const doing = JSON.parse(localStorage.getItem(DOING) ?? 'null');
     if (typeof doing?.library === 'number' && typeof doing?.job === 'number') void followed(doing);
   } catch {
-    localStorage.removeItem(DOING);
+    try {
+      localStorage.removeItem(DOING);
+    } catch {
+      // Not kept in the first place.
+    }
   }
 }
 
@@ -302,7 +310,11 @@ async function followed(doing) {
     await new Promise((r) => setTimeout(r, 1500));
   }
   if (following === doing.job) following = 0;
-  localStorage.removeItem(DOING);
+  try {
+    localStorage.removeItem(DOING);
+  } catch {
+    // Not kept in the first place.
+  }
   await loadDuplicates(!!copies.detail);
 }
 
