@@ -1121,19 +1121,27 @@ def _items(
     skip: Sequence[str] = (),
     pieces: Sequence[str] = (),
     extra: Sequence[str] = (),
+    unreadable: dict[str, str] | None = None,
 ) -> list[Any]:
     """The album's files as beets reads them, less those left as they are (Phase 12). An
     album of disc folders (pieces, decision 0076) is read from each, every file named
     from the album's folder. Its tracks found in other folders (extra, decision 0078)
     come too, named by their place in the library. A damaged file is left out, as beets'
-    own import leaves it: one of them held its whole folder back (rc.27 findings)."""
+    own import leaves it: one of them held its whole folder back (rc.27 findings). So is a file
+    the curator may not read, and one that went damaged in another folder: each is named, with why,
+    in unreadable."""
     from beets.library import Item, ReadError
 
     found = []
     for path in extra:
         if not (root / path).is_file():
             continue  # its folder was renamed or moved meanwhile
-        item = Item.from_path(str(root / path))
+        try:
+            item = Item.from_path(str(root / path))
+        except ReadError:
+            if why := given(root / path):
+                (unreadable if unreadable is not None else {})[path] = why
+            continue
         item["curator_name"] = path
         item["curator_folder"] = path.rsplit("/", 1)[0] if "/" in path else ""
         found.append(item)
@@ -1152,7 +1160,8 @@ def _items(
                 item = Item.from_path(str(here / name))
             except ReadError:
                 # One the disk doesn't give now isn't damaged: the folder is tried again.
-                given(here / name)
+                if why := given(here / name):
+                    (unreadable if unreadable is not None else {})[named] = why
                 continue
             if piece:
                 item["curator_name"] = named
@@ -1160,13 +1169,17 @@ def _items(
     return found
 
 
-def given(path: Path) -> None:
-    """Whether the disk gives a file at all: a share that doesn't answer fails the album."""
+def given(path: Path) -> str | None:
+    """Whether the disk gives a file at all: a share that doesn't answer fails the album. None
+    where it does; why, where the curator has no right to read it, which no new try changes."""
     try:
         with path.open("rb") as file:
             file.read(1)
+    except PermissionError:
+        return "The curator may not read it."
     except OSError as error:
         raise Failed(f"A file of it didn’t come from the disk: {error.strerror}.") from error
+    return None
 
 
 def _recordings(items: Sequence[Any], params: Mapping[str, Any]) -> Heard:
@@ -1230,15 +1243,19 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     if params.get("leave"):
         return {"state": LEFT_ALONE}
     setup(slots, params["user_agent"], params.get("sources", ()), params.get("musicbrainz"))
+    left: dict[str, str] = {}
     items = _items(
         Path(params["root"]),
         subject,
         params.get("skip", ()),
         params.get("pieces", ()),
         params.get("extra", ()),
+        left,
     )
+    # The files the curator may not read, named with why: the folder is identified by the others.
+    out = {"unreadable": left} if left else {}
     if not items:
-        return {"state": "empty", "candidates": []}
+        return {"state": "empty", "candidates": [], **out}
     recordings = _listened(subject, items, params, slots)
     if (params.get("loose") or params.get("several")) and not params.get("whole"):
         # Kept together before (decision 0097), or said to hold several albums by the user:
@@ -1251,6 +1268,7 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
             "recordings": sum(1 for r in recordings.values() if r),
             **_loose(items, recordings, params, subject),
             **recordings.kept(),
+            **out,
         }
     threshold = float(params["threshold"])
     folder = _Folder(items, recordings, subject, params.get("said"))
@@ -1269,6 +1287,7 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         "files": len(items),
         "recordings": sum(1 for r in recordings.values() if r),
         **recordings.kept(),
+        **out,
     }
     by = getattr(matches[0], "listed", None) if matches else None
     if by is not None and by is not folder:
