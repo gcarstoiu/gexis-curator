@@ -236,6 +236,7 @@ def setup(
         # here it is the sources this call may ask (_asking).
         metadata_plugins.find_metadata_source_plugins = lambda: _active["now"]  # type: ignore[assignment]
         install_hook(slots, user_agent)
+        _patient()
         _weigh_fingerprints()
         _ready["beets"] = True
 
@@ -415,6 +416,24 @@ def _with_tracks(plugin: Any) -> None:
 
 # What a service answers one that asks it too often.
 TOO_OFTEN = 429
+
+
+# How long beets waits for a service to be reached, and for its answer (seconds). Its own ten for
+# both are too few for a mirror that reads a big release for the first time: one took 48, and one
+# more than 60 (31 December 2026).
+PATIENCE = (10.0, 60.0)
+
+
+def _patient() -> None:
+    from beetsplug._utils.requests import TimeoutAndRetrySession
+
+    asked = TimeoutAndRetrySession.request
+
+    def request(self: Any, *args: Any, **kwargs: Any) -> Any:
+        kwargs.setdefault("timeout", PATIENCE)
+        return asked(self, *args, **kwargs)
+
+    TimeoutAndRetrySession.request = request  # type: ignore[method-assign]
 
 
 def install_hook(slots: SlotClient, user_agent: str) -> None:

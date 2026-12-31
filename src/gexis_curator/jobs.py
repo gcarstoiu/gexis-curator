@@ -1294,6 +1294,10 @@ SET_UP_BY = ("musicbrainz", "sources", "acoustid", "user_agent")
 # first time; the wait doubles up to the most (seconds).
 ANSWER_AGAIN = 30.0
 ANSWER_MOST = 300.0
+# From how many times in a row that a service left a unit unanswered, though it answers others,
+# the unit is given up: a mirror took over a minute for one release, and 1,496 albums waited
+# behind it (31 December 2026).
+UNHEARD = 3
 
 
 class Scheduler:
@@ -1333,6 +1337,10 @@ class Scheduler:
         # doesn't answer; and the jobs that wait so now.
         self.needs: Callable[[dict[str, Any]], Collection[str]] = lambda _job: ()
         self.unanswered: dict[int, Unanswered] = {}
+        # Whether one of them answers what it always knows, asked once a job waited for it a few
+        # times; and of each job, how many times each unit was left unanswered.
+        self.answers: Callable[[str], Awaitable[bool]] = _not_asked
+        self.unheard: dict[int, Counter[str]] = {}
         # The checks run ahead of a job that waits so, by their queue.
         self.checking: dict[str, int] = {}
         # When each job last saw that it is there: once a second is enough before a unit.
@@ -1652,6 +1660,7 @@ class Scheduler:
                 self.away,
                 self.seen_there,
                 self.unanswered,
+                self.unheard,
             ):
                 each.pop(number, None)
 
@@ -1770,6 +1779,24 @@ class Scheduler:
             next(((h, True) for h in needs if limiter.busy(h)), None),
         )
 
+    async def _answers_others(self, number: int, subject: str, host: str) -> bool:
+        """Whether the service only leaves this one unit unanswered: every time it was asked for
+        it, though it answers now what it always knows. No other then waits for it."""
+        times = self.unheard.setdefault(number, Counter())
+        times[subject] += 1
+        if times[subject] < UNHEARD:
+            return False
+        return await aalone(
+            lambda: self.answers(host),
+            lambda _: False,
+            log,
+            "Whether a service answers couldn't be asked",
+            number,
+        )
+
+    def _called(self, host: str) -> str:
+        return self.slots.limiter.names.get(host) or service_name(host)
+
     def _wait_for_service(self, number: int, host: str, busy: bool = False) -> None:
         """A job that waits for a service to answer, and says so; asked again after 30 seconds,
         then after longer, up to five minutes. One that is busy is asked every 30 seconds: its
@@ -1779,7 +1806,7 @@ class Scheduler:
         if old is not None and old.until > now:
             return  # another lane found it so a moment ago
         tries = old.tries + 1 if old else 1
-        name = self.slots.limiter.names.get(host) or service_name(host)
+        name = self._called(host)
         says = (
             f"{name} is busy, and is asked again. It carries on by itself once it answers."
             if busy
@@ -2020,8 +2047,11 @@ class Scheduler:
             if (why := troubled(detail)) is not None:
                 raise Trouble(why)
             if outcome == "failed" and (silent := self._silent(job)) is not None:
-                self._wait_for_service(number, *silent)
-                raise Silent(silent[0])
+                if not await self._answers_others(number, subject, silent[0]):
+                    self._wait_for_service(number, *silent)
+                    raise Silent(silent[0])
+                name = self._called(silent[0])
+                detail = f"{name} answers, but gave no answer for this one. Try again later."
             if not _done_there(job, outcome, detail) and await self._missing(job) is not None:
                 raise Away
         if outcome == "failed":
@@ -2450,6 +2480,10 @@ def _done_there(job: Mapping[str, Any], outcome: str, detail: Any) -> bool:
     there counts as taken away."""
     done = outcome == "done" and isinstance(detail, dict) and detail.get("state") == "applied"
     return bool(done and job["kind"] == "apply")
+
+
+async def _not_asked(_host: str) -> bool:
+    return False
 
 
 async def _nothing_held(_job: dict[str, Any], _subject: str | None) -> None:

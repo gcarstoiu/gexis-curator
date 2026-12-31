@@ -99,7 +99,7 @@ from .library import (
     scan_hooks,
 )
 from .limits import Limiter
-from .mirror import MIRROR_KEY, MirrorService
+from .mirror import MIRROR_KEY, Mirror, MirrorService, check
 from .notify import NOTIFY_KEY, Notifications, Results
 from .outside import CLIENT_KEY, OPEN_KEY, new_client, new_open_client
 from .players import PLAYERS_KEY, PlayerService
@@ -254,6 +254,16 @@ def _needs(app: web.Application) -> Any:
     return needs
 
 
+def _answers(app: web.Application) -> Any:
+    """Whether MusicBrainz, or the mirror, answers a look-up and a search it always knows."""
+
+    async def answers(_host: str) -> bool:
+        mirror = app[MIRROR_KEY].current() or Mirror("https://musicbrainz.org")
+        return await check(app[CLIENT_KEY], mirror) is None
+
+    return answers
+
+
 def _caller(app: web.Application) -> Any:
     """How a job's report names its albums."""
 
@@ -293,7 +303,7 @@ def _queue(
         scheduler.at_now = undone_at(app[APPLY_KEY])
         app[SERVICE_KEY].libraries.on = scheduler.on
         scheduler.describe = _describer(app)
-        scheduler.needs = _needs(app)
+        scheduler.needs, scheduler.answers = _needs(app), _answers(app)
         scheduler.called = _caller(app)
         # The log names units by number, and workers send their records to it (0061).
         scheduler.about = diagnostics.about_units(app)

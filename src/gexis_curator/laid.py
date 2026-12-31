@@ -25,9 +25,15 @@ def better(name: str, sound: Sound) -> tuple[Any, ...]:
     return ([-x for x in sound.get(name, ())], len(name), natural(name))
 
 
-def best(song: Iterable[str], sound: Sound) -> str:
-    """Of the files of one song, the one that goes."""
-    return min(song, key=lambda n: better(n, sound))
+def best(song: Iterable[str], sound: Sound, heard: Collection[str] = ()) -> str:
+    """Of the files of one song, the one that goes: of two that sound as good, one that was
+    recognised as the track (heard)."""
+
+    def rank(name: str) -> tuple[Any, ...]:
+        good, *called = better(name, sound)
+        return (good, name not in heard, *called)
+
+    return min(song, key=rank)
 
 
 # The versions of an album ------------------------------------------------------------------
@@ -348,7 +354,9 @@ def lay(
             if on[t] is None and t not in given:
                 could = [f for f in order if f not in held and way(f, t)]
                 if could:
-                    on[t] = goes = best(could, sound)
+                    its = set(tracks[t]["recordings"])
+                    known = [f for f in could if not its.isdisjoint(recordings(f))]
+                    on[t] = goes = best(could, sound, known)
                     held.add(goes)
     called: set[str] = set()
     # Second files of these, called alike and as long.
