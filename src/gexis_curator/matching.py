@@ -480,6 +480,7 @@ def fingerprint(path: Path, again: bool = True) -> tuple[int, str] | None:
             timeout=120,
             check=False,
             text=True,
+            errors="replace",  # whatever fpcalc says besides, in any encoding
         )
     except OSError, subprocess.TimeoutExpired:
         return None
@@ -492,8 +493,11 @@ def fingerprint(path: Path, again: bool = True) -> tuple[int, str] | None:
         return None
     import json
 
-    data = json.loads(done.stdout)
-    return int(data["duration"]), str(data["fingerprint"])
+    try:
+        data = json.loads(done.stdout)
+        return int(data["duration"]), str(data["fingerprint"])
+    except ValueError, KeyError, TypeError:
+        return None  # no fingerprint could be made of it
 
 
 def identify(path: Path, app_key: str, user_key: str, url: str = LOOKUP) -> list[str] | None:

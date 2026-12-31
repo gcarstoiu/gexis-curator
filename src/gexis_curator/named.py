@@ -8,6 +8,7 @@ track is a few points, and a file is a track from two points on."""
 from __future__ import annotations
 
 import re
+import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from difflib import SequenceMatcher
@@ -340,6 +341,8 @@ class Names:
     def __init__(self, own: Mapping[str, Own]) -> None:
         self._own = own
         self._ready = False
+        # Threads that ask for the same folder's names wait for the one that builds them.
+        self._building = threading.Lock()
         self._info: dict[str, _Info] = {}
         self._index: dict[str, list[tuple[str, int, tuple[str, ...]]]] = defaultdict(list)
         self._numbered: dict[int, list[str]] = defaultdict(list)
@@ -349,7 +352,16 @@ class Names:
         """Every file's name read, and indexed by what it may be called."""
         if self._ready:
             return
-        self._ready = True
+        with self._building:
+            if not self._ready:
+                self._index_all()
+                self._ready = True
+
+    def _index_all(self) -> None:
+        self._info.clear()
+        self._index.clear()
+        self._numbered.clear()
+        self._places.clear()
         for file, own in self._own.items():
             info = self._info[file] = _read(file, own)
             self._places.add("/".join(info.folders))

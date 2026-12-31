@@ -81,7 +81,7 @@ def test_a_file_the_user_put_on_a_track_goes_as_that(
 ) -> None:
     """A group opened, and the third file put on the third track by hand: "never one the user put
     on its track" (_strangers), which is told by the file's name. songs.tags gives it the pairs of
-    every release, by the release.""" 
+    every release, by the release."""
     monkeypatch.setenv("BEETSDIR", str(tmp_path / "beets"))
     items, lookup = four(tmp_path, off)
     named = {matching._name(i): i for i in items}
