@@ -866,3 +866,30 @@ def test_where_a_third_of_an_albums_files_are_called_otherwise_it_is_another_lan
     found = titled_otherwise(2)
     piles = rows(found, limits=Limits(sure=50))
     assert (len(piles.rows[0].files), len(piles.look)) == (7, 2)
+
+
+def test_no_file_naming_a_release_is_no_release() -> None:
+    """Of the releases whose tracks identifying read, none that these files can be from, and a
+    file whose tags name no release: what none of them names was taken for the one they are of,
+    and the folder could not be worked out at all."""
+    found = album(12, 8)
+    [releases] = [a["releases"] for a in found["albums"].values()]
+    # Another release of it, which has one of the songs: too few for it to be offered.
+    releases["r-other"] = {**releases["r-one"], "files": ["00.mp3"], "tracks": 9}
+    titles = ["Track 0", *(f"Other {n}" for n in range(8))]
+    found["lists"] = {
+        "r-other": [
+            {
+                "disc": 1,
+                "track": n + 1,
+                "title": t,
+                "artist": "A",
+                "length": None,
+                "recording": f"o{n}" if n else "rec0",
+            }
+            for n, t in enumerate(titles)
+        ]
+    }
+    assert all(song.get("tagged") is None for song in found["files"].values())
+    [pile] = rows(found).rows
+    assert (pile.release, pile.key) == ("r-other", "g-one")
