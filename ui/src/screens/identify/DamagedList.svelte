@@ -139,7 +139,7 @@
 </script>
 
 {#if !data}
-  <p class="cq-hint" role="status" style="margin: 0;">{damage.failed ? `What is damaged couldn’t be read. ${told ? (told.text ? told.text.charAt(0).toUpperCase() + told.text.slice(1) : 'The curator answered, but not with it.') : 'The curator didn’t answer.'}` : 'Reading what is damaged…'}</p>
+  <p class="cq-hint" role="status" style="margin: 0;">{damage.failed ? `What is damaged couldn’t be read. ${told ? (told.text ? told.text.charAt(0).toUpperCase() + told.text.slice(1) : 'The curator answered with an error.') : 'The curator didn’t answer.'}` : 'Reading what is damaged…'}</p>
   {#if damage.failed}<div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={loadDamage}>Try again</button></div>{/if}
 {:else}
   <div class="dm-top">

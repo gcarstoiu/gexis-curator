@@ -16,11 +16,11 @@
 </script>
 
 {#if failed && line}
-  <div class="cq-row" role="alert"><span class="cq-hint cq-warn">The {what} couldn’t be read.{#if said}{' '}{said.charAt(0).toUpperCase() + said.slice(1)}{:else if answeredNot}{' '}The curator answered, but not with it.{/if}</span><button type="button" class="cq-btn cq-btn--quiet" onclick={again}>Try again</button></div>
+  <div class="cq-row" role="alert"><span class="cq-hint cq-warn">The {what} couldn’t be read.{#if said}{' '}{said.charAt(0).toUpperCase() + said.slice(1)}{:else if answeredNot}{' '}The curator answered with an error.{/if}</span><button type="button" class="cq-btn cq-btn--quiet" onclick={again}>Try again</button></div>
 {:else if failed}
   <div class="cq-empty" style="margin: 12px auto;">
     <h2 class="cq-h2" style="margin: 0;">The {what} couldn’t be read</h2>
-    <p class="cq-sub" style="margin: 0;">{said ? said.charAt(0).toUpperCase() + said.slice(1) : answeredNot ? 'The curator answered, but not with it.' : 'The curator didn’t answer.'} Nothing was changed.</p>
+    <p class="cq-sub" style="margin: 0;">{said ? said.charAt(0).toUpperCase() + said.slice(1) : answeredNot ? 'The curator answered with an error.' : 'The curator didn’t answer.'} Nothing was changed.</p>
     <button type="button" class="cq-btn cq-btn--quiet" onclick={again}>Try again</button>
   </div>
 {:else}

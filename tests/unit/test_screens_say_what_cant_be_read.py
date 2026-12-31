@@ -69,7 +69,7 @@ def test_a_list_answered_with_a_refusal_says_so_and_one_not_answered_says_that()
 def test_a_list_that_wasnt_given_says_what_it_was_told() -> None:
     wait = read("screens/shared/ListWait.svelte")
     assert "answerTo(path)" in wait
-    assert wait.index("The curator answered, but not with it.") < wait.index(
+    assert wait.index("The curator answered with an error.") < wait.index(
         "The curator didn’t answer."
     )
     # Each of the screens' lists names the path it asks.

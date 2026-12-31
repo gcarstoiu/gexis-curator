@@ -220,8 +220,8 @@
     {#if unanswered}
       <div class="cq-page"><div class="cq-empty" role="alert">
         {#if sessionSaid}
-          <h1 class="cq-h2" style="margin: 0;">The curator couldn’t say where to start.</h1>
-          <p class="cq-sub" style="margin: 0;">{sessionSaid.text ? sessionSaid.text.charAt(0).toUpperCase() + sessionSaid.text.slice(1) : 'It answered, but not with that.'}</p>
+          <h1 class="cq-h2" style="margin: 0;">The curator couldn’t be opened.</h1>
+          <p class="cq-sub" style="margin: 0;">{sessionSaid.text ? sessionSaid.text.charAt(0).toUpperCase() + sessionSaid.text.slice(1) : 'It answered with an error.'}</p>
         {:else}
           <h1 class="cq-h2" style="margin: 0;">The curator didn’t answer.</h1>
         {/if}

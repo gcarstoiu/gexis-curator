@@ -21,7 +21,7 @@
     {:else if lib.failed}
       {#if told}
         <h2 class="cq-h2" style="margin: 0;">The libraries couldn’t be read</h2>
-        <p class="cq-sub" style="margin: 0;">{told.text ? told.text.charAt(0).toUpperCase() + told.text.slice(1) : 'The curator answered, but not with them.'} Nothing was changed.</p>
+        <p class="cq-sub" style="margin: 0;">{told.text ? told.text.charAt(0).toUpperCase() + told.text.slice(1) : 'The curator answered with an error.'} Nothing was changed.</p>
       {:else}
         <h2 class="cq-h2" style="margin: 0;">The curator didn’t answer</h2>
         <p class="cq-sub" style="margin: 0;">Its libraries couldn’t be read. Check that it is running, then try again.</p>
