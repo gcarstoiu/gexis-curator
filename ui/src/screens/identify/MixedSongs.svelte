@@ -5,6 +5,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { failed, sentence } from '../../lib/toast.svelte.js';
   import { again, tell } from '../../lib/mixed.svelte.js';
+  import { mmss } from '../../lib/tags.js';
   import Asking from '../shared/Asking.svelte';
 
   /** @typedef {import('../../lib/mixed.svelte.js').Song} Song */
@@ -119,7 +120,7 @@
           {#if finding.busy}<p><Asking what="Looking on MusicBrainz…" /></p>{/if}
           {#each finding.songs ?? [] as hit (hit.recording)}
             <div class="ms-hit">
-              <div><b>{hit.title}</b> · {hit.artist}<small>{[`from ${hit.album}${hit.year ? ` (${hit.year})` : ''}`, hit.length ? `${Math.floor(hit.length / 60)}:${String(hit.length % 60).padStart(2, '0')}` : '', hit.says].filter(Boolean).join(' · ')}</small></div>
+              <div><b>{hit.title}</b> · {hit.artist}<small>{[`from ${hit.album}${hit.year ? ` (${hit.year})` : ''}`, mmss(hit.length), hit.says].filter(Boolean).join(' · ')}</small></div>
               <button type="button" class="cq-btn cq-btn--quiet" disabled={busy} aria-label="It is {hit.title}, by {hit.artist}" onclick={() => nameSong(s.file, hit.recording)}>{#if naming === `${s.file}:${hit.recording}`}<Asking what="Looking it up…" compact />{:else}It is this one{/if}</button>
             </div>
           {/each}

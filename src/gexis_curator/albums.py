@@ -908,6 +908,17 @@ def _cover_host(url: str) -> bool:
     )
 
 
+async def _all_of(content: Any, most: int) -> bytes:
+    """What a response brings, to `most` bytes: read(n) gives what has come, the first piece."""
+    out = bytearray()
+    while len(out) < most:
+        piece = await content.read(most - len(out))
+        if not piece:
+            break
+        out += piece
+    return bytes(out)
+
+
 async def fetch_thumbnail(client: ClientSession, url: str) -> tuple[bytes, str] | None:
     """A cover's thumbnail through the service's client: its turn for each host, and the
     curator named in the User-Agent. None when it can't be had."""
@@ -918,7 +929,7 @@ async def fetch_thumbnail(client: ClientSession, url: str) -> tuple[bytes, str] 
             kind = response.content_type
             if kind not in ("image/jpeg", "image/png"):
                 return None
-            data = await response.content.read(THUMBNAIL + 1)
+            data = await _all_of(response.content, THUMBNAIL + 1)
             return (data, kind) if len(data) <= THUMBNAIL else None
     except ClientError, TimeoutError:
         return None

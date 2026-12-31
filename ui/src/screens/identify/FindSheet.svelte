@@ -12,6 +12,7 @@
   import { region, score, needed } from '../../lib/matching.svelte.js';
   import { folders } from '../../lib/folders.svelte.js';
   import { onTop } from '../../lib/onTop.js';
+  import { mmss } from '../../lib/tags.js';
   import Asking from '../shared/Asking.svelte';
 
   /**
@@ -98,8 +99,7 @@
   const said = (n) => [n?.artist, n?.album].filter(Boolean).join(' · ');
   /** @param {Track | On} t */
   const keyOf = (t) => `${t.disc ?? 1}-${t.track}`;
-  /** @param {number | null} s */
-  const long = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}` : '');
+  const long = mmss;
   /** @param {number} p */
   const tint = (p) => (p >= needed(folders.threshold) ? '#7ed6bc' : p >= 85 ? '#b9d98c' : '#e0a758');
 

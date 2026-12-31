@@ -31,7 +31,7 @@
   import { andList } from '../lib/players.svelte.js';
   import { match, region } from '../lib/matching.svelte.js';
   import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, coverShown, coverMissed, status, hurtOf } from '../lib/albums.svelte.js';
-  import { releaseFacts, LABELS, audioLine, loudnessLine, showDate } from '../lib/tags.js';
+  import { releaseFacts, LABELS, audioLine, loudnessLine, mmss, showDate } from '../lib/tags.js';
   import { shownLyrics } from '../lib/lyrics.svelte.js';
   import FilterBar from './library/FilterBar.svelte';
   import ActionPanel from './library/ActionPanel.svelte';
@@ -416,8 +416,6 @@
   const said = $derived(album ? status(album) : null);
   /** @param {number | null} s */
   const minutes = (s) => (s ? `${Math.max(1, Math.round(s / 60))} min` : '');
-  /** @param {number | null} s */
-  const mmss = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '');
   // Each track with its tempo, key, moods and lyrics, from its tags as read now (George's rc.9
   // findings, decision 0056); the index's until they are read.
   const read = $derived(release && album && release.folder === album.folder ? Object.fromEntries(release.files.map((f) => [f.name, f])) : {});

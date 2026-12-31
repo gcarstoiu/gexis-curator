@@ -83,9 +83,17 @@ export function showDate(y, m, d) {
 /** The fields a naming template uses. @param {string} template */
 export const usedBy = (template) => [...template.matchAll(/%(\w+)%/g)].map((m) => m[1]);
 
+/** A length as people say it, minutes:seconds, rounded once to the second: 239.7 s is 4:00,
+ *  never 3:60. '' where there is none. @param {number | null | undefined} seconds */
+export function mmss(seconds) {
+  if (!seconds || !(seconds > 0)) return '';
+  const whole = Math.round(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
 /** What a file's audio is, in one line. @param {Record<string, any>} a */
 export function audioLine(a) {
-  const length = a.length ? `${Math.floor(a.length / 60)}:${String(Math.round(a.length % 60)).padStart(2, '0')}` : '';
+  const length = mmss(a.length);
   return [
     a.format,
     length,
