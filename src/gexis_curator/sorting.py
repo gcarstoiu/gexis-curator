@@ -228,7 +228,7 @@ class SortService:
             out["twice"] += pile.twice
         own = {f: key for pile in of.piles.rows for f, key in pile.own.items()}
         for n in songs:
-            to = (says.get("to") or {}).get(n)
+            to = _went_to(of, n)
             if n in of.piles.ready or n in own:
                 key = of.piles.ready.get(n) or own[n]
                 out["singles"][n] = list(to) if to and to != STAY else [way, key]
@@ -434,6 +434,8 @@ class SortService:
             if lacks:
                 out.setdefault(str(release), []).extend(lacks)
         for file, (_, key) in spec["singles"].items():
+            if key not in each["albums"]:
+                continue  # an album found no more: nothing to look up for it
             release = release_of(each["albums"][key], file)
             if (release, file) not in at and (release, file) not in none:
                 out.setdefault(release, []).append(file)
@@ -635,10 +637,16 @@ def _taken_up(
     return {**each, "changes": changes, "none": none, **({"lists": lists} if lists else {})}
 
 
+def _went_to(of: Folder, name: str) -> Any:
+    """Where the user said a single song goes (says["to"]): not where that is an album found no
+    more, or one the song isn't on now; it is a single song as any then."""
+    to = ((of.found["detail"].get("says") or {}).get("to") or {}).get(name)
+    return to if to in (None, STAY) or _is_to(of, [name], to) else None
+
+
 def marked_songs(of: Folder, songs: Collection[str], way: str) -> int:
     """These single songs as they are shown: where each goes."""
-    to = (of.found["detail"].get("says") or {}).get("to") or {}
-    return zlib.crc32(repr([way, sorted((n, str(to.get(n))) for n in songs)]).encode())
+    return zlib.crc32(repr([way, sorted((n, str(_went_to(of, n))) for n in songs)]).encode())
 
 
 # Asked by the screens ----------------------------------------------------------------------
@@ -694,7 +702,6 @@ def _song(of: Folder, name: str) -> dict[str, Any]:
 def _goes(of: Folder, name: str, key: str) -> dict[str, Any]:
     """A single song that can go: where the user said, if anywhere of its own; and the albums it
     is on, the one it is taken to be from first."""
-    to = (of.found["detail"].get("says") or {}).get("to") or {}
     albums = of.each["albums"]
     on = [
         k
@@ -705,7 +712,7 @@ def _goes(of: Folder, name: str, key: str) -> dict[str, Any]:
     return {
         **_song(of, name),
         "album": albums[key]["title"],
-        "to": to.get(name),
+        "to": _went_to(of, name),
         "albums": [
             {"album": k, "title": albums[k]["title"], "year": albums[k]["year"]}
             for k in [key, *on][:ALBUMS_SHOWN]

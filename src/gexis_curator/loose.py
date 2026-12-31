@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from functools import lru_cache
 from typing import Any, NamedTuple
 
@@ -239,6 +239,12 @@ def _much(album: Group) -> bool:
     )
 
 
+def year_of(date: str) -> int | None:
+    """The year of a date as MusicBrainz writes it; None where it has none ("", "9999", "????")."""
+    year = str(date)[:4]
+    return int(year) if year.isdigit() and year != "9999" else None
+
+
 def _as_kept(album: Group, mine: Collection[str] | None) -> dict[str, Any]:
     """An album as it is kept with what was found: its releases, the official ones and any other
     that alone has one of the folder's files, each with those that are on it; and which of them
@@ -255,7 +261,7 @@ def _as_kept(album: Group, mine: Collection[str] | None) -> dict[str, Any]:
 
     return {
         **{k: album[k] for k in ("title", "artist", "kinds", "second")},
-        "year": int(album["date"][:4]) if album["date"][:4] not in ("", "9999") else None,
+        "year": year_of(album["date"]),
         "first": min(rows, key=order),
         "releases": rows,
     }
@@ -268,12 +274,31 @@ def release_of(album: Mapping[str, Any], file: str) -> str:
     on = [r for r, row in rows.items() if file in row["files"]]
     if album["first"] in on or not on:
         return str(album["first"])
+    return _earliest(rows, on)
+
+
+def _earliest(rows: Mapping[str, Any], on: Sequence[str]) -> str:
     return str(
         min(on, key=lambda r: (not rows[r]["official"], rows[r]["date"], rows[r]["tracks"], r))
     )
 
 
+def release_but(album: Mapping[str, Any], file: str, but: Collection[str]) -> str | None:
+    """As release_of, but not by one of those that can't be read; None where the song is on no
+    other."""
+    rows = album["releases"]
+    on = [r for r, row in rows.items() if file in row["files"] and r not in but]
+    if not on:
+        return None
+    return str(album["first"]) if album["first"] in on else _earliest(rows, on)
+
+
 # The worker's side ---------------------------------------------------------------------
+
+
+class Unreadable(Exception):
+    """A release that can't be read for a reason of its own (what it holds is not what beets
+    reads): asked again it says the same, unlike a service that is busy."""
 
 
 class Asked:
@@ -424,18 +449,53 @@ def sorted_out(
             "release": (before or {}).get(name),
         }
     held: dict[str, dict[str, Group]] = {}
-    for file in files.values():
+    for name, file in files.items():
         for recording in file["recordings"]:
             if recording not in held:
                 held[recording] = ask.albums(recording)
+        if file["how"] != "tags" and not any(held[r] for r in file["recordings"]):
+            # None of its recordings is on any album (MusicBrainz has no such ID, or merged it
+            # away): as a song with no ID, it is known by its tags next.
+            by_tags = ask.by_tags(by_name[name])
+            for recording in by_tags:
+                if recording not in held:
+                    held[recording] = ask.albums(recording)
+            if any(held[r] for r in by_tags):
+                file.update(recordings=by_tags, how="tags", score=None)
     placed, albums = assigned(files, held, least, known)
     out: dict[str, Any] = {"files": {}, "albums": albums, "changes": {}}
     first: dict[str, list[str]] = {}
     for name, at in placed.items():
         first.setdefault(release_of(albums[at["of"]], name), []).append(name)
-    for release, names in first.items():
+    todo, broken = list(first.items()), set[str]()
+    while todo:
+        release, names = todo.pop(0)
         mine = {n: by_name[n] for n in names}
-        changes = out["changes"][release] = changed(mine, files, release, lookup, propose)
+        try:
+            changes = out["changes"][release] = changed(mine, files, release, lookup, propose)
+        except Unreadable:
+            # A release that can't be read costs it alone: its songs go by the next release they
+            # are on, or stay as recognised, without that release's tags.
+            out["changes"].pop(release, None)
+            broken.add(release)
+            for name in names:
+                other = release_but(albums[placed[name]["of"]], name, broken)
+                if other is None:
+                    out["files"][name] = {
+                        **{k: files[name][k] for k in ("recordings", "how", "score")},
+                        **placed[name],
+                        "title": tags[name]["title"],
+                        "artist": tags[name]["artist"],
+                        "year": None,
+                        "agrees": False,
+                        "against": "",
+                        "tagged": by_name[name].get("mb_albumid") or None,
+                    }
+                elif (here := next((t for t in todo if t[0] == other), None)) is not None:
+                    here[1].append(name)
+                else:
+                    todo.append((other, [name]))
+            continue
         for change in changes:
             name = change["file"]
             out["files"][name] = {
@@ -625,19 +685,33 @@ def _paired(
         could[name] = by_sound or [t for t in every if id(t) in called]
     owner: dict[int, str] = {}
 
-    def place(name: str, tried: set[int]) -> bool:
-        for track in could[name]:
-            if id(track) in tried:
-                continue
-            tried.add(id(track))
-            if id(track) not in owner or place(owner[id(track)], tried):
-                owner[id(track)] = name
-                return True
+    def place(start: str) -> bool:
+        """The file a track of its own, moving the file that has it to another where it can: a
+        walk by hand, not a recursion, as a thousand files of one title make a chain as long."""
+        tried: set[int] = set()
+        stack: list[tuple[str, Iterator[Any]]] = [(start, iter(could[start]))]
+        taken: list[Any] = []  # the track tried at each level but the last
+        while stack:
+            for track in stack[-1][1]:
+                if id(track) in tried:
+                    continue
+                tried.add(id(track))
+                taken.append(track)
+                if id(track) not in owner:
+                    for (who, _), mine in zip(stack, taken, strict=True):
+                        owner[id(mine)] = who
+                    return True
+                stack.append((owner[id(track)], iter(could[owner[id(track)]])))
+                break
+            else:
+                stack.pop()
+                if taken:
+                    taken.pop()
         return False
 
     out: dict[str, Any] = {}
     for name in sorted(names, key=lambda n: len(could[n])):
-        if could[name] and not place(name, set()):
+        if could[name] and not place(name):
             # None is free: it is the same song as a file that has the track.
             out[name] = could[name][0]
     by_id = {id(t): t for t in every}

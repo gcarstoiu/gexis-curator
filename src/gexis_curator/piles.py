@@ -203,7 +203,9 @@ def own_of(found: Mapping[str, Any], name: str, key: str) -> str:
 def album_of(found: Mapping[str, Any], key: str) -> Album:
     """What an album is called, for finding its files by their names."""
     one = laid.album(found, key) or {}
-    return Album(str(one.get("title") or ""), str(one.get("artist") or ""))
+    kinds = one.get("kinds") or ()
+    kinds = (kinds,) if isinstance(kinds, str) else kinds
+    return Album(str(one.get("title") or ""), str(one.get("artist") or ""), tuple(map(str, kinds)))
 
 
 def _taken_for(
@@ -223,7 +225,7 @@ def _taken_for(
         if laid.of_release(versions, asked) is None:
             # Of versions made of what identifying read, the release it would suggest.
             first = None
-            if pile.of in found["albums"] and not (found.get("versions") or {}).get(pile.of):
+            if pile.of in found["albums"] and laid.looked(found, pile.of) is None:
                 heard = [n for n in names if n in found["files"]]
                 first = next(iter(editions(found, pile.of, heard)), None)
             asked = (
@@ -333,7 +335,8 @@ def piled(
         return any(key in groups for groups in of) if key else bool(of)
 
     def build(kind: str, key: str, mine: Sequence[str]) -> Pile | None:
-        """An album's files, but for the second files of what went; None where none is left."""
+        """An album's files, but for the second files of what went; None where none is left.
+        Those second files are noted as staying (out.twice) and join no group nor album."""
         before = [n for n in went if key == (files[n]["of"] if done[n] is None else done[n])]
         pile = Pile(kind, key, [])
         for song in alike(found, key, [*before, *mine]):
@@ -434,7 +437,9 @@ def piled(
                 continue
             put = {int(t) for t in laid.puts_of(claims.get(pile.key) or {}, version)}
             lacks = {
-                t: x for t, x in enumerate(version["tracks"]) if pile.on[t] is None and t not in put
+                t: {**x, "titles": [spelt[t] for spelt in version["titles"]]}
+                for t, x in enumerate(version["tracks"])
+                if pile.on[t] is None and t not in put
             }
             if lacks:
                 spots, album = laid.spots(version, pile.release), album_of(found, pile.of)
@@ -547,7 +552,7 @@ def piled(
         few = []
         for key, its in sparse.items():
             its = [n for n in its if n not in skip]
-            listed = not lists.keys().isdisjoint(found["albums"][key]["releases"])
+            listed = any(laid.usable(lists.get(r)) for r in found["albums"][key]["releases"])
             if its and listed and (pile := build(ASK, key, its)):
                 taken(pile)
                 few.append(pile)
@@ -662,7 +667,9 @@ def piled(
         pool = {
             n
             for n in [*out.look, *single]
-            if n not in shut and not (n in files and files[n]["how"] == "found")
+            if n not in shut
+            and n not in out.twice
+            and not (n in files and files[n]["how"] == "found")
         }
         rows = [r for r in out.rows if r.kind in (ALBUM, ASK)]
         strays = straying(rows, shut)
@@ -691,7 +698,7 @@ def piled(
         by_names()
     single += [n for n in known if n in apart]
     # One file of each song for a track that is missing, the best.
-    could = [n for n in single if not has(n) and n not in apart]
+    could = [n for n in single if not has(n) and n not in apart and n not in out.twice]
     candidates = alike(found, "", [*homes, *could])
     better = {best(song, sound): song for song in candidates}
     placed: set[str] = set()
@@ -704,7 +711,7 @@ def piled(
         key += ":more" if key in claims else ""
         out.rows.append(Pile(HOME, key, mine, twice, home=home))
     none = found.get("none") or {}
-    single = [n for n in [*homes, *single] if n not in placed]
+    single = [n for n in [*homes, *single] if n not in placed and n not in out.twice]
     out.already += [n for n in single if has(n)]
     single = [n for n in single if not has(n)]
     # One file of a song, whichever of its albums each is taken to be from.

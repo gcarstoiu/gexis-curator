@@ -387,10 +387,30 @@ class _asking:
 
     def __enter__(self) -> list[Any]:
         _active["now"] = self.sources
+        for source in self.sources:
+            if source.data_source == MUSICBRAINZ:
+                _with_tracks(source)
         return self.sources
 
     def __exit__(self, *_: object) -> None:
         _active["now"] = _ready["sources"]
+
+
+def _with_tracks(plugin: Any) -> None:
+    """Once per source: a disc of a release that MusicBrainz leaves without its "tracks" (nobody
+    listed them; the box sets of over 500 tracks have one) is a disc of none, as beets would
+    read a disc whose list is empty, not a release that can't be read."""
+    original = getattr(plugin, "album_info", None)
+    if original is None or getattr(plugin, "_curator_discs", False):
+        return
+
+    def album_info(release: Any, *args: Any, **kwargs: Any) -> Any:
+        for medium in release.get("media") or []:
+            medium.setdefault("tracks", [])
+        return original(release, *args, **kwargs)
+
+    plugin.album_info = album_info
+    plugin._curator_discs = True
 
 
 # What a service answers one that asks it too often.
@@ -460,6 +480,7 @@ def fingerprint(path: Path, again: bool = True) -> tuple[int, str] | None:
             timeout=120,
             check=False,
             text=True,
+            errors="replace",  # whatever fpcalc says besides, in any encoding
         )
     except OSError, subprocess.TimeoutExpired:
         return None
@@ -472,8 +493,11 @@ def fingerprint(path: Path, again: bool = True) -> tuple[int, str] | None:
         return None
     import json
 
-    data = json.loads(done.stdout)
-    return int(data["duration"]), str(data["fingerprint"])
+    try:
+        data = json.loads(done.stdout)
+        return int(data["duration"]), str(data["fingerprint"])
+    except ValueError, KeyError, TypeError:
+        return None  # no fingerprint could be made of it
 
 
 def identify(path: Path, app_key: str, user_key: str, url: str = LOOKUP) -> list[str] | None:
@@ -1058,8 +1082,15 @@ class _Folder:
         out: dict[Any, Any] = {}
         with _hearing(self.recordings, self.items):
             for release in listed:
-                if wider.readable(release):
-                    _add_candidate(self.source, out, as_listed(release))
+                if not wider.readable(release):
+                    continue
+                try:
+                    match = as_listed(release)
+                except Exception as error:
+                    if not _its_own(error):
+                        raise
+                    continue  # one release beets can't read costs itself, not the album
+                _add_candidate(self.source, out, match)
         for match in out.values():
             match.listed = self
         return list(out.values())
@@ -1068,6 +1099,7 @@ class _Folder:
 def as_listed(release: Mapping[str, Any]) -> Any:
     """A release as beets reads it, from MusicBrainz's list of an album's."""
     plugin = next(s for s in _ready["sources"] if s.data_source == MUSICBRAINZ)
+    _with_tracks(plugin)
     return plugin.album_info(plugin.mb_api._normalize_data(wider.completed(dict(release))))
 
 
@@ -1093,19 +1125,27 @@ def _items(
     skip: Sequence[str] = (),
     pieces: Sequence[str] = (),
     extra: Sequence[str] = (),
+    unreadable: dict[str, str] | None = None,
 ) -> list[Any]:
     """The album's files as beets reads them, less those left as they are (Phase 12). An
     album of disc folders (pieces, decision 0076) is read from each, every file named
     from the album's folder. Its tracks found in other folders (extra, decision 0078)
     come too, named by their place in the library. A damaged file is left out, as beets'
-    own import leaves it: one of them held its whole folder back (rc.27 findings)."""
+    own import leaves it: one of them held its whole folder back (rc.27 findings). So is a file
+    the curator may not read, and one that went damaged in another folder: each is named, with why,
+    in unreadable."""
     from beets.library import Item, ReadError
 
     found = []
     for path in extra:
         if not (root / path).is_file():
             continue  # its folder was renamed or moved meanwhile
-        item = Item.from_path(str(root / path))
+        try:
+            item = Item.from_path(str(root / path))
+        except ReadError:
+            if why := given(root / path):
+                (unreadable if unreadable is not None else {})[path] = why
+            continue
         item["curator_name"] = path
         item["curator_folder"] = path.rsplit("/", 1)[0] if "/" in path else ""
         found.append(item)
@@ -1124,7 +1164,8 @@ def _items(
                 item = Item.from_path(str(here / name))
             except ReadError:
                 # One the disk doesn't give now isn't damaged: the folder is tried again.
-                given(here / name)
+                if why := given(here / name):
+                    (unreadable if unreadable is not None else {})[named] = why
                 continue
             if piece:
                 item["curator_name"] = named
@@ -1132,13 +1173,17 @@ def _items(
     return found
 
 
-def given(path: Path) -> None:
-    """Whether the disk gives a file at all: a share that doesn't answer fails the album."""
+def given(path: Path) -> str | None:
+    """Whether the disk gives a file at all: a share that doesn't answer fails the album. None
+    where it does; why, where the curator has no right to read it, which no new try changes."""
     try:
         with path.open("rb") as file:
             file.read(1)
+    except PermissionError:
+        return "The curator may not read it."
     except OSError as error:
         raise Failed(f"A file of it didn’t come from the disk: {error.strerror}.") from error
+    return None
 
 
 def _recordings(items: Sequence[Any], params: Mapping[str, Any]) -> Heard:
@@ -1202,15 +1247,19 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     if params.get("leave"):
         return {"state": LEFT_ALONE}
     setup(slots, params["user_agent"], params.get("sources", ()), params.get("musicbrainz"))
+    left: dict[str, str] = {}
     items = _items(
         Path(params["root"]),
         subject,
         params.get("skip", ()),
         params.get("pieces", ()),
         params.get("extra", ()),
+        left,
     )
+    # The files the curator may not read, named with why: the folder is identified by the others.
+    out = {"unreadable": left} if left else {}
     if not items:
-        return {"state": "empty", "candidates": []}
+        return {"state": "empty", "candidates": [], **out}
     recordings = _listened(subject, items, params, slots)
     if (params.get("loose") or params.get("several")) and not params.get("whole"):
         # Kept together before (decision 0097), or said to hold several albums by the user:
@@ -1223,6 +1272,7 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
             "recordings": sum(1 for r in recordings.values() if r),
             **_loose(items, recordings, params, subject),
             **recordings.kept(),
+            **out,
         }
     threshold = float(params["threshold"])
     folder = _Folder(items, recordings, subject, params.get("said"))
@@ -1241,6 +1291,7 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         "files": len(items),
         "recordings": sum(1 for r in recordings.values() if r),
         **recordings.kept(),
+        **out,
     }
     by = getattr(matches[0], "listed", None) if matches else None
     if by is not None and by is not folder:
@@ -1448,9 +1499,21 @@ def _release_with(some: Sequence[Any], release: str) -> Any:
             with _asking(first=True):
                 found = tag_album(Source.from_items(some), search_ids=[release]).candidates
             return next(iter(found), None)
-        except Exception as error:  # a busy service: asked again, as Asked does
-            why = error
+        except Exception as error:
+            if _its_own(error):
+                raise loose.Unreadable(f"{type(error).__name__}: {error}") from error
+            why = error  # a busy service: asked again, as Asked does
     raise Failed(f"{type(why).__name__}: {why}") from why
+
+
+def _its_own(error: Exception) -> bool:
+    """Whether a release can't be read for what it holds (a key or a kind of value beets
+    doesn't find in it) or because MusicBrainz has none such: asking again changes nothing."""
+    from beetsplug._utils.requests import HTTPNotFoundError
+
+    return isinstance(
+        error, (LookupError, TypeError, AttributeError, AssertionError, HTTPNotFoundError)
+    )
 
 
 def _loose(
@@ -1473,7 +1536,9 @@ def _loose(
     as_they_are = {_name(item): item.copy() for item in items}
 
     def propose(match: Any) -> dict[str, Any]:
-        return _proposal(match, {}, params, subject)
+        # What AcoustID heard counts before a title does: a song it knows as the track's
+        # recording is that song, whatever its tags call it.
+        return _proposal(match, recordings, params, subject)
 
     found = loose.sorted_out(
         items,

@@ -1511,7 +1511,9 @@ def _album_of(each: Mapping[str, Any], release: str | None) -> dict[str, Any] | 
     for key, a in (each.get("albums") or {}).items():
         if release in a["releases"]:
             return {**a, "group": key}
-    for key, looked in (each.get("versions") or {}).items():
+    for key in each.get("versions") or {}:
+        if (looked := laid.looked(each, key)) is None or not isinstance(looked.get("album"), dict):
+            continue
         if release and (version := of_release(looked["versions"], release)) is not None:
             releases = {release: {"tracks": len(version["tracks"])}}
             return {**looked["album"], "group": key, "releases": releases}

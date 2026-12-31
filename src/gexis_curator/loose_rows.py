@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import time
 import zlib
 from collections.abc import Callable, Collection, Mapping
@@ -109,6 +110,9 @@ class LooseBook:
     _plans: dict[int, dict[str, list[dict[str, Any]]]] = field(default_factory=dict)
     # The last Folder worked out for each proposal, with all it was made of (_made_of).
     _folders: dict[int, tuple[tuple[Any, ...], Folder]] = field(default_factory=dict)
+    # Held for a change of _plans or _folders and never while a folder is worked out: the list,
+    # a folder's screen and a job each ask from a thread of their own.
+    _kept: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     # What the library has ------------------------------------------------------------------
 
@@ -274,17 +278,20 @@ class LooseBook:
         """The groups of a folder these jobs are to write: each with how many files."""
         out: list[dict[str, Any]] = []
         for job in sorted(jobs, key=int):
-            kept = self._plans.get(int(job))
+            with self._kept:
+                kept = self._plans.get(int(job))
             if kept is None:
                 shown = self.jobs.get(int(job)) or {}
                 sort = (shown.get("params") or {}).get("sort") or {}
                 kept = {
                     f: came.going(spec.get("groups") or (), int(job)) for f, spec in sort.items()
                 }
-                self._plans[int(job)] = kept
+                with self._kept:
+                    self._plans[int(job)] = kept
             out += kept.get(folder) or []
-        for gone in [j for j in self._plans if str(j) not in jobs and len(self._plans) > 64]:
-            del self._plans[gone]
+        with self._kept:
+            for gone in [j for j in self._plans if str(j) not in jobs and len(self._plans) > 64]:
+                del self._plans[gone]
         return out
 
     def folder(
@@ -307,15 +314,17 @@ class LooseBook:
         home = home or self._there(library, fresh)
         marked = self.marks(number).of(name)
         made = self._made_of(found, detail, library, home, marked)
-        kept = self._folders.get(int(found["id"]))
+        with self._kept:
+            kept = self._folders.get(int(found["id"]))
         if kept is not None and kept[0] == made:
             return replace(kept[1], found=found)
         of = self._worked_out(found, detail, library, home, marked)
         if of is not None:
-            self._folders.pop(int(found["id"]), None)
-            self._folders[int(found["id"])] = (made, of)
-            while len(self._folders) > FOLDERS_KEPT:
-                del self._folders[next(iter(self._folders))]
+            with self._kept:
+                self._folders.pop(int(found["id"]), None)
+                self._folders[int(found["id"])] = (made, of)
+                while len(self._folders) > FOLDERS_KEPT:
+                    self._folders.pop(next(iter(self._folders)), None)
         return of
 
     def _made_of(
