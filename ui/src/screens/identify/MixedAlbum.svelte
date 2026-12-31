@@ -204,7 +204,7 @@
         <div class="ma-row {t.file ? '' : 'is-miss'}">
           <i>{discs ? `${t.disc}-${t.track}` : t.track}</i>
           <div>{t.title}{#if various && t.artist}<small>{t.artist}</small>{/if}</div>
-          {#if home}<code class="ma-plain">{@render file(t.file ?? '')}</code>
+          {#if home}<div class="ma-plain"><code>{@render file(t.file ?? '')}</code>{#each t.twice as f (f)}<small>Second copy, stays: {f}</small>{/each}</div>
           {:else}
             <button type="button" id="ma-line-{at}" class="ma-file {t.file ? '' : 'is-none'}" aria-expanded={line === at} disabled={busy} onclick={() => open(at)}>
               <span>
@@ -282,7 +282,7 @@
   .ma-row.is-head { border-top: 0; font-size: 14px; font-weight: 700; color: var(--ink-quiet); }
   .ma-row > i { font: 400 15px var(--font-mono); color: var(--ink-quiet); text-align: right; }
   .ma-row.is-miss > div:not(.ma-pop) { color: var(--ink-quiet); }
-  .ma-plain { padding: 8px 12px; }
+  .ma-plain { padding: 8px 12px; overflow-wrap: anywhere; }
   .ma-file { display: grid; grid-template-columns: minmax(0, 1fr) 16px; gap: 10px; align-items: center; width: 100%; min-height: 44px; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--fill); color: var(--ink-body); font: 14px/1.35 var(--font-mono); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
   .ma-file::after { content: ''; width: 9px; height: 9px; border: solid var(--ink-quiet); border-width: 0 2px 2px 0; transform: translateY(-3px) rotate(45deg); }
   .ma-file[aria-expanded='true']::after { transform: translateY(2px) rotate(225deg); }

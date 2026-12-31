@@ -940,6 +940,11 @@ class _Elsewhere:
         return {"file": file, "under": self.under[file]} if file else None
 
 
+def _seconds(pile: Pile, file: str | None) -> list[str]:
+    """The second files of one that goes with a group."""
+    return sorted((n for n, goes in pile.twice.items() if goes == file), key=natural)
+
+
 def _tracks(of: Folder, pile: Pile) -> list[dict[str, Any]]:
     """Each track of a group's release, with the file on it and the second files of that; and
     where the folder has it elsewhere, for one that is missing."""
@@ -950,7 +955,6 @@ def _tracks(of: Folder, pile: Pile) -> list[dict[str, Any]]:
     titles = laid.titles(pile.version, pile.release)
     each = zip(pile.version["tracks"], spots, titles, pile.on, strict=True)
     for track, (disc, number), title, file in each:
-        twice = [n for n, goes in pile.twice.items() if goes == file]
         out.append(
             {
                 "disc": disc,
@@ -959,7 +963,7 @@ def _tracks(of: Folder, pile: Pile) -> list[dict[str, Any]]:
                 "artist": track["artist"],
                 "file": file,
                 "named": file is not None and file in pile.named,
-                "twice": sorted(twice, key=natural),
+                "twice": _seconds(pile, file),
                 "near": elsewhere.find(track) if file is None else None,
             }
         )
@@ -987,7 +991,11 @@ def _opened(service: SortService, library: dict[str, Any], of: Folder, pile: Pil
     out["home"] = (claim.get("home") or {}).get("title")
     if pile.kind == HOME:
         home = pile.home or {}
-        listed = [{**t, **_song(of, t["file"])} for t in home["tracks"]]
+        # With the second files of each, which stay.
+        listed = [
+            {**t, **_song(of, t["file"]), "twice": _seconds(pile, t["file"])}
+            for t in home["tracks"]
+        ]
         return {**out, "chosen": HOME, "own": None, "folder": home["folder"], "tracks": listed}
     out["own"] = their_own(of.each, pile)
     if pile.kind == OWN:

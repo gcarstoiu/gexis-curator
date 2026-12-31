@@ -8,8 +8,10 @@ from test_loose_tracks import looked_at, release
 from test_piles import called, listed, on_two_albums
 
 from gexis_curator.loose import Limits
+from gexis_curator.loose_rows import Folder
 from gexis_curator.named import Own
 from gexis_curator.piles import Piles, piled, summed
+from gexis_curator.sorting import _opened
 
 
 def places(piles: Piles) -> Counter[str]:
@@ -64,3 +66,26 @@ def test_a_file_of_a_small_group_that_grew_is_offered_to_no_other() -> None:
     piles = piled(found, Limits(), sorted(found["files"]), says, {}, {}, names=names)
     assert "g-own" in {row.key for row in piles.rows}
     assert places(piles) == dict.fromkeys(found["files"], 1)
+
+
+def test_a_group_for_an_album_in_library_lists_the_second_copies_too() -> None:
+    """The row counts them as the group's; its screen has to say which they are."""
+    found = one_song_twice()
+    missing = [{"recording": "rec0", "track": 4, "disc": 1, "title": "Dawn"}]
+    about = {"folder": "Various/Hits", "release": "r-hits", "title": "Hits", "artist": "Various"}
+    piles = piled(
+        found,
+        Limits(),
+        sorted(found["files"]),
+        {},
+        {},
+        {},
+        [{**about, "year": 2001, "missing": missing}],
+    )
+    [home] = piles.rows
+    assert home.kind == "home"
+    of = Folder({"detail": {}}, found, piles, {}, {}, [], set())
+    shown = _opened(None, {}, of, home)  # type: ignore[arg-type]
+    listed_ = [(t["file"], t["twice"]) for t in shown["tracks"]]
+    assert sum(1 + len(twice) for _, twice in listed_) == shown["files"] == 2
+    assert {listed_[0][0], *listed_[0][1]} == {"Dawn.flac", "Dawn.mp3"}
