@@ -1246,6 +1246,8 @@
         {/if}
       </div>
     {/if}
+    <!-- Without what is damaged, its chips and list are missing: said, not left out unsaid. -->
+    {#if damage.failed && !hurt}<ListWait line what="damaged music" path="/damage" failed again={loadDamage} />{/if}
     {#snippet chip(/** @type {string} */ id, /** @type {string} */ label, /** @type {string} */ color, /** @type {number} */ held)}
       {#if id === 'todo' || held || (['dupes', 'unread', ...OF_DAMAGED].includes(id) && filter === id)}
         <button type="button" class="id-chip {filter === id ? 'is-on' : ''}" style="--st: {color};" aria-pressed={filter === id ? 'true' : 'false'} onclick={() => ((filter = id), (openFolder = null))}

@@ -28,7 +28,7 @@
 <p class="cq-sub" style="margin: 0;">Once albums are identified, Library can add these to them. Two of the sources need a key of your own, and are skipped until they have it.</p>
 <div class="fs-lab"><span class="cq-label">Your keys</span></div>
 {#if !keys.read}
-  <ListWait line what="keys" failed={keys.failed} again={loadKeys} />
+  <ListWait line what="keys" path="/api/keys" failed={keys.failed} again={loadKeys} />
 {:else}
   <div class="cq-box">
     {#each KEYED as [id] (id)}

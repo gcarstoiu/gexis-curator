@@ -2229,7 +2229,7 @@ def _id_or_none(row: tuple[Any, ...], at: int) -> int | None:
     """A number a library's row holds, or None where it holds none."""
     try:
         return int(row[at]) if row[at] is not None else None
-    except (IndexError, TypeError, ValueError):
+    except IndexError, TypeError, ValueError:
         return None
 
 

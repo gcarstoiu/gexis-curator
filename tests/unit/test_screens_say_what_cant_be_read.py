@@ -118,6 +118,8 @@ def test_an_artist_that_couldnt_be_read_is_listed_with_its_words_and_offers_no_l
     # No MusicBrainz artist, so no link, no picture to find, no discography.
     assert "who?.error ? ''" in page
     assert 'who?.error}<p class="cq-hint cq-warn"' in page
+    # Albums that couldn't be read are no one's: a tile of their own, which opens nothing.
+    assert "if (a.error) {" in grid and "key === '~unread'" in grid
     sheet = read("screens/library/RunSheet.svelte")
     assert "result.data.unread ?? []" in sheet and "Nothing was looked up for them." in sheet
 

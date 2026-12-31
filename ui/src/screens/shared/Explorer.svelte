@@ -131,7 +131,7 @@
   </div>
 
   <div class="ex-list" aria-busy={busy ? 'true' : 'false'} style="opacity: {busy ? 0.6 : 1};">
-    {#if failed || !shown}<div class="ex-empty"><ListWait line what="folders" {failed} again={() => open('')} /></div>{/if}
+    {#if failed || !shown}<div class="ex-empty"><ListWait line what="folders" path="/api/browse" {failed} again={() => open('')} /></div>{/if}
     {#each rows as r (r.path)}
       {#if r.blocked}
         <div class="ex-row is-off" aria-disabled="true"><span class="ex-ico" aria-hidden="true"></span><span class="ex-main"><span class="ex-name">{r.name}</span><span class="cq-hint">{r.note}</span></span><span></span></div>

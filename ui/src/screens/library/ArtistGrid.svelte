@@ -21,7 +21,13 @@
   const every = $derived.by(() => {
     /** @type {Map<string, { key: string, id: string, name: string, who: import('../../lib/artists.svelte.js').Artist | null, n: number, added: string, shared: number, with: Set<string>, pictured: boolean, own: boolean, error?: string }>} */
     const map = new Map();
+    // Albums the curator couldn't read are no one's: they are counted in a tile of their own, which opens nothing.
+    let unread = 0;
     for (const a of albums) {
+      if (a.error) {
+        unread += 1;
+        continue;
+      }
       const credited = creditedOf(a, NONE);
       for (const c of credited) {
         const key = keyOf(c, whoOf);
@@ -45,6 +51,7 @@
       if (!who.error || !who.albums.some((f) => shown.has(f))) continue;
       if (!map.has(who.mbid)) map.set(who.mbid, { key: who.mbid, id: who.mbid, name: who.name, who, n: who.albums.filter((f) => shown.has(f)).length, added: '', shared: 0, with: new Set(), pictured: true, own: true, error: who.error });
     }
+    if (unread) map.set('~unread', { key: '~unread', id: '', name: 'Not read', who: null, n: unread, added: '', shared: 0, with: new Set(), pictured: true, own: false, error: 'Couldn’t be read' });
     return [...map.values()];
   });
   const chips = $derived(
@@ -85,7 +92,7 @@
 <div class="ag-grid">
   {#each list as e (e.key)}
     {@const url = e.who && !broken[e.key] ? artistPicture(e.who, true) : null}
-    <button type="button" class="ag-tile" onclick={() => open(e.name, e.id)}>
+    {#snippet tile()}
       {#if url}
         <img class="ag-pic" src={url} alt="" loading="lazy" onerror={() => (broken = { ...broken, [e.key]: true })} />
       {:else}
@@ -93,7 +100,8 @@
       {/if}
       <span class="ag-name">{e.name}</span>
       <span class="ag-meta {e.error ? 'cq-warn' : ''}">{e.error ? 'Couldn’t be read · ' : ''}{e.n} {e.n === 1 ? 'album' : 'albums'}{e.shared && e.shared === e.n ? `, with ${[...e.with].join(' & ')}` : ''}{e.who?.ways ? ` · written ${e.who.ways.length} ways` : ''}</span>
-    </button>
+    {/snippet}
+    {#if e.key === '~unread'}<div class="ag-tile">{@render tile()}</div>{:else}<button type="button" class="ag-tile" onclick={() => open(e.name, e.id)}>{@render tile()}</button>{/if}
   {/each}
 </div>
 <p class="cq-hint" style="margin: 0;">An artist without a picture shows its initials until one is found: Find a picture… on its page finds one.</p>
