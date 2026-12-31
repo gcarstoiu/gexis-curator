@@ -11,12 +11,14 @@ piles.summed (a mixed folder's screen and its rows), and Scheduler progress (Job
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import pytest
 from aiohttp import web
 from mediafile import MediaFile
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "integration"))
+from copies_for_tests import make
 from loose_for_tests import SILENCE, ClientMaker, begun
 
 from gexis_curator import albums, counting, loose_rows, proposals
@@ -149,3 +151,64 @@ async def test_a_fault_in_one_folder_leaves_every_endpoint_answering_and_the_lis
 
     for one in ("Solo 1", "Many", "Solo 3"):
         await faulty(one)
+
+
+# ── The rest of containment: every kind of folder, every reader, the folder away ─────────────
+
+PAIR = ("Kite Season/Paper Lanterns", "Kite Season/Paper Lanterns [MP3]")
+ELSE = "Tin Roof/Harbour Lights"
+BROKEN = "Static/Hiss"
+
+
+def _world(root: Path) -> None:
+    """Ordinary albums, two copies of a release (so Duplicates has a pair), a damaged one, and
+    the artist their tags name, beside the folders of single songs and the mixed one."""
+    _solo(root)
+    make(root / PAIR[0], "rel-a", cover=300)
+    make(root / PAIR[1], "rel-a", kind="mp3", cover=300)
+    make(root / ELSE, "rel-b", album="Harbour Lights")
+    (root / BROKEN).mkdir(parents=True)
+    (root / BROKEN / "01 Hiss.mp3").write_bytes(b"not audio at all" * 40)
+    (root / BROKEN / "02 Hiss.flac").write_bytes(b"fLaC" + bytes(30))
+
+
+def _at_folder(library: int, folder: str) -> list[str]:
+    """What is asked of one album of a library, for each reader of it."""
+    q = urlencode({"folder": folder})
+    base = f"/api/libraries/{library}"
+    return [
+        f"{base}/album?{q}",
+        f"{base}/album/tags?{q}",
+        f"{base}/album/cover?{q}",
+        f"{base}/album/changes?{q}",
+        f"{base}/album/art/sources?{q}",
+        f"{base}/album/art?{q}",
+        f"{base}/damage/list?{q}",
+        f"{base}/lyrics/album?{q}",
+        f"{base}/sound/album?{q}",
+        f"{base}/find?{q}",
+        f"{base}/artists/folder-picture?{q}",
+    ]
+
+
+async def _every(client: Any, paths: list[str]) -> dict[str, int]:
+    """Every path asked for: its status."""
+    return {p: s for p, (s, _) in (await _walk(client, paths)).items()}
+
+
+async def _a_world(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> tuple[Any, Any, list[str], list[str]]:
+    """The service over _world, with a job running and one paused, an Undo kept, and the lists
+    that are asked for it; the paths of the whole walk and of each album's readers."""
+    _world(tmp_path / "music" / "old")
+    away = await begun(aiohttp_client, tmp_path)
+    service = away.client.app[MATCH_KEY]
+    number = (await away.row())["proposal"]
+    paths = _paths(away.client.app, (away.source, away.home), number)
+    return (
+        away,
+        service,
+        paths,
+        [p for f in (*FOLDERS, *PAIR, ELSE, BROKEN) for p in _at_folder(away.source, f)],
+    )

@@ -579,16 +579,19 @@ def facts(
     bpms: list[int] = []
     albums: dict[str, dict[str, Any]] = {}
     lossless = hires = old = 0
-    for folder, name, fmt, length, bytes_, tags, images, error, extra in rows:
+
+    def counted(row: tuple[Any, ...]) -> None:
+        nonlocal tracks, size, read, analysed, unreadable, seconds, lossless, hires, old
+        folder, name, fmt, length, bytes_, tags, images, error, extra = row
         unit = album_of.get(folder, folder)
         if unit not in here:
-            continue
+            return
         album = albums.setdefault(unit, {"picture": False, "years": {}})
         tracks += 1
         size += int(bytes_ or 0)
         if error:
             unreadable += 1
-            continue
+            return
         seconds += float(length or 0)
         # Any picture, as everywhere else: an M4A file doesn't say which is the front.
         album["picture"] = album["picture"] or bool(images)
@@ -617,7 +620,7 @@ def facts(
             stands = unit if unit in again else folder
             lyrics["notlooked" if standing == "waiting" and stands in again else standing] += 1
         if "old" not in e:
-            continue  # read before tempo, key and moods were kept as values
+            return  # read before tempo, key and moods were kept as values
         read += 1
         old += bool(e["old"])
         if kind and kind not in LOSSLESS and e.get("bitrate"):
@@ -637,12 +640,34 @@ def facts(
             if called and called != "Instrumental":
                 moods[called] = moods.get(called, 0) + 1
         analysed += bool(bpm or key or e.get("mood"))
+
+    def unseen(_: Exception) -> None:
+        """A file whose row can't be made sense of counts as one that can't be read."""
+        nonlocal unreadable
+        unreadable += 1
+
+    for row in rows:
+        alone(
+            partial(counted, row),
+            unseen,
+            log,
+            "A file couldn't be counted",
+            row[0] or "",
+            row[1] or "",
+        )
     decades: dict[int, int] = {}
-    for unit, album in albums.items():
+
+    def decade_of(unit: str, album: Mapping[str, Any]) -> None:
         if album["years"] and unit not in loose:
             year = max(album["years"].items(), key=lambda kv: kv[1])[0]
             decade = int(year) // 10 * 10
             decades[decade] = decades.get(decade, 0) + 1
+
+    for unit, album in albums.items():
+        # An album whose years can't be told counts in no decade, and no other.
+        alone(
+            partial(decade_of, unit, album), lambda _: None, log, "A decade couldn't be told", unit
+        )
     # Every key from C up to B, its major and its minor, each with the spellings its files
     # use, for the Library's filter (rc.10 findings).
     grid: list[dict[str, Any]] = [
