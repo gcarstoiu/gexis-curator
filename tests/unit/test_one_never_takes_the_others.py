@@ -20,13 +20,19 @@ from mediafile import MediaFile
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "integration"))
 from copies_for_tests import make
-from loose_for_tests import SILENCE, ClientMaker, begun
+from loose_for_tests import SILENCE, ClientMaker, begun, idle
 
 from gexis_curator import albums, counting, loose_rows, proposals
+from gexis_curator import artists as artists_module
+from gexis_curator import damage as damage_module
+from gexis_curator.damage import DAMAGE_KEY
 from gexis_curator.duplicates import COULDNT as COULDNT_COPIES
 from gexis_curator.duplicates import DUPLICATES_KEY, DuplicateService
 from gexis_curator.library import LIBRARY_COULDNT, SERVICE_KEY
+from gexis_curator.lyrics import LYRICS_KEY
+from gexis_curator.moving import MOVING_KEY
 from gexis_curator.proposals import MATCH_KEY
+from gexis_curator.sound import SOUND_KEY
 
 # Streams that never end, and a download that is its own test.
 SKIPPED = ("/api/events", "/api/diagnostics/zip")
@@ -162,6 +168,7 @@ async def test_a_fault_in_one_folder_leaves_every_endpoint_answering_and_the_lis
 PAIR = ("Kite Season/Paper Lanterns", "Kite Season/Paper Lanterns [MP3]")
 ELSE = "Tin Roof/Harbour Lights"
 BROKEN = "Static/Hiss"
+BROKEN2 = "Static/Crackle"
 KITE, ROOF = "5a0b1c2d-0000-4000-8000-000000000001", "5a0b1c2d-0000-4000-8000-000000000002"
 
 
@@ -185,6 +192,8 @@ def _world(root: Path) -> None:
     (root / BROKEN).mkdir(parents=True)
     (root / BROKEN / "01 Hiss.mp3").write_bytes(b"not audio at all" * 40)
     (root / BROKEN / "02 Hiss.flac").write_bytes(b"fLaC" + bytes(30))
+    (root / BROKEN2).mkdir(parents=True)
+    (root / BROKEN2 / "01 Crackle.mp3").write_bytes(b"not audio either" * 40)
 
 
 def _at_folder(library: int, folder: str) -> list[str]:
@@ -388,3 +397,164 @@ async def test_what_the_index_kept_of_a_file_in_the_wrong_shape_takes_nothing_wi
             assert {p: s for p, s in stands.items() if s >= 500} == {}, (column, bad)
             got = {a["folder"] for a in (await (await client.get(albums_at)).json())["albums"]}
             assert got == shelf, (column, bad)
+
+
+async def test_an_artist_that_cant_be_read_is_listed_and_nothing_is_looked_up_or_written(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, service, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    client = away.client
+    at = "/api/libraries/1/artists"
+    before = (await (await client.get(at)).json())["artists"]
+    assert {a["mbid"] for a in before} == {KITE, ROOF}
+    jobs = service.jobs
+    queued = len(jobs.all())
+    real = artists_module.best
+
+    def best(spelt: Any, *rest: Any) -> Any:
+        if any(name == "Kite Season" for name in spelt):
+            raise AssertionError
+        return real(spelt, *rest)
+
+    monkeypatch.setattr(artists_module, "best", best)
+    answer = await client.get(at)
+    assert answer.status == 200
+    listed = {a["mbid"]: a for a in (await answer.json())["artists"]}
+    assert set(listed) == {KITE, ROOF}
+    assert listed[KITE]["error"] == artists_module.UNREAD
+    assert listed[KITE]["albums"] == [PAIR[0], PAIR[1]]
+    assert "error" not in listed[ROOF]
+    # Its page says so, and so does the look-up of it: in words, with nothing queued.
+    one = await client.get(f"{at}/one", params={"mbid": KITE})
+    assert one.status == 200 and (await one.json())["artist"]["error"] == artists_module.UNREAD
+    for body in ({"artists": [KITE]}, {"folders": [PAIR[0]]}):
+        asked = await client.post(f"{at}/look-up", json=body)
+        assert asked.status == 409, body
+        assert (await asked.json())["message"] == artists_module.UNREAD
+    assert len(jobs.all()) == queued
+    # What writes or looks for a picture of it answers in words, never "has no files".
+    said = await client.get(f"{at}/art/sources", params={"mbid": KITE, "topic": "picture"})
+    assert said.status == 409
+    plan = await (await client.get(f"{at}/plan")).json()
+    assert plan["unread"] == 1
+    # A look-up of the others goes, and says what it left out.
+    both = await client.post(f"{at}/look-up", json={})
+    assert both.status == 202
+    sent = await both.json()
+    assert [j for j in jobs.all() if j["kind"] == "artists"]
+    assert sent["unread"] == [] or KITE not in str(sent["job"]["params"])
+
+
+async def test_an_album_whose_credits_cant_be_read_stands_as_an_artist_that_cant(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    real = artists_module._called
+
+    def called(name: Any) -> Any:
+        if name == "Tin Roof":
+            raise AssertionError
+        return real(name)
+
+    monkeypatch.setattr(artists_module, "_called", called)
+    listed = (await (await away.client.get("/api/libraries/1/artists")).json())["artists"]
+    stood = [a for a in listed if a["mbid"].startswith("unread:")]
+    assert [a["albums"] for a in stood] == [[ELSE]]
+    assert stood[0]["error"] == artists_module.UNREAD
+    assert any(a["mbid"] == KITE and "error" not in a for a in listed)
+    asked = await away.client.post(
+        "/api/libraries/1/artists/look-up", json={"artists": [stood[0]["mbid"]]}
+    )
+    assert asked.status == 409
+
+
+async def test_an_album_whose_place_in_the_plan_cant_be_worked_out_stays_and_says_so(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, *_ = await _a_world(aiohttp_client, tmp_path)
+    client, moving = away.client, away.client.app[MOVING_KEY]
+    folders = [*FOLDERS, *PAIR, ELSE]
+    await client.post(f"/api/libraries/{away.source}/match", json={"folders": folders})
+    await idle(client)
+    at = f"/api/libraries/{away.source}/move"
+    before = await (await client.get(at)).json()
+    assert before["stayed"] == []
+    real = counting.stand
+    raised: list[str] = []
+
+    def stand(verdict: Any) -> str:
+        if not raised:
+            raised.append("one")
+            raise AssertionError
+        return real(verdict)
+
+    moving._held.clear()
+    monkeypatch.setattr(counting, "stand", stand)
+    answer = await client.get(at)
+    assert answer.status == 200
+    after = await answer.json()
+    # One album is left out of what goes, and said, as an album that stays; the others are
+    # worked out as before.
+    assert [s["reason"] for s in after["stayed"]] == [counting.COULDNT_SAYS]
+    assert raised
+    # A source whose standing can't be told is listed, with its number, saying so.
+    moving._held.clear()
+
+    def held(source: Any) -> Any:
+        raise AssertionError
+
+    monkeypatch.setattr(moving, "held", held)
+    listed = await client.get(f"/api/libraries/{away.home}/sources")
+    assert listed.status == 200
+    sources = (await listed.json())["sources"]
+    assert [s["error"] for s in sources] == [counting.COULDNT_SAYS]
+
+
+async def test_a_damaged_album_that_cant_be_worked_out_waits_and_is_listed(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, *_ = await _a_world(aiohttp_client, tmp_path)
+    client, damage = away.client, away.client.app[DAMAGE_KEY]
+    at = f"/api/libraries/{away.source}/damage"
+    chose = await client.post(f"{at}/levels", json={"level": 4, "how": "copy"})
+    assert chose.status == 200
+    rows = {r["folder"]: r for r in (await (await client.get(at)).json())["rows"]}
+    assert {r["how"] for r in rows.values()} == {"copy"} and set(rows) == {BROKEN, BROKEN2}
+    real = damage_module._what
+    raised: list[str] = []
+
+    def what(files: Any, *rest: Any) -> Any:
+        if not raised:
+            raised.append("one")
+            raise AssertionError
+        return real(files, *rest)
+
+    monkeypatch.setattr(damage_module, "_what", what)
+    damage._said += 1  # what happens to them is worked out again
+    answer = await client.get(at)
+    assert answer.status == 200
+    now = {r["folder"]: r for r in (await answer.json())["rows"]}
+    assert set(now) == set(rows)
+    # The one that couldn't be told waits, whole: nothing of it goes. The other goes as chosen.
+    assert sorted(r["how"] for r in now.values()) == ["copy", "waits"]
+    waits = next(f for f, r in now.items() if r["how"] == "waits")
+    assert waits in damage.marks(away.source).whole
+    assert (await client.get(f"{at}/list")).status == 200
+
+
+async def test_what_cant_be_read_of_an_analysis_or_lyrics_is_said_not_a_failure(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    away, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    client = away.client
+    for key, attribute, name in ((SOUND_KEY, "sound", "sound"), (LYRICS_KEY, "lyrics", "lyrics")):
+        store = getattr(client.app[key], attribute)
+
+        def get(*_: Any) -> Any:
+            raise AssertionError
+
+        monkeypatch.setattr(store, "get", get)
+        answer = await client.get(f"/api/libraries/1/{name}/album", params={"folder": PAIR[0]})
+        assert answer.status == 200, name
+        body = await answer.json()
+        assert body[name] is None and body["error"] == counting.COULDNT_SAYS, name

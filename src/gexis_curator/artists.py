@@ -2930,6 +2930,7 @@ async def look_up_artists(request: web.Request) -> web.Response:
         wanted = wanted_of(of) or of
     else:
         wanted = wanted_of(every)
+    wanted = [a for a in wanted if not a.get("error")]
     said_of = [a["name"] for a in unread if _asked_for(body, a)]
     if said_of and not wanted:
         return refuse("unread", UNREAD, 409, unread=said_of)
