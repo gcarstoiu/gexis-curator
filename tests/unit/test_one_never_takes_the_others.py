@@ -9,9 +9,12 @@ checks.shown (the row of Library → Folders and of Library's albums), LooseBook
 piles.summed (a mixed folder's screen and its rows), and Scheduler progress (Jobs)."""
 
 import asyncio
+import io
+import json
 import shutil
 import sys
 import time
+import zipfile
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -895,3 +898,23 @@ def test_a_row_that_cant_be_counted_counts_as_failed_and_the_others_are_counted(
     rows = [{"n": 1, "place": "identify"}, {"n": 2, "place": "identify"}]
     counted = counting.tally(rows, held_by=lambda _row: False)
     assert (counted["failed"], counted["new"], counted["all"], counted["todo"]) == (1, 1, 2, 2)
+
+
+async def test_the_diagnostics_zip_is_made_whatever_a_job_or_a_record_holds(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    away, service, *_ = await _a_world(aiohttp_client, tmp_path, "inplace")
+    conn = service.libraries.conn
+    conn.execute(
+        "UPDATE files SET wrong = ? WHERE folder = ? AND name LIKE '01%'",
+        ('{"kind": "damaged", "of": 5}', PAIR[0]),
+    )
+    service.jobs.add("1", "check", ["Solo 1"], {"library": 1, "names": ["not", "a", "dict"]})
+    service.libraries.stamps[1] = service.libraries.stamps.get(1, 0) + 1
+    answer = await away.client.get("/api/diagnostics/zip")
+    assert answer.status == 200
+    with zipfile.ZipFile(io.BytesIO(await answer.read())) as bundle:
+        names = bundle.namelist()
+        assert any(n.endswith("jobs.json") for n in names), names
+        listed = json.loads(bundle.read(next(n for n in names if n.endswith("jobs.json"))))
+    assert all("job" in j for j in listed)
