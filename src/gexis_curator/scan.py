@@ -18,9 +18,10 @@ from typing import Any
 
 from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 
-from . import faults, media, mend, plays, several
+from . import faults, mend, plays, several
 from .listing import Listing, Passed, Unlisted, walk_one, walking
 from .lrc import held
+from .media import Overlong, unread_pictures, within
 from .slots import SlotClient
 from .tags import old_tags
 
@@ -94,6 +95,8 @@ def read_file(path: Path, opened: dict[str, mend.Mended | None] | None = None) -
     if len(ids) > 1:
         tags["mbartists"] = ids
     images = parts.read("a picture", lambda: media.images, None) or []
+    if unread_pictures(media.mgfile) and "a picture" not in parts.unread:
+        parts.unread.append("a picture")
     front = [i for i in images if i.type == ImageType.front] or images
     extra = _extra(path, media, parts)
     entry.update(
@@ -125,7 +128,7 @@ class _Parts:
     def read[T](self, part: str, how: Callable[[], T], without: T) -> T:
         try:
             return how()
-        except media.Overlong:
+        except Overlong:
             raise  # what is read next of this file would stand as long
         except Exception as error:
             self.refused |= isinstance(error, OSError) and error.errno is not None
@@ -264,7 +267,7 @@ def read_folder(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
     for name, seen in there.items():
         if known.get(name) != seen or name in stale:
             try:
-                with media.within(seen[0]):
+                with within(seen[0]):
                     files.append(read_file(root / subject / name, opened))
             except FileNotFoundError:
                 continue  # gone since it was listed

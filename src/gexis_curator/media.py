@@ -10,14 +10,20 @@ one, and costs itself only: the rest of the file and its album are read as ever.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import signal
 import struct
 import threading
 import time
+import weakref
 from collections.abc import Iterator
+from typing import Any
 
+import mutagen.flac
+from mediafile import storage
 from mediafile.storage import afs
+from mediafile.utils import Image
 
 # How long a file may be read at the least, and how fast, at the least, its size says it is read:
 # the slowest legitimate read is a whole-file decode of an hour of 24/192 (some 4 GB) over a slow
@@ -61,9 +67,84 @@ def unpack_asf_image(data: bytes) -> tuple[str, bytes, int, str]:
     return mime, bytes(data[start : start + size]), kind, description
 
 
+# What of a file's pictures couldn't be read, by the tag object that holds them (mutagen's own
+# file), counted as mediafile asked for them last.
+_CANT: weakref.WeakKeyDictionary[Any, int] = weakref.WeakKeyDictionary()
+_STYLES = (
+    afs.ASFImageStorageStyle,
+    storage.APEv2ImageStorageStyle,
+    storage.FlacImageStorageStyle,
+    storage.MP3ImageStorageStyle,
+    storage.MP4ImageStorageStyle,
+    storage.VorbisImageStorageStyle,
+)
+
+
+def unread_pictures(opened: Any) -> int:
+    """How many of an opened file's pictures couldn't be read, as last asked for."""
+    try:
+        return _CANT.get(opened, 0)
+    except TypeError:
+        return 0
+
+
+def _vorbis_fetch(self: Any, mutagen_file: Any) -> list[Any]:
+    """The raw pictures of a Vorbis comment, each as it is: one that can't be decoded is given
+    as it is and refused where it is made into a picture, so that it is counted and the others
+    are read."""
+    if "metadata_block_picture" in mutagen_file:
+        return list(mutagen_file["metadata_block_picture"])
+    return [("coverart", d) for d in mutagen_file["coverart"]] if "coverart" in mutagen_file else []
+
+
+def _vorbis_deserialize(self: Any, data: Any) -> Image:
+    if isinstance(data, tuple):
+        return Image(base64.b64decode(data[1]))
+    pic = mutagen.flac.Picture(base64.b64decode(data))  # type: ignore[no-untyped-call]
+    return Image(data=pic.data, desc=pic.desc, type=pic.type)
+
+
+def _readable(klass: Any) -> None:
+    """A picture of this sort of file that can't be read is no picture: the others are read, and
+    what couldn't be is counted (unread_pictures). Nothing is written back that wasn't asked
+    for, so its bytes stay as they are in the file."""
+    first = klass.get_list
+
+    def get_list(self: Any, mutagen_file: Any) -> list[Any] | None:
+        try:
+            raw = self.fetch(mutagen_file)
+        except Exception:
+            _count(mutagen_file, 1)
+            return []
+        if raw is None:
+            return None
+        found, cant = [], 0
+        for item in raw:
+            try:
+                found.append(self.deserialize(item))
+            except Exception:
+                cant += 1
+        _count(mutagen_file, cant)
+        return found
+
+    get_list.__wrapped__ = first  # type: ignore[attr-defined]
+    klass.get_list = get_list
+
+
+def _count(mutagen_file: Any, cant: int) -> None:
+    with contextlib.suppress(TypeError):
+        _CANT[mutagen_file] = cant
+
+
 def install() -> None:
-    """mediafile reads a WMA's pictures by unpack_asf_image from here on."""
+    """mediafile reads a WMA's pictures by unpack_asf_image from here on, and a picture of any
+    file that can't be read is no picture."""
     afs._unpack_asf_image = unpack_asf_image
+    if not getattr(storage.VorbisImageStorageStyle.get_list, "__wrapped__", None):
+        storage.VorbisImageStorageStyle.fetch = _vorbis_fetch
+        storage.VorbisImageStorageStyle.deserialize = _vorbis_deserialize
+        for klass in _STYLES:
+            _readable(klass)
 
 
 class Overlong(TimeoutError):
