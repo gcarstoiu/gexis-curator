@@ -161,8 +161,8 @@ def _suits(found: Mapping[str, Any], pile: Pile, versions: Sequence[Version], so
     every = {r["release"]: (v, r) for v in versions for r in v["releases"]}
     if pile.key in found["albums"] and not pile.album:
         first = next((r for r in editions(found, pile.key, names) if r in every), None)
-        if first in tagged:
-            return str(first)
+        if first is not None and first in tagged:
+            return first
     has = {
         id(v): sum(f is not None for f in laid.lay(found, names, v, {}, sound).on) for v in versions
     }
