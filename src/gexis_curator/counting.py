@@ -7,9 +7,15 @@ names, over rows of the same shape: a test runs both on every kind of album and 
 
 from __future__ import annotations
 
+import logging
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
+from functools import partial
 from typing import Any
+
+from .alone import alone
+
+log = logging.getLogger(__name__)
 
 # Which of Identify's chips a row counts under, by what it shows.
 CHIP_OF = {
@@ -122,6 +128,14 @@ def held(r: Mapping[str, Any]) -> bool:
     return (r.get("damage") or {}).get("how") in (WAITS, ASIDE) and chip(r) not in QUIET
 
 
+def _failed(_error: Exception) -> str:
+    return "failed"
+
+
+def _not_held(_error: Exception) -> bool:
+    return False
+
+
 def tally(
     rows: Iterable[Mapping[str, Any]],
     held_by: Callable[[Mapping[str, Any]], bool] = held,
@@ -132,8 +146,10 @@ def tally(
     aside: those set aside. An album being looked up, written or copied asks nothing."""
     out: Counter[str] = Counter()
     for r in rows:
-        kind = chip(r)
-        if held_by(r):
+        # An album that can't be counted counts as one that failed, which asks something of the
+        # user, and is not left out of the numbers.
+        kind = alone(partial(chip, r), _failed, log, "An album couldn't be counted")
+        if alone(partial(held_by, r), _not_held, log, "An album's damage couldn't be counted"):
             out["decide" if r["damage"]["how"] == WAITS else "aside"] += 1
             continue
         if kind == "loose" and (r.get("loose") or {}).get("piles") is not None:

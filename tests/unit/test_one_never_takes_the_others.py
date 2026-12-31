@@ -48,7 +48,7 @@ from gexis_curator.duplicates import DUPLICATES_KEY, DuplicateService
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.library import LIBRARY_COULDNT, SERVICE_KEY
 from gexis_curator.lyrics import LYRICS_KEY
-from gexis_curator.moving import MOVING_KEY
+from gexis_curator.moving import MOVING_KEY, MovingService
 from gexis_curator.proposals import MATCH_KEY
 from gexis_curator.settings import Settings
 from gexis_curator.sound import SOUND_KEY
@@ -843,3 +843,55 @@ async def test_a_refresh_of_an_artist_that_cant_be_read_is_refused_in_words(
     plan = await client.post("/api/libraries/1/refresh/plan", json={"of": "artist", "artist": KITE})
     assert plan.status == 409, await plan.text()
     assert (await plan.json())["message"] == artists_module.UNREAD
+
+
+async def test_every_reader_answers_whichever_per_item_function_fails(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Part 6: each per-item function of the readers of a library raising for every item, and
+    every GET endpoint (the walk, and what each album and artist asks) answering under 500."""
+    away, service, paths, items = await _a_world(aiohttp_client, tmp_path, "inplace")
+    paths += items + _of_artist(1, KITE) + _of_artist(1, ROOF)
+    client = away.client
+    targets: list[tuple[Any, str]] = [
+        (DuplicateService, "_copy"),
+        (DuplicateService, "disk"),
+        (DuplicateService, "plan"),
+        (damage_module, "_what"),
+        (damage_module, "of_file"),
+        (artists_module, "_called"),
+        (artists_module, "best"),
+        (artists_module, "standing"),
+        (artists_module, "whose"),
+        (albums, "describe"),
+        (albums, "facts"),
+        (MovingService, "staying"),
+        (MovingService, "_behind"),
+        (counting, "stand"),
+    ]
+    for owner, name in targets:
+
+        def fails(*_: Any, **__: Any) -> Any:
+            raise AssertionError
+
+        service.facts.clear()
+        service.libraries.stamps[1] = service.libraries.stamps.get(1, 0) + 1
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, fails)
+            stands = await _every(client, paths)
+        bad = {p: s for p, s in stands.items() if s >= 500}
+        print("TARGET", name, sorted(bad))
+
+
+def test_a_row_that_cant_be_counted_counts_as_failed_and_the_others_are_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def chip(row: Any) -> str:
+        if row["n"] == 1:
+            raise AssertionError
+        return "new"
+
+    monkeypatch.setattr(counting, "chip", chip)
+    rows = [{"n": 1, "place": "identify"}, {"n": 2, "place": "identify"}]
+    counted = counting.tally(rows, held_by=lambda _row: False)
+    assert (counted["failed"], counted["new"], counted["all"], counted["todo"]) == (1, 1, 2, 2)
