@@ -7,7 +7,7 @@
      findings; R30-artists.dc.html). -->
 <script>
   import { nameOrder, textOrder } from '../../lib/sorting.js';
-  import { artistPicture, initials, shade, creditedOf, keyOf, byVarious } from '../../lib/artists.svelte.js';
+  import { artists as artistInfo, artistPicture, initials, shade, creditedOf, keyOf, byVarious } from '../../lib/artists.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** @type {{ albums: Album[], whoOf: (c: import('../../lib/artists.svelte.js').Credited) => import('../../lib/artists.svelte.js').Artist | null, open: (name: string, id: string) => void }} */
@@ -38,6 +38,12 @@
         }
         if ((a.added ?? '') > e.added) e.added = a.added ?? '';
       }
+    }
+    // An artist the service couldn't read is there too, with its albums, and says so; it is no one's picture.
+    const shown = new Set(albums.map((a) => a.folder));
+    for (const who of artistInfo.list) {
+      if (!who.error || !who.albums.some((f) => shown.has(f))) continue;
+      map.set(who.mbid, { key: who.mbid, id: who.mbid, name: who.name, who, n: who.albums.filter((f) => shown.has(f)).length, added: '', shared: 0, with: new Set(), pictured: true, own: true });
     }
     return [...map.values()];
   });
@@ -86,7 +92,7 @@
         <span class="ag-pic is-none" style="background: radial-gradient(circle at 35% 30%, {shade(e.name)}, #14232c);" aria-hidden="true">{e.name === NONE ? '?' : initials(e.name)}</span>
       {/if}
       <span class="ag-name">{e.name}</span>
-      <span class="ag-meta">{e.n} {e.n === 1 ? 'album' : 'albums'}{e.shared && e.shared === e.n ? `, with ${[...e.with].join(' & ')}` : ''}{e.who?.ways ? ` · written ${e.who.ways.length} ways` : ''}</span>
+      <span class="ag-meta {e.who?.error ? 'cq-warn' : ''}">{e.who?.error ? 'Couldn’t be read · ' : ''}{e.n} {e.n === 1 ? 'album' : 'albums'}{e.shared && e.shared === e.n ? `, with ${[...e.with].join(' & ')}` : ''}{e.who?.ways ? ` · written ${e.who.ways.length} ways` : ''}</span>
     </button>
   {/each}
 </div>

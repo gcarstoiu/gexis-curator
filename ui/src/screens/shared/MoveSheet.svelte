@@ -13,7 +13,7 @@
   import { movePlan, moveAlbums, staysSay } from '../../lib/moving.svelte.js';
   import LeftList from './LeftList.svelte';
   import { startedOf } from '../../lib/jobNames.js';
-  import { size } from '../../lib/applying.svelte.js';
+  import { size, leftOutCouldnt } from '../../lib/applying.svelte.js';
   import { onTop } from '../../lib/onTop.js';
 
   /** folders: the albums whose tags name their release already; sure: those that get its tags.
@@ -77,13 +77,16 @@
       ]),
       ...folders.map((from) => ({ from, to: after(from), release: releases[from] ?? '', first: true, tagged: false })),
     ];
+    // An album the service says stays, and why (one it couldn't work out is among them).
+    const stuck = new Map(plan.stayed.map((s) => [s.folder, s.reason]));
     const all = going.map(({ from, to, release, first, tagged }, i) => {
       const its = to ? taken.get(to) : undefined;
       const twin = its === undefined && first ? (holds.get(release) ?? '') : '';
       const beside = !!its && !!release && its !== release;
-      const stays = (its !== undefined && !beside) || !!twin;
-      if (its === undefined) taken.set(to, release);
-      return { key: `${from}#${i}`, from, to, same: to === from, stays, beside, first, tagged, twin };
+      const held = first && its === undefined && !twin ? (stuck.get(from) ?? '') : '';
+      const stays = (its !== undefined && !beside) || !!twin || !!held;
+      if (its === undefined && !held) taken.set(to, release);
+      return { key: `${from}#${i}`, from, to, same: to === from, stays, beside, first, tagged, twin, held };
     });
     // Those that would stay come first, as they are what to look at.
     return [...all.filter((r) => r.stays), ...all.filter((r) => !r.stays)];
@@ -102,6 +105,9 @@
   ]);
   let which = $state(false);
   const stays = $derived(rows.filter((r) => r.stays).length);
+  const held = $derived(rows.filter((r) => r.held).length);
+  // Albums whose music files that stay behind couldn't be worked out: the album goes as shown.
+  const unsaid = $derived((plan?.unsaid ?? []).filter((f) => going.has(f) || sure.some((r) => r.folder === f)).length);
   const beside = $derived(rows.filter((r) => r.beside).length);
   const renamed = $derived(rows.filter((r) => !r.same && !r.stays).length);
   const act = $derived(copy ? 'Copy' : 'Move');
@@ -122,7 +128,7 @@
     [
       { num: withTags, label: withTags === 1 ? 'gets its release’s tags' : 'get their release’s tags', hint: `${withTags === 1 ? 'it has a match' : 'they have a match'}, or you picked ${withTags === 1 ? 'it' : 'them'}` },
       { num: kept, label: kept === 1 ? 'keeps its tags' : 'keep their tags', hint: `${kept === 1 ? 'it has' : 'they have'} a MusicBrainz ID already` },
-      { num: stays, label: stays === 1 ? 'stays' : 'stay', hint: `${stays === 1 ? 'the library has it' : 'the library has them'} already` },
+      { num: stays - held, label: stays - held === 1 ? 'stays' : 'stay', hint: `${stays - held === 1 ? 'the library has it' : 'the library has them'} already` },
       { num: beside, label: beside === 1 ? 'goes beside another edition' : 'go beside another edition', hint: `in ${beside === 1 ? 'a folder of its own' : 'folders of their own'}` },
     ].filter((t) => t.num),
   );
@@ -145,6 +151,7 @@
     await pokeJobs();
     close();
     const sum = (/** @type {string} */ key) => results.reduce((total, r) => total + (r.data?.[key] ?? 0), 0);
+    leftOutCouldnt(sum('couldnt'));
     const [there, going] = [sum('there'), sum('going')];
     say([said, there ? `${n(there)} ${there === 1 ? 'was' : 'were'} in the library already, in ${there === 1 ? 'a folder' : 'folders'} of ${there === 1 ? 'another name' : 'other names'}, and stay` : '', going ? `${n(going)} ${going === 1 ? 'was' : 'were'} on ${going === 1 ? 'its' : 'their'} way already` : '', 'progress in Jobs'].filter(Boolean).join(' · '));
   }
@@ -171,10 +178,15 @@
           {#if hurt}<p>{all === 1 ? 'It is damaged, and goes as it is, as you chose.' : `${hurt === 1 ? 'One album is' : `${n(hurt)} albums are`} damaged, and ${hurt === 1 ? 'goes' : 'go'} as ${hurt === 1 ? 'it is' : 'they are'}, as you chose.`}</p>{/if}
         </div>
       {/if}
+      {#if unsaid}
+        <div class="ms-behind" role="note">
+          <p>Which music files stay behind couldn’t be worked out for {unsaid === 1 ? 'one album' : `${n(unsaid)} albums`}. {unsaid === 1 ? 'It goes' : 'They go'} as shown, and {unsaid === 1 ? 'its files are' : 'their files are'} as they were.</p>
+        </div>
+      {/if}
       {#if rows.length}<div class="ms-list">
         <div class="ms-row is-head"><span>Now, in {plan.folder}</span><span>After, in {plan.to}</span></div>
         {#each rows.slice(0, cap) as r (r.key)}
-          <div class="ms-row"><span class="cq-path">{r.from}</span><span class="cq-path {r.same || r.stays ? 'is-same' : ''}">{r.twin ? `stays: the library has it already, in ${r.twin}` : r.stays ? `stays: ${r.to} is there already` : r.beside ? `${r.to} (…), beside another edition` : r.same ? 'same name' : r.to || 'by the library’s pattern'}</span></div>
+          <div class="ms-row"><span class="cq-path">{r.from}</span><span class="cq-path {r.same || r.stays ? 'is-same' : ''}">{r.held ? `stays: ${r.held}` : r.twin ? `stays: the library has it already, in ${r.twin}` : r.stays ? `stays: ${r.to} is there already` : r.beside ? `${r.to} (…), beside another edition` : r.same ? 'same name' : r.to || 'by the library’s pattern'}</span></div>
         {/each}
       </div>{/if}
       {#if rows.length > cap}

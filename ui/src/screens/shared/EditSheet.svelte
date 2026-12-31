@@ -12,7 +12,7 @@
   import { current } from '../../lib/library.svelte.js';
   import { loadProposals, region } from '../../lib/matching.svelte.js';
   import { loadAlbums, loadAlbum, loadTags, coverUrl, sendEdit } from '../../lib/albums.svelte.js';
-  import { TOP, RELEASE, MORE, ALBUM, ROW, TRACK_MORE, TRACK, NUMBERS, LABELS, WIDE, parseDate, showDate, audioLine, loudnessLine, shared } from '../../lib/tags.js';
+  import { TOP, RELEASE, MORE, ALBUM, ROW, TRACK_MORE, TRACK, NUMBERS, LABELS, WIDE, parseDate, showDate, audioLine, loudnessLine, shared, unshownLine } from '../../lib/tags.js';
   import { onTop } from '../../lib/onTop.js';
   import Explorer from './Explorer.svelte';
   import FindArtSheet from './FindArtSheet.svelte';
@@ -61,6 +61,13 @@
   let tracks = $state(/** @type {Record<string, Record<string, string>>} */ ({}));
   // What each file shows but isn't edited: its audio, identifiers, loudness and other tags.
   let facts = $state(/** @type {Record<string, { audio: string, loudness: string, recording: string, acoustid: string, other: string }>} */ ({}));
+  // The tags of each file that can't be shown: left as they are, and not editable here.
+  let held = $state(/** @type {Record<string, string[]>} */ ({}));
+  /** @param {string} name @param {string} key */
+  const isHeld = (name, key) => !!held[name]?.includes(key);
+  /** An album-wide field some file holds that can't be shown. @param {string} key */
+  const heldAlbum = (key) => Object.values(held).some((f) => f.includes(key));
+  const heldLine = $derived(unshownLine(Object.values(held).flat()));
   let ids = $state(/** @type {{ release: string, group: string, artist: string }} */ ({ release: '', group: '', artist: '' }));
   let open = $state(/** @type {Record<string, boolean>} */ ({ release: true, more: false, ids: false }));
   let openTrack = $state(/** @type {string | null} */ (null));
@@ -113,6 +120,7 @@
         other: Object.entries(f.other ?? {}).map(([k, v]) => `${k} ${v}`).join(' · '),
       };
     }
+    held = Object.fromEntries(read.filter((x) => usable.has(x.name) && x.unshown?.length).map((x) => [x.name, x.unshown ?? []]));
     const values = Object.values(all);
     /** @type {Record<string, string>} */
     const albumStart = {};
@@ -358,6 +366,7 @@
           <button type="button" class="cq-btn cq-btn--quiet" disabled={busy} onclick={leaveThem}>Leave {unreadable.length === 1 ? 'it as it is' : 'them as they are'}</button>
         </div>
       {/if}
+      {#if heldLine}<p class="cq-hint cq-warn" style="margin: 0;" role="alert">{heldLine}</p>{/if}
       {#if matched}
         <p class="cq-hint" style="margin: 0;">Its tags come from a MusicBrainz release. What you change here stays changed: matching it again later doesn’t put the release’s values back.</p>
       {/if}
@@ -367,7 +376,8 @@
               class="cq-input {isNew ? 'k-changed' : ''} {badValue(key, model[key]) ? 'is-bad' : ''}"
               aria-invalid={badValue(key, model[key]) ? 'true' : 'false'}
               bind:value={model[key]}
-              placeholder={hint}
+              disabled={model === album && heldAlbum(key)}
+              placeholder={model === album && heldAlbum(key) ? 'Kept as it is' : hint}
               inputmode={NUMBERS.includes(key) ? 'numeric' : undefined}
               aria-label={label}
               spellcheck="false"
@@ -451,10 +461,10 @@
           {@const isOpen = openTrack === name}
           {@const lyrics = tracks[name].lyrics ?? ''}
           <div class="ed-trk ed-trk--more" id="ed-trk-{i}">
-            <input class="ed-n ed-disc {isChanged(name, 'disc') ? 'k-changed' : ''} {badValue('disc', tracks[name].disc) ? 'is-bad' : ''}" aria-invalid={badValue('disc', tracks[name].disc) ? 'true' : 'false'} bind:value={tracks[name].disc} inputmode="numeric" placeholder="Disc" aria-label="Disc of {name}" />
-            <input class="ed-n ed-num {isChanged(name, 'track') ? 'k-changed' : ''} {badValue('track', tracks[name].track) ? 'is-bad' : ''}" aria-invalid={badValue('track', tracks[name].track) ? 'true' : 'false'} bind:value={tracks[name].track} inputmode="numeric" aria-label="Track number of {name}" />
-            <input class="ed-title {isChanged(name, 'title') ? 'k-changed' : ''}" bind:value={tracks[name].title} aria-label="Title of {name}" spellcheck="false" />
-            <input class="ed-art {isChanged(name, 'artist') ? 'k-changed' : ''}" bind:value={tracks[name].artist} placeholder="Artist" aria-label="Artist of {name}" spellcheck="false" />
+            <input class="ed-n ed-disc {isChanged(name, 'disc') ? 'k-changed' : ''} {badValue('disc', tracks[name].disc) ? 'is-bad' : ''}" aria-invalid={badValue('disc', tracks[name].disc) ? 'true' : 'false'} bind:value={tracks[name].disc} disabled={isHeld(name, 'disc')} inputmode="numeric" placeholder="Disc" aria-label="Disc of {name}" />
+            <input class="ed-n ed-num {isChanged(name, 'track') ? 'k-changed' : ''} {badValue('track', tracks[name].track) ? 'is-bad' : ''}" aria-invalid={badValue('track', tracks[name].track) ? 'true' : 'false'} bind:value={tracks[name].track} disabled={isHeld(name, 'track')} inputmode="numeric" aria-label="Track number of {name}" />
+            <input class="ed-title {isChanged(name, 'title') ? 'k-changed' : ''}" bind:value={tracks[name].title} disabled={isHeld(name, 'title')} placeholder={isHeld(name, 'title') ? 'Kept as it is' : ''} aria-label="Title of {name}" spellcheck="false" />
+            <input class="ed-art {isChanged(name, 'artist') ? 'k-changed' : ''}" bind:value={tracks[name].artist} disabled={isHeld(name, 'artist')} placeholder={isHeld(name, 'artist') ? 'Kept as it is' : 'Artist'} aria-label="Artist of {name}" spellcheck="false" />
             <button type="button" class="ed-alltags {isOpen ? 'is-open' : ''} {REST.some((k) => isChanged(name, k)) ? 'k-changed' : ''}" aria-expanded={isOpen ? 'true' : 'false'} aria-label={(isOpen ? 'Close all tags of ' : 'All tags of ') + name} onclick={() => (openTrack = isOpen ? null : name)}>All tags</button>
             <div class="ed-sound">
               <input class="ed-bpm {isChanged(name, 'bpm') ? 'k-changed' : ''} {badValue('bpm', tracks[name].bpm) ? 'is-bad' : ''}" aria-invalid={badValue('bpm', tracks[name].bpm) ? 'true' : 'false'} bind:value={tracks[name].bpm} inputmode="numeric" placeholder="BPM" aria-label="BPM of {name}" />

@@ -48,10 +48,11 @@ export async function removeModels() {
   return result;
 }
 
-/** One album's analysis, for its Sound tab. @param {number} library @param {string} folder */
+/** One album's analysis, for its Sound tab; error is the service's words where it couldn't be read. @param {number} library @param {string} folder
+ *  @returns {Promise<{ sound: any, error: string }>} */
 export async function albumSound(library, folder) {
   const { status, data } = await api(`/api/libraries/${library}/sound/album?${new URLSearchParams({ folder })}`);
-  return isOk(status) ? data.sound : null;
+  return { sound: isOk(status) ? data.sound : null, error: isOk(status) && typeof data.error === 'string' ? data.error : '' };
 }
 
 // The memory an album at work holds, most of it the models': measured in the image with 1 to 10

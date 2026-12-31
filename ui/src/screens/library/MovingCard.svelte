@@ -58,6 +58,12 @@
 {/if}
 {#if !loading()}
   {#each sources() as s (s.library)}
+    {#if s.error}
+      <section class="mv is-few" aria-label="A folder that couldn’t be worked out">
+        <h2>What is left in <span class="cq-path">{s.folder}</span> couldn’t be worked out</h2>
+        <p class="cq-hint cq-warn" role="alert" style="margin: 0;">{s.error}</p>
+      </section>
+    {/if}
     {#if s.ready + s.sure}
       <section class="mv" aria-label="Ready to go into the library">
         <h2>{albums(s.ready + s.sure)} {far ? 'more ' : ''}{s.ready + s.sure === 1 ? 'is' : 'are'} ready to {s.mode}</h2>

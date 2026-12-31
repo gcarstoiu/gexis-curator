@@ -15,7 +15,7 @@ import { isCurators } from './live.svelte.js';
  * @typedef {{ tracks: number, extras: string[], unreadable?: string[], cover: { px: number, kept: number | null } | null, move: { files: number, bytes: number } }} Lost
  * @typedef {{ folder: string, place: 'identify' | 'library', instead: string | null, among: string | null, beside: string | null,
  *   formats: string[], lossless: boolean, depth: number, rate: number, kbps: number, tracks: number,
- *   missing: number[][], silent?: string[], unsure?: string[], how: string | null, why: string, unkeepable: string,
+ *   missing: number[][], silent?: string[], unsure?: string[], couldnt?: boolean, how: string | null, why: string, unkeepable: string,
  *   disk?: { files: number, bytes: number, cover: number | null, extras: string[], own: string[] } | null, wrote?: string[],
  *   against?: Record<string, Lost>, pair?: { how: string | null, best: boolean }, to?: (string | null)[] }} Copy
  * @typedef {{ release: string, title: string, artist: string | null, year: number | null, media: string | null, tracks: number, copies: Copy[] }} Release
@@ -60,16 +60,24 @@ export async function loadDuplicates(detail = false) {
 /** Whether one of these has files the disk failed for, so that which to keep can't be told. @param {Copy[]} of */
 export const isUnsure = (of) => of.some((c) => c.unsure?.length);
 
+/** Whether one of these couldn't be compared with the others: it is listed, and can't go. @param {Copy[]} of */
+export const isUncompared = (of) => of.some((c) => c.couldnt);
+
 /** The releases Library holds more than once, each with those copies only. @param {Release[]} releases */
 export const inLibrary = (releases) => ofPlace(releases, 'library');
 /** The releases Identify holds more than once and Library doesn't. @param {Release[]} releases */
-export const pairsInIdentify = (releases) => ofPlace(releases.filter((r) => !r.copies.some((c) => c.beside)), 'identify');
+export const pairsInIdentify = (releases) => [
+  ...ofPlace(releases.filter((r) => !isUncompared(r.copies) && !r.copies.some((c) => c.beside)), 'identify'),
+  // A release whose copies couldn't be compared is shown with all of them, wherever they are.
+  ...releases.filter((r) => isUncompared(r.copies) && r.copies.some((c) => c.place === 'identify')),
+];
 
 /** @param {Release[]} releases @param {'library' | 'identify'} place @returns {Release[]} */
 function ofPlace(releases, place) {
   return releases
     .map((r) => {
       const here = r.copies.filter((c) => c.place === place);
+      if (isUncompared(here)) return { ...r, copies: here };
       const taking = new Set(here.flatMap((c) => (c.among ? [c.folder, c.among] : [])));
       // With one that couldn't be read, none is chosen to go: they are shown, to say so.
       return { ...r, copies: isUnsure(here) ? here : here.filter((c) => taking.has(c.folder)) };
@@ -86,7 +94,7 @@ export const besideLibrary = (releases) =>
   );
 
 /** How many folders in Identify are copies: what its chip counts. @param {Release[]} releases */
-export const foldersInIdentify = (releases) => besideLibrary(releases).length + pairsInIdentify(releases).reduce((n, r) => n + r.copies.length, 0);
+export const foldersInIdentify = (releases) => besideLibrary(releases).length + pairsInIdentify(releases).reduce((n, r) => n + r.copies.filter((c) => c.place === 'identify').length, 0);
 
 // ── In words ─────────────────────────────────────────────────────────────────
 
@@ -199,6 +207,7 @@ export function viewOf(r) {
   // Its tracks that don't play, or may not, on the copy kept too.
   const silent = (/** @type {Copy} */ c) => [silentLine(c.silent), unsureLine(c.unsure)].filter(Boolean).map((text) => ({ cls: 'is-warn', text }));
   const cards = r.copies.map((c) => {
+    if (c.couldnt) return { copy: c, stays: true, blocked: `This copy ${c.why}`, instead: null, lost: undefined, flags: [{ cls: 'is-warn', text: `This copy ${c.why}` }] };
     if (keep.includes(c.folder)) return { copy: c, stays: true, blocked: '', instead: null, lost: undefined, flags: silent(c) };
     // In favour of the copy suggested for it, while that one is kept; else of the best kept.
     const instead = kept.find((k) => !picked.length && k.folder === c.among) ?? kept[0];

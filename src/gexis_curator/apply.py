@@ -2735,10 +2735,14 @@ async def use_many(request: web.Request) -> web.Response:
     # None is read whole: their tags are all that is written, and there can be thousands.
     # One album that can't be told about is left out and said, and the others go on.
     couldnt: list[str] = []
+    # Of those, the albums that were otherwise usable: they aren't "changed since" either.
+    usable_not_told: list[str] = []
 
     def told(work: Callable[[], bool], b: Mapping[str, Any], otherwise: bool) -> bool:
         def stand(_: Exception) -> bool:
             couldnt.append(str(b["folder"]))
+            if otherwise:
+                usable_not_told.append(str(b["folder"]))
             return otherwise
 
         return alone(
@@ -2792,7 +2796,7 @@ async def use_many(request: web.Request) -> web.Response:
     if not beside:
         by_folder = {c["folder"]: c for c in chosen}
         twin = twins(request.app[MATCH_KEY], library["id"], by_folder, set(by_folder))
-    left_out = len(usable) - len(chosen) - held
+    left_out = len(usable) - len(chosen) - held - len(usable_not_told)
     # The waits are over: what each album is now is looked at again, and the job asked for in
     # the same go (nothing waits between), or two windows pressed together ask for each album
     # twice, and the second job finds the albums of the first written already.

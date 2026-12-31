@@ -11,7 +11,7 @@ import { heldBy } from './jobs.svelte.js';
 /**
  * @typedef {{ folder: string, title: string, artist: string, files: number, formats: string[], year: number | null,
  *   genre: string, seconds: number, matched: boolean, embedded: number, unreadable: number, wrong?: number, played?: boolean, cover_file: string | null,
- *   added: string | null, state: string | null, proposal: number | null, unwritten?: string | null, found: boolean,
+ *   added: string | null, state: string | null, proposal: number | null, unwritten?: string | null, error?: string, found: boolean,
  *   albumartist?: string, artists?: string[], mbartist?: string, releasegroup?: string, quality?: string,
  *   read?: boolean, lyrics?: { synced: number, plain: number }, bpm?: number, key?: number, mood?: number,
  *   looked?: { state: string, instrumental: number } | null, analysed?: string | null, written?: string | null,
@@ -158,6 +158,7 @@ export async function sendEdit(body) {
  *  its mark, on its page and in the lists. @param {Album} a
  *  @returns {{ tag: string, cls: string, line: string } | null} */
 export function hurtOf(a) {
+  if (a.error) return { tag: 'Couldn’t be read', cls: 'is-warn', line: a.error };
   const gone = (a.of ?? 0) - a.files;
   if (gone > 0) return { tag: `${a.files} of ${a.of} tracks`, cls: 'is-aside', line: `${gone === 1 ? 'One of its tracks was' : `${gone} of its tracks were`} set aside as damaged, and stayed in the folder it came from.` };
   if (a.hurt) return { tag: `${a.hurt} damaged ${a.hurt === 1 ? 'track' : 'tracks'}`, cls: 'is-hurt', line: `${a.hurt === 1 ? 'It plays, but is' : 'They play, but are'} damaged: players skip a moment, or the end is missing.` };
@@ -170,6 +171,7 @@ export function hurtOf(a) {
  * @returns {{ tag: string, cls: string, line: string } | null}
  */
 export function status(a) {
+  if (a.error) return { tag: 'Couldn’t be read', cls: 'is-warn', line: a.error };
   // A sure release waits in Identify.
   if (a.unwritten) return { tag: 'Not written', cls: 'is-warn', line: `Your edit wasn’t written: ${a.unwritten.replace(/\.$/, '')}.` };
   if (a.state === 'edited') return { tag: 'Being written', cls: '', line: 'What was found for it is written next.' };
@@ -194,7 +196,7 @@ export function status(a) {
 
 /**
  * Every tag of an album's files, read from the files now (Phase 14, decision 0042).
- * @typedef {{ name: string, error?: string, tags?: Record<string, any>, audio?: Record<string, any>, other?: Record<string, string> }} Tagged
+ * @typedef {{ name: string, error?: string, unshown?: string[], tags?: Record<string, any>, audio?: Record<string, any>, other?: Record<string, string> }} Tagged
  * @param {string} folder
  * @returns {Promise<Tagged[] | null>}
  */

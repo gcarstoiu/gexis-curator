@@ -151,6 +151,8 @@ def listed(
         return {
             "folder": folder,
             **shown(summary),
+            # An album that couldn't be worked out is listed, and says so.
+            **({"error": bad} if bad else {}),
             **(_NO_YEAR if brief and brief["detail"].get("collection") else {}),
             "words": counts,
             "cover_file": cover,
@@ -201,9 +203,23 @@ def listed(
         """Not left out of the list: the album is there, and says it couldn't be read."""
 
         def row(_: Exception) -> dict[str, Any]:
-            return album_row(
-                folder, {"title": folder, "files": summary.get("files", 0)}, None, COULDNT_SAYS
-            )
+            files = int(summary.get("files") or 0)
+            # What the screens read of every row, as of an album of which nothing is known.
+            blank = {
+                "title": folder,
+                "files": files,
+                "artist": "",
+                "formats": [],
+                "year": None,
+                "genre": "",
+                "seconds": 0,
+                "matched": False,
+                "embedded": 0,
+                "unreadable": files,
+                "wrong": 0,
+                "played": False,
+            }
+            return album_row(folder, blank, None, COULDNT_SAYS)
 
         return row
 

@@ -89,7 +89,7 @@
       ? `Kept in the curator, and written into ${name}’s own folder${shownWith.length ? ` and the folder of ${andList(shownWith)}` : ''}. Put back, on this page, removes it.`
       : `Kept in the curator: ${name} has no folder of its own.${shownWith.length ? ` Also written into the folder of ${andList(shownWith)}, shown with ${name}. Put back, on this page, removes it.` : ` Written into an album’s folder only when the album is shown with ${name}.`}`,
   );
-  const mbid = $derived(who?.mbid || id || own.map((a) => a.mbartist).find((m) => m) || '');
+  const mbid = $derived(who?.error ? '' : who?.mbid || id || own.map((a) => a.mbartist).find((m) => m) || '');
   const picUrl = $derived(who ? artistPicture(who) : null);
   const pic = $derived(picUrl === broken ? null : picUrl);
 
@@ -144,6 +144,7 @@
 
   const chip = $derived.by(() => {
     if (!who) return null;
+    if (who.error) return { text: 'couldn’t be read', cls: 'cq-chip--warn' };
     if (who.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg')) return { text: 'picture in its folder', cls: 'cq-chip--ok' };
     if (who.state === 'writing') return { text: 'being written', cls: 'cq-chip--ok' };
     if (who.state === 'nothing') return { text: 'no picture found', cls: '' };
@@ -193,6 +194,7 @@
         <h2 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{name}</h2>
         {#if chip}<span class="cq-chip {chip.cls}">{chip.text}</span>{/if}
       </div>
+      {#if who?.error}<p class="cq-hint cq-warn" style="margin: 0;" role="alert">{who.error}</p>{/if}
       {#if who}<p class="ap-facts">{factsLine(who, own.length)}</p>{/if}
       {#if mine.length && it?.first && !it.first.own}<p class="cq-hint" style="margin: 0;">Players look for {it.first.name} in its folder first, which the curator wrote. {andList(mine)} beside it {mine.length === 1 ? 'is' : 'are'} yours.</p>
       {:else if mine.length}<p class="cq-hint" style="margin: 0;">Players show {mine[0]} from its folder, which is yours.</p>{/if}
@@ -231,7 +233,7 @@
           <button type="button" class="cq-btn cq-btn--ghost" onclick={() => refresh(mbid)}><span class="cq-btnico">{@html icon('refresh')}</span>Refresh</button>{/if}
         {#if who && who.state !== 'writing' && ((who.detail?.written ?? []).length || (who.wrote ?? []).length || comes.length)}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
       </div>
-      {#if !mbid}<p class="cq-hint" style="margin: 0;">Its facts, picture and the rest of its discography need its MusicBrainz artist, which none of its albums’ files name yet: Identify again on one of them finds it.</p>{/if}
+      {#if !mbid && !who?.error}<p class="cq-hint" style="margin: 0;">Its facts, picture and the rest of its discography need its MusicBrainz artist, which none of its albums’ files name yet: Identify again on one of them finds it.</p>{/if}
     </div>
   </div>
 
@@ -274,7 +276,7 @@
         <button type="button" class="cq-btn cq-btn--quiet" disabled={!releaseTypes.loaded} onclick={() => (typesOpen = true)}>Release types…</button>
       </div>
       {#if !releaseTypes.loaded}
-        <ListWait line what="release types" failed={releaseTypes.failed} again={loadReleaseTypes} />
+        <ListWait line what="release types" path="/release-types" failed={releaseTypes.failed} again={loadReleaseTypes} />
       {:else if disc.state === 'asking' || disc.state === 'idle'}
         <p class="cq-hint" style="margin: 0;">Asking MusicBrainz…</p>
       {:else if disc.state === 'failed'}
