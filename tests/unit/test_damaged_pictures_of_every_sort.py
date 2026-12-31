@@ -151,3 +151,32 @@ def test_covers_are_looked_for_and_shown_without_a_failure(album: tuple[Path, st
     editing._cover_there(here, [], names, True)
     albums.embedded(here)
     assert [f["name"] for f in applying._audio(here)] == [f"1{kind}", f"2{kind}"]
+
+
+@pytest.mark.parametrize("kind", [".flac", ".m4a", ".mp3", ".ape", ".wv", ".ogg", ".opus", ".wma"])
+def test_another_picture_of_an_unknown_kind_stays_beside_a_new_cover(
+    kind: str, tmp_path: Path
+) -> None:
+    """A back cover in a kind of image nobody told mediafile of is the user's all the same."""
+    from mediafile import Image, ImageType
+    from test_small_covers import picture
+
+    from gexis_curator.media import as_it_is
+
+    here = tmp_path / "music" / "Old"
+    song = made(here / f"1{kind}", "Song 1", False)
+    back = b"of a kind to come" * 50
+    media = MediaFile(str(song))
+    old = Image(picture(300), type=ImageType.front)
+    media.images = [old, as_it_is(Image(back, desc="the back", type=ImageType.back))]
+    media.save()
+    before, new = song.read_bytes(), picture(600)
+    (tmp_path / "new.jpg").write_bytes(new)
+    curator = Curator(tmp_path)
+    changes = [change(f"1{kind}", "x", "x")]
+    cover = str(tmp_path / "new.jpg")
+    done = curator.apply("Old", changes, cover_path=cover, by_hand=True)
+    assert done["state"] == "applied", done
+    assert [i.data for i in MediaFile(str(song)).images] == [new, back]
+    curator.undo(1, "Old")
+    assert song.read_bytes() == before

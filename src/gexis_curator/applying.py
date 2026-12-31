@@ -63,7 +63,7 @@ from .came import UNKNOWN
 from .came import missing as gone_from_it
 from .listing import COVER_NAMES as PLAYED_COVERS
 from .listing import IMAGES, as_told, cover_file, left_out, legible
-from .media import tagged
+from .media import as_it_is, tagged
 from .scan import read_file
 from .slots import SlotClient
 from .slots import in_turn as _alone
@@ -828,9 +828,8 @@ def _edit(
             else:
                 setattr(media, tag["field"], tag["to"])
         if cover is not None:
-            # What isn't an image (a damaged picture mediafile read all the same) can't be written
-            # back: it is replaced as any picture is.
-            others = [i for i in media.images or [] if i.type != ImageType.front and i.mime_type]
+            # Its other pictures stay, one whose kind isn't known as well.
+            others = [as_it_is(i) for i in media.images or [] if i.type != ImageType.front]
             if isinstance(media.mgfile, MP4):
                 # MP4 doesn't say what a picture is of: the first is the cover, as players
                 # take it, and one like the new cover needn't be there again.

@@ -23,6 +23,7 @@ import mutagen.flac
 from mediafile import storage
 from mediafile.storage import afs
 from mediafile.utils import Image
+from mutagen.mp4 import AtomDataType, MP4Cover
 
 # How long a file may be read at the least, and how fast, at the least, its size says it is read:
 # the slowest legitimate read is a whole-file decode of an hour of 24/192 (some 4 GB) over a slow
@@ -129,6 +130,28 @@ def _readable(klass: Any) -> None:
     klass.get_list = get_list
 
 
+class _AsItIs(Image):  # type: ignore[misc]
+    """A picture of a kind mediafile doesn't know (by its first bytes): written back as it is,
+    with what ID3 says for a picture whose kind isn't told."""
+
+    @property
+    def mime_type(self) -> str:
+        return "image/"
+
+
+def as_it_is(image: Image) -> Image:
+    """A picture of a file, to be written back beside a new cover: mediafile writes none whose
+    kind it doesn't know, and the file's other pictures stay whatever they are."""
+    return image if image.mime_type else _AsItIs(image.data, image.desc, image.type)
+
+
+def _mp4_serialize(self: Any, image: Image) -> Any:
+    """MP4 names three kinds of pictures; one of another is there with none named."""
+    kinds = {"image/png": AtomDataType.PNG, "image/jpeg": AtomDataType.JPEG}
+    kind = kinds.get(str(image.mime_type), AtomDataType.IMPLICIT)
+    return MP4Cover(image.data, kind)  # type: ignore[no-untyped-call]
+
+
 def _count(mutagen_file: Any, cant: int) -> None:
     with contextlib.suppress(TypeError):
         _CANT[mutagen_file] = cant
@@ -141,6 +164,7 @@ def install() -> None:
     if not getattr(storage.VorbisImageStorageStyle.get_list, "__wrapped__", None):
         storage.VorbisImageStorageStyle.fetch = _vorbis_fetch
         storage.VorbisImageStorageStyle.deserialize = _vorbis_deserialize
+        storage.MP4ImageStorageStyle.serialize = _mp4_serialize
         for klass in _STYLES:
             _readable(klass)
 
