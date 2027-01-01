@@ -828,6 +828,13 @@ class _Way:
             self._kept_for[library] = found.get("source_for")
         return self._kept_for[library]
 
+    def now(self, of: Mapping[str, Any], folder: str, at: tuple[int, str]) -> tuple[int, str]:
+        """The folder an album has now that a job left in one (at), by what was written since."""
+        for write in self.after(of, folder, None).writes:
+            if (write.library, write.folder) == at and write.result.get("mode") == "inplace":
+                at = (write.library, str(write.result.get("to") or write.folder))
+        return at
+
     def held(self, before: Before) -> list[tuple[str, str]]:
         """Every folder the Undo of a later write works in, by library."""
         write, theirs = before.write, self.job(before.write.job)
@@ -3389,6 +3396,32 @@ async def undo_question(request: web.Request) -> web.Response:
         return refuse(cant.error, str(cant), cant.status)
 
 
+def _albums_left(
+    service: ApplyService,
+    each: Trail,
+    of: Mapping[str, Any],
+    folder: str,
+    result: Mapping[str, Any],
+) -> list[tuple[int, str]] | None:
+    """The folders a job left the albums of one of its folders in, of those that something of it
+    is still in; None where its result doesn't say which they were."""
+    library = int(of["params"]["library"])
+    source_for = (service.libraries.found(library) or {}).get("source_for")
+    if result.get("groups"):
+        places = [
+            (_went(library, source_for, result), str(g["to"]))
+            for g in result["groups"]
+            if g.get("to")
+        ]
+    else:
+        places = _places(library, source_for, result)
+    if not places:
+        return None
+    open_ = service.undo.outline(int(of["id"]), folder)
+    lies = [str(r["after"] or r["before"]) for r in open_ if r["action"] != "folder"]
+    return [place for place in places if any(p.startswith(f"{each.path(place)}/") for p in lies)]
+
+
 def _albums_in(service: ApplyService, of: Mapping[str, Any], folders: Collection[str]) -> int:
     """How many albums an Undo of these folders takes back, where the job's results say which
     they were: several of a folder sorted out of, not that one folder. Those that nothing of
@@ -3396,27 +3429,9 @@ def _albums_in(service: ApplyService, of: Mapping[str, Any], folders: Collection
     each = service.trail()
     total = 0
     for unit in service.jobs.results(of["id"]):
-        if unit["subject"] not in folders:
-            continue
-        result = unit["result"] or {}
-        library = int(of["params"]["library"])
-        source_for = (service.libraries.found(library) or {}).get("source_for")
-        if result.get("groups"):
-            places = [
-                (_went(library, source_for, result), str(g["to"]))
-                for g in result["groups"]
-                if g.get("to")
-            ]
-        else:
-            places = _places(library, source_for, result)
-        if not places:
-            total += 1
-            continue
-        open_ = service.undo.outline(int(of["id"]), unit["subject"])
-        lies = [str(r["after"] or r["before"]) for r in open_ if r["action"] != "folder"]
-        total += sum(
-            1 for place in places if any(p.startswith(f"{each.path(place)}/") for p in lies)
-        )
+        if unit["subject"] in folders:
+            left = _albums_left(service, each, of, unit["subject"], unit["result"] or {})
+            total += 1 if left is None else len(left)
     return max(total, 1)
 
 
@@ -3646,16 +3661,15 @@ def _title_of(
     part: Part | None,
     results: Mapping[str, Mapping[str, Any]],
 ) -> str:
-    """What an album of a job is called: by the folder it has now, else the one it had."""
-    folder = folders[0]
-    homes = [part.home] if part is not None else []
-    if not homes:
-        result = results.get(folder) or {}
-        own = int(of["params"]["library"])
-        now = way.since(of, folder, None).now
-        homes = [(library, now) for library, _ in _places(own, way.source_for(own), result)[:1]]
-        homes.append((own, folder))
-    return _called(service, homes)[0]
+    """What an album of a job is called: by the folder it has now, else the one it had; or, of
+    a folder that several came out of, that folder."""
+    folder, here = folders[0], (int(of["params"]["library"]), folders[0])
+    if part is not None:
+        return _called(service, [part.home])[0]
+    left = _albums_left(service, way.each, of, folder, results.get(folder) or {})
+    if left is not None and len(set(left)) > 1:
+        return _last_of(folder)
+    return _called(service, [*(way.now(of, folder, at) for at in left or ()), here])[0]
 
 
 def _called(service: ApplyService, homes: Sequence[tuple[int, str]]) -> tuple[str, str | None]:
@@ -3672,8 +3686,11 @@ def _called(service: ApplyService, homes: Sequence[tuple[int, str]]) -> tuple[st
         )
         if named and named.get("title"):
             return str(named["title"]), named.get("artist") or None
-    last = homes[0][1].rstrip("/").rpartition("/")[2]
-    return last or "The library’s own folder", None
+    return _last_of(homes[0][1]), None
+
+
+def _last_of(folder: str) -> str:
+    return folder.rstrip("/").rpartition("/")[2] or "The library’s own folder"
 
 
 def _later_told(
@@ -3874,9 +3891,11 @@ async def begin_undo(
     stays = [{"folder": f, "why": named.get(f, w)} for f, w in later.items()]
     began: list[int] = []
     if later and part is None:
-        # A folder taken apart: the albums nothing was written to since go back, the others stay.
+        # A folder taken apart: the albums nothing was written to since go back, the others stay;
+        # not of one that was said to stay.
+        some = [f for f in later if along is None or f not in along.stays]
         for f, (clean, rest) in (
-            await asyncio.to_thread(_by_album, service, of, list(later), along)
+            await asyncio.to_thread(_by_album, service, of, some, along)
         ).items():
             stays = [s for s in stays if s["folder"] != f] + rest
             for there in clean:

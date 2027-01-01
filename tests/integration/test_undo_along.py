@@ -427,6 +427,28 @@ async def test_one_album_of_a_mixed_folder(
     assert len(went(result)) == 2 and source(away, mode) == before
 
 
+async def test_a_mixed_folder_said_to_stay_stays_whole(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """One song's original is gone: none of its albums goes, also not those of which all is
+    there."""
+    away, _, job = await sorted_out(aiohttp_client, tmp_path, "copy")
+    for name in ("4.mp3", "5.mp3"):  # all of them sound the same: no other stands in for it
+        (away.old / "Many" / name).unlink()
+    there = files(away)
+    answer = await away.client.get(f"/api/jobs/{job}/undo")
+    said = await answer.json()
+    assert (said["albums"], said["later"]) == (0, []) and len(said["stays"]) == 1
+    assert said["stays"][0]["title"] == "Many" and "the only one" in said["stays"][0]["why"]
+    answer = await away.client.post(f"/api/jobs/{job}/undo", json={"along": said["seen"]})
+    refused = await answer.json()
+    assert (answer.status, refused["message"]) == (409, said["stays"][0]["why"])
+    assert files(away) == there
+    # An album by itself goes.
+    _, result = await along(away, job, "Duo/2001 - Whole Again")
+    assert result["state"] == "undone" and len(went(result)) == 2
+
+
 @pytest.mark.parametrize("songs", ["3", "03"])
 async def test_only_the_albums_of_some_songs_go_back_into_their_mixed_folder(
     aiohttp_client: ClientMaker, tmp_path: Path, songs: str
