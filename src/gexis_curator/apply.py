@@ -131,7 +131,7 @@ class ApplyService:
     # The files the curator wrote into an artist's folder of a library (by the folder, from its
     # root), each as written, for an Undo that takes the folder away. Set the same way.
     curators: Callable[[int, str], list[dict[str, str]]] = field(default=lambda _l, _f: [])
-    curators_gone: Callable[[int, str], None] = field(default=lambda _l, _f: None)
+    curators_gone: Callable[[int, str, bool], None] = field(default=lambda _l, _f, _d: None)
     # Whether the curator's records list a file of an artist's as written (by library and name).
     listed: Callable[[int, str], bool] = field(default=lambda _l, _n: True)
     # One at a time begins the Undos that were kept for a job (undo_asked).
@@ -2709,15 +2709,20 @@ def _and_deleted_as_copies(
     return {**came, "said": [*came.get("said", []), *said]} if said else came
 
 
-def _curators_went(service: ApplyService, library: int, folders: Sequence[str]) -> None:
+def _curators_went(
+    service: ApplyService, library: int, folders: Sequence[str], deleted: Collection[str]
+) -> None:
     """The artist's folders that an Undo took away with the artist's last album: the curator's
-    records of what a refresh brought there go (artists.curators_gone)."""
+    records of what a refresh brought there go (artists.curators_gone). deleted: those whose
+    files the curator had written it deleted, where others went along into another folder."""
     home = service.libraries.found(library)
     landing = service.libraries.landing(home) if home is not None else None
     for at in folders:
         if landing is not None and Path(landing["folder"]) in Path(at).parents:
             service.curators_gone(
-                int(landing["id"]), Path(at).relative_to(landing["folder"]).as_posix()
+                int(landing["id"]),
+                Path(at).relative_to(landing["folder"]).as_posix(),
+                at in deleted,
             )
 
 
@@ -2729,7 +2734,8 @@ def _put_back(
     results = detail["results"]
     service.undo.marked(results)
     came = _came_to(results)
-    _curators_went(service, library, detail.get("curators_gone") or [])
+    deleted = detail.get("curators_went") or []
+    _curators_went(service, library, detail.get("curators_gone") or [], deleted)
     applied = service.jobs.result(of, folder) or {}
     moved_to = applied.get("to", folder)
     came = _and_deleted_as_copies(service, came, applied, library, moved_to)

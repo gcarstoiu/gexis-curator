@@ -34,7 +34,10 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Say when release candidate 39 is tagged, with the one mended line that brings Identify’s list back: tagged at George’s word, 31 December 2026 (#211).
 - [ ] Say whether release candidate 39 brought the list back.
 - [x] Say when release candidate 40 is tagged: what the check for faults of the same kind found: tagged at George’s word, 1 January 2027 (#212).
-- [ ] Say when release candidate 41 is tagged: with the album that failed for a service that had just gone down (#213), and his findings on 40.
+- [x] Look at the drawing of History and say whether an Undo of a copy or a move takes later changes along: approved, and yes, 1 January 2027 ([0138](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0138-history-with-every-undo)).
+- [ ] Say when release candidate 41 is tagged: with History, the album that failed for a service that had just gone down (#213), and his findings on 40.
+- [ ] Review Claude’s calls in [0138](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0138-history-with-every-undo), listed on its page.
+- [ ] Say whether the guide moves from the wiki into the repository, to be published on GitHub Pages with a manual, an FAQ and a description of the API.
 - [ ] Review Claude's calls in [0137](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0137-one-folder-never-takes-the-others), listed on its page.
 - [ ] Copy the albums of a real mixed folder with it, and say whether a file is on a wrong track, whether what is said of each album is true, and whether Undo takes back what he expects.
 - [ ] Review Claude's calls in [0132](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0132-names-count-and-every-album-is-told), [0133](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0133-refresh-finds-what-find-a-cover-finds), [0135](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0135-each-album-a-folder-of-its-own) and [0136](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0136-the-curator-waits-and-says-so), listed on their pages.
@@ -146,6 +149,10 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Stop on a refresh, or on identifying, ends the wait for a busy service at once: a request says for which job it is since 0136 (`Limiter.slot`), so its wait can be ended.
 - [ ] An Undo of a Rename, after several others in random order, once said that two files weren't there any more, though none was lost (trial of 31 December 2026); not seen again in 26 tries. Look for it in the next trial.
 - [ ] Hold the trial (0134) with whatever is new before each release candidate; add a journey for each new screen.
+- [ ] Two disc folders renamed as albums of their own, with lyrics written in between, and undone in another order, can leave two lyrics files in the other disc’s folder (found while History was built; older than it).
+- [ ] A whole mixed folder edited where it is, and that undone, loses its rows in Identify until it is identified again (the same).
+- [ ] Songs put back into a mixed folder whose rest was renamed since keep that Rename from being undone (the same).
+- [ ] After History: the manual, an FAQ and the plugin pages as a site on GitHub Pages, made at each release; and an OpenAPI description of the curator’s API, kept true by a test, as Gexis Player has it (asked for by George, 1 January 2027).
 - [ ] Copy all over hundreds of mixed folders: answer at once, and work the folders out in the job or from what is kept of each, with what can't go said by the job (7 seconds for the albums and 10 for the songs of 252 folders of real size now).
 - [ ] Say in words that the disk of the containers is full: the curator can’t make its passing folder there (`slots.py`), doesn’t start, and only the log says why.
 - [ ] Say on a folder's row which of its files couldn't be read as it was identified, and why: kept with the match (`unreadable`), and shown nowhere.

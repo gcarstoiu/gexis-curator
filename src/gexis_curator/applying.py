@@ -3153,6 +3153,7 @@ def undo_records(
     going: Callable[[list[int]], None] = lambda _records: None,
     curators: Mapping[str, Sequence[Mapping[str, str]]] | None = None,
     took: Collection[int] = (),
+    went: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Put back what records say was changed, newest first. Folders the change made go
     once they are empty. A record is given up ("left") only where its file really is another
@@ -3166,7 +3167,8 @@ def undo_records(
     by this, and not by the user. curators: the curator's own files in the folders the change
     made, by folder (the artist's picture and biography): they go with the folder where nothing
     else is in it, each only while it is as written. took: the records of files the curator took
-    away itself since, which are no loss: they count as put back."""
+    away itself since, which are no loss: they count as put back. went: given the folders whose
+    files of an artist's were deleted."""
     roots = roots or undoing.Roots()
     for record in records:
         _out_of_hiding(record)
@@ -3241,8 +3243,9 @@ def undo_records(
     if whole:
         _not_needed(rest)
     for record in sorted(made, key=lambda r: len(Path(r["path_after"]).parts), reverse=True):
-        if whole:
-            _curators_gone(Path(record["path_after"]), (curators or {}).get(record["path_after"]))
+        at = str(record["path_after"])
+        if whole and _curators_gone(Path(at), (curators or {}).get(at)) and went is not None:
+            went.append(at)
         results.append(_folder_gone(record, whole))
         whole = whole and results[-1]["outcome"] != AGAIN  # nor is the one it lies in empty
     return results
@@ -3295,23 +3298,25 @@ def _not_needed(records: Sequence[Mapping[str, Any]]) -> None:
             folder.rmdir()
 
 
-def _curators_gone(folder: Path, files: Sequence[Mapping[str, str]] | None) -> None:
+def _curators_gone(folder: Path, files: Sequence[Mapping[str, str]] | None) -> bool:
     """The curator's own files of an artist go from the folder an album made, where nothing else
     is in it and each is still as written: a folder that holds anything more, or a file the user
-    changed, is left whole."""
+    changed, is left whole. Whether they went."""
     if not files or not folder.is_dir():
-        return
+        return False
     try:
         there = {p.name: p for p in folder.iterdir()}
         ours = {f["name"]: f["sha256"] for f in files}
         if not there or any(
             n not in ours or not undoing.same_as(p, ours[n]) for n, p in there.items()
         ):
-            return
+            return False
         for path in there.values():
             path.unlink()
     except OSError as error:
         log.info("The curator's files of an artist stay: %s", error.strerror)
+        return False
+    return True
 
 
 def _folder_gone(record: Mapping[str, Any], whole: bool) -> dict[str, Any]:
@@ -3842,6 +3847,7 @@ def _undone(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
     missing = bool(copied) and not any(
         os.path.lexists(r["path_after"]) or r["detail"].get("going") for r in copied
     )
+    deleted: list[str] = []
     results = undo_records(
         records,
         params["images"],
@@ -3854,8 +3860,11 @@ def _undone(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
         _going(slots),
         params.get("curators"),
         params.get("took") or (),
+        deleted,
     )
     out: dict[str, Any] = {"results": results, **({"missing": True} if missing else {})}
+    if deleted:
+        out["curators_went"] = deleted  # not merely in a folder that has another name again
     if away := [f for f in params.get("curators") or {} if not os.path.isdir(f)]:
         out["curators_gone"] = sorted(away)
     if params.get("root") and params.get("read") is not None:

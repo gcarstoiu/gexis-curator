@@ -916,17 +916,18 @@ def curators_in(service: ArtistService, library: int, folder: str) -> list[dict[
     return out
 
 
-def curators_gone(service: ArtistService, library: int, folder: str) -> None:
+def curators_gone(service: ArtistService, library: int, folder: str, deleted: bool = False) -> None:
     """An Undo took an artist's folder away with its last album, and the curator's files with it:
     what a refresh brought of those files is gone too, so its changes no longer stand and can't
-    be undone (the files are written again with the album, as new)."""
+    be undone (the files are written again with the album, as new). deleted: the files went, and
+    aren't in a folder that got its old name back; it is noted when, for History."""
     for mbid, found in service.artists.all(library, texts=False).items():
         if folder and found["detail"].get("written_in") == folder:
             whole = service.artists.one(library, mbid)
-            if whole is not None and REFRESHED in whole["detail"]:
-                service.artists.set(
-                    whole["id"], whole["state"], _without(whole["detail"], REFRESHED)
-                )
+            if whole is not None and (REFRESHED in whole["detail"] or deleted):
+                now = {WENT: _now()} if deleted else {}
+                kept = {**_without(whole["detail"], REFRESHED), **now}
+                service.artists.set(whole["id"], whole["state"], kept)
 
 
 def own_files(here: Path, names: Sequence[str], earlier: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -1163,6 +1164,8 @@ REFRESHED = "refreshed"
 PICKED = "bio_picked"
 # What each run of writing put into an artist's folder, and what it replaced there, by job.
 RUNS = "runs"
+# When the files the curator had written for an artist went with the artist's last album.
+WENT = "went"
 RUNS_KEPT = 10
 
 

@@ -835,3 +835,27 @@ async def test_a_copy_undone_takes_along_what_it_named_and_history_says_so(
         assert (found[act]["can"], found[act]["undone"]) == (1, 1)
         assert found[act]["line"].endswith(f"undone for {one['title']}")
     assert found[copy["act"]]["undone"] == 1
+
+
+async def test_an_artists_files_that_went_with_the_last_album_are_undone(curator: Curator) -> None:
+    """Their Undo stayed offered, and could do nothing."""
+    copy = next((a for a in await rows(curator) if a["icon"] == "move"), None)
+    if copy is None:
+        return  # in place, no album leaves the library
+    named = {i["title"]: i for i in await items(curator, copy["id"])}
+    artists = [i["artist"] for i in named.values()]
+    one = next(
+        i for i in named.values() if artists.count(i["artist"]) == 1 and "&" not in i["artist"]
+    )
+    listed = (await curator.ask("albums"))["albums"]
+    folder = next(a["folder"] for a in listed if a["title"] == one["title"])
+    run = await curator.start("artists", [folder])
+    await curator.idle()
+    row = next(a for a in await rows(curator) if a["id"] == run)
+    assert (row["can"], row["undone"]) == (1, 0)
+    path = f"/api/history/{copy['id']}/undo"
+    said = await curator.ask(f"{path}?library={curator.library}&key={one['key']}")
+    await curator.ask(path, {"key": one["key"], "along": said["seen"]})
+    await curator.idle()
+    row = next(a for a in await rows(curator) if a["id"] == run)
+    assert (row["can"], row["undone"], row["why"]) == (0, 1, None) and row["undone_at"]

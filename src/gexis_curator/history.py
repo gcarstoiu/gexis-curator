@@ -578,7 +578,7 @@ def _artist_items(ctx: Context, job: dict[str, Any], units: list[Unit]) -> list[
     topics = artists_module.refreshed(job["params"])
     names = job["params"].get("names") or {}
     put = ctx.undone.get(number, {})
-    finished = str(job.get("finished") or "")
+    finished = str(job.get("finished") or job.get("started") or "")  # a cancelled one has no end
     items: list[Item] = []
     for unit in units:
         numbered = unit.subject.isdigit() and job["kind"] == "artist-files"
@@ -599,6 +599,9 @@ def _artist_items(ctx: Context, job: dict[str, Any], units: list[Unit]) -> list[
                 with_library = {**found, "library": library, "mbid": mbid}
                 can = bool(artists_module._of_run(ctx.artists, with_library, number)[0])
         when = put.get((f"#{found['id']}", None)) if found else None
+        # With the artist's last album, as that was undone.
+        if found and str(went := found["detail"].get(artists_module.WENT) or "") >= finished:
+            when = max(when or "", str(went)) or None
         for event in ctx.removals:
             if (
                 found is not None
@@ -630,7 +633,7 @@ def _album_artist_items(ctx: Context, job: dict[str, Any], units: list[Unit]) ->
     """Each album of several artists that was given the picture and biography of one of them:
     whether what was written is still there."""
     number, library = int(job["id"]), int(job["params"]["library"])
-    finished = str(job.get("finished") or "")
+    finished = str(job.get("finished") or job.get("started") or "")  # a cancelled one has no end
     stands = ctx.album_files(library)
     items: list[Item] = []
     for unit in units:
