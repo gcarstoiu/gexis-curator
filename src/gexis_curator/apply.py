@@ -906,8 +906,7 @@ class _Way:
                     yield from self.first(theirs, last.folder, part, gone, (*under, key))
                 yield Before(last, part, alone)
                 so_far = gone.get(key, set())
-                whole_of_it = part is None or so_far is None
-                gone[key] = None if whole_of_it else {*(so_far or ()), *part.records}  # type: ignore[union-attr]
+                gone[key] = None if part is None or so_far is None else so_far | part.records
 
     def _only_ours(self, write: Write, after: After) -> bool:
         """Whether a later write was to this album alone: then whatever came after it was written
@@ -2390,10 +2389,11 @@ def _going_first(
     of = service.jobs.get(int(write["job"]))
     if of is None:
         return None
+    wrote = (service.jobs.result(of["id"], write["folder"]) or {}).get("wrote")
     params = {
         "library": of["params"]["library"],
         "of": of["id"],
-        "what": _wrote_to(service, of, [write["folder"]]),
+        "what": wrote or service.jobs.writes(of),
         **({"album": write["album"]} if write.get("album") else {}),
         **_as_it_was_written(of),
     }
@@ -2434,11 +2434,10 @@ def _next_first(
     only = part_of(job["params"])
     with at_once(service.proposals.conn):
         kept = service.jobs.goes_first(int(job["id"]), int(job["unit"]))
-        if not went and (half := kept.get("now")) and _only_to_tell(service, half):
-            # A stop came after its files were back, and before that was kept.
-            return _going_first(service, job, half)
         way = _Way.of(service, 1).first(of, folder, only)
         ahead = list(way) if not went else list(islice(way, 1))
+        if not went and (half := kept.get("now")) and _half_told(service, half, ahead):
+            return _going_first(service, job, half)
         if went and (why := _stood(service, went, ahead[0] if ahead else None)):
             return {"state": "not undone", "left": [why]}
         if not ahead:
@@ -2485,11 +2484,15 @@ def _dated(job: Mapping[str, Any]) -> str:
     return f"“{act_of(job)}” of {_day(str(job.get('started') or job.get('created') or ''))}"
 
 
-def _only_to_tell(service: ApplyService, write: Mapping[str, Any]) -> bool:
-    """Whether all of a write's records are put back, but not yet what follows from that."""
+def _half_told(service: ApplyService, write: Mapping[str, Any], ahead: Iterable[Before]) -> bool:
+    """Whether a stop came after the files of a later write were back, and before what follows
+    from that was kept, such as the folder the album has again: nothing of it stands in the way
+    any more, and its Undo is still to be ended."""
     ids = (write.get("album") or {}).get("records")
     of = int(write["job"]), str(write["folder"])
-    return not service.undo.can(*of, ids) and service.undo.begun_back(*of, ids)
+    if any(before.key == of for before in ahead):
+        return False  # its turn comes
+    return service.undo.can(*of, ids) or service.undo.begun_back(*of, ids)
 
 
 def _stood(

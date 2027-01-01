@@ -508,22 +508,23 @@ async def test_stopped_between_the_steps_it_goes_on_where_it_was(
 
 
 @SCENES
+@pytest.mark.parametrize("told", ["by the worker", "all"])
 async def test_a_stop_between_the_files_and_what_is_kept_of_them(
-    curator: Curator, scene: Any, monkeypatch: pytest.MonkeyPatch
+    curator: Curator, scene: Any, told: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The files of a later write were back, and its records said so, when the service stopped;
-    what follows from that, such as the album's place in the index, wasn't kept yet."""
+    """The files of a later write were back when the service stopped, and its records said so, all
+    of them or those the worker tells of at once; what follows from that, such as the album's
+    place in the index, wasn't kept yet."""
     given = await scene(curator)
     said = await curator.question(given[0])
     service, real = curator.client.app[APPLY_KEY], apply._put_back
     stopped = asyncio.Event()
 
     def cut_off(service: Any, job: Any, folder: str, detail: dict[str, Any]) -> Any:
-        # The records as the worker told them, and no more: the power goes here.
-        service.undo.marked(detail["results"])
-        conn = service.proposals.conn
-        conn.execute("COMMIT")
-        conn.execute("BEGIN")
+        if told == "all":
+            service.undo.marked(detail["results"])
+            service.proposals.conn.execute("COMMIT")
+            service.proposals.conn.execute("BEGIN")
         stopped.set()
         raise asyncio.CancelledError
 
@@ -532,7 +533,7 @@ async def test_a_stop_between_the_files_and_what_is_kept_of_them(
     async with asyncio.timeout(30):
         await stopped.wait()
     now = kept(curator, began)["now"]
-    assert not service.undo.can(now["job"], now["folder"])
+    assert told != "all" or not service.undo.can(now["job"], now["folder"])
     monkeypatch.setattr(apply, "_put_back", real)
     # A tidying meanwhile leaves the records it needs.
     service.undo.prune(service.undoing())
@@ -1028,12 +1029,32 @@ async def test_what_went_along_counts_as_put_back(curator: Curator) -> None:
     assert curator.client.app[APPLY_KEY].undo.folders(edit) == ["Band/2001 - Ebb"]
 
 
-async def test_a_write_that_grew_after_the_question_isnt_taken_along(curator: Curator) -> None:
+def pausing(curator: Curator, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Undos asked for from here on are paused before they begin."""
+    real = curator.jobs.add
+
+    def add(library: str, kind: str, *more: Any) -> int:
+        job = real(library, kind, *more)
+        if kind == "undo":
+            curator.jobs.set_state(job, "paused")
+        return job
+
+    monkeypatch.setattr(curator.jobs, "add", add)
+
+
+@pytest.mark.parametrize("when", ["before the press", "before its turn"])
+async def test_a_write_that_grew_after_the_question_isnt_taken_along(
+    curator: Curator, when: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Named, but its job was still at it: what it wrote then wasn't there to be named."""
     move, _ = await moved(curator, "tide")
     edit = await curator.write(2, "Band/2001 - Tide", album={"genre": "Folk"})
     said = await curator.question(move)
     assert named(said) == {"Tide": [edit]}
+    began = 0
+    if when == "before its turn":
+        pausing(curator, monkeypatch)
+        began = (await curator.press(move, said["seen"]))["job"]["id"]
     conn = curator.jobs.conn
     conn.execute(
         "UPDATE undo SET id = (SELECT MAX(id) + 1 FROM undo) WHERE id ="
@@ -1041,8 +1062,14 @@ async def test_a_write_that_grew_after_the_question_isnt_taken_along(curator: Cu
         (edit,),
     )
     there = snapshot(curator.music)
-    status, answer = await curator.asked(f"/api/jobs/{move}/undo", {"along": said["seen"]})
-    assert (status, answer["message"]) == (409, AGAIN) and snapshot(curator.music) == there
+    if began:
+        await curator.ask(f"/api/jobs/{began}/resume", {})
+        await curator.idle()
+        assert curator.came(began) == {"tide": {"state": "not undone", "left": [AGAIN]}}
+    else:
+        status, answer = await curator.asked(f"/api/jobs/{move}/undo", {"along": said["seen"]})
+        assert (status, answer["message"]) == (409, AGAIN)
+    assert snapshot(curator.music) == there
 
 
 async def test_of_a_folder_taken_apart_the_album_written_to_again_stays(curator: Curator) -> None:
@@ -1138,15 +1165,8 @@ async def test_what_was_not_named_at_its_turn_is_not_taken_along(
     at = "Band/2001 - Tide"
     rename = await curator.write(1, "tide", rename=True)
     edit = await curator.write(1, at, album={"genre": "Folk"})
-    said, real = await curator.question(rename), curator.jobs.add
-
-    def add(library: str, kind: str, *more: Any) -> int:
-        job = real(library, kind, *more)
-        if kind == "undo":
-            curator.jobs.set_state(job, "paused")
-        return job
-
-    monkeypatch.setattr(curator.jobs, "add", add)
+    said = await curator.question(rename)
+    pausing(curator, monkeypatch)
     began = (await curator.press(rename, said["seen"]))["job"]["id"]
     (curator.music / "other").rename(curator.music / "tide")
     await curator.ask("1/scan", {})
