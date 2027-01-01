@@ -314,6 +314,44 @@ async def test_what_a_later_write_did_to_another_album_goes_first(curator: Curat
     assert snapshot(curator.music) == before
 
 
+async def test_a_file_put_in_quarantine_since_comes_back_first(curator: Curator) -> None:
+    album(curator.music / "tide", "Tide")
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    edit = await curator.write(1, "tide", album={"genre": "Folk"})
+    broken = curator.music / "tide" / "9.flac"
+    broken.write_bytes(bytes(5000))
+    await curator.ask("1/scan", {})
+    await curator.idle()
+    unread = (await curator.ask("1/unreadable"))["files"]
+    await curator.ask("1/quarantine", {"files": unread})
+    await curator.idle()
+    aside = curator.last()
+    assert set(snapshot(curator.music / "tide")) == {"1.flac", "2.flac"}
+    use = await curator.use("tide")
+    said, came = await curator.all_undone(edit)
+    assert [w["act"] for w in said["later"][0]["writes"]][-1] == "Put files in quarantine"
+    assert went(came["tide"]) == [use, aside] and without(came["tide"]) == UNDONE
+    assert broken.read_bytes() == bytes(5000)
+    broken.unlink()
+    assert snapshot(curator.music) == before
+
+
+async def test_the_question_of_a_copy_in_quarantine(curator: Curator) -> None:
+    old = curator.music / "old"
+    album(old / "tide", "Tide")
+    (old / "tide" / "9.mp3").write_bytes(bytes(5000))
+    await curator.up()
+    await curator.add("copy", "old", "new")
+    unread = (await curator.ask("1/unreadable"))["files"]
+    await curator.ask("1/quarantine", {"files": unread})
+    await curator.idle()
+    said = await curator.question(curator.last())
+    told = (said["how"], said["files"], said["from"], said["title"], said["what"])
+    assert told == ("aside", 1, "old", "Tide", ["copy"]) and said["later"] == []
+
+
 # ── A mixed folder ───────────────────────────────────────────────────────────────
 
 
@@ -927,6 +965,26 @@ async def test_no_other_job_comes_to_the_album_between_the_steps(curator: Curato
     await curator.idle()
     [result] = curator.came(began).values()
     assert without(result) == UNDONE and snapshot(curator.music) == before
+
+
+async def test_an_edit_behind_an_undo_that_takes_a_rename_back_is_refused(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It would look for the album in a folder that it hasn't any more by then."""
+    for name in ("tide", "ebb"):
+        album(curator.music / name, name.title())
+    await curator.up()
+    await curator.add()
+    use = await curator.use("tide")
+    await curator.write(1, "tide", "ebb", rename=True)
+    said = await curator.question(use)
+    pausing(curator, monkeypatch)
+    await curator.press(use, said["seen"])
+    [at] = [f for f in curator.index(1) if f.lower().endswith("tide")]
+    typed = {"album": {"comments": "mine"}, "write": True}
+    status, answer = await curator.asked("1/edit", {"folders": [at], **typed})
+    assert status == 409 and "an Undo of this album is under way" in answer["message"]
+    assert (await curator.asked("1/edit", {"folders": ["Band/2001 - Ebb"], **typed}))[0] == 202
 
 
 async def test_two_undos_that_want_each_others_album_both_end(curator: Curator) -> None:
