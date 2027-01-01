@@ -647,6 +647,17 @@ async def test_a_full_disk_half_way_pauses_it_and_the_rest_goes_once_there_is_ro
     all_back(curator, began, said, given)
 
 
+async def test_clearing_the_records_meanwhile_leaves_it_all_it_needs(curator: Curator) -> None:
+    given = await a_move(curator)
+    curator = await curator.again(undo="slow_undo")
+    said = await curator.question(given[0])
+    began = (await curator.press(given[0], said["seen"]))["job"]["id"]
+    await until(curator, began, 1)
+    await curator.ask("/api/undo/clear", {})
+    await curator.idle()
+    all_back(curator, began, said, given)
+
+
 async def test_a_later_write_whose_worker_dies_each_time_ends_it(curator: Curator) -> None:
     given = await a_move(curator)
     curator = await curator.again(undo="full_undo")
