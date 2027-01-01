@@ -364,11 +364,37 @@ class Context:
     trail: Trail
     undone: Undone
     removals: list[Removal]
+    after: int = 0  # the number of a job before all that are asked about
     _written: dict[int, set[tuple[str, str, str]]] = field(default_factory=dict)
+    _went: dict[int, list[tuple[int, str, str]]] = field(default_factory=dict)
 
     @property
     def jobs(self) -> Jobs:
         return self.apply.jobs
+
+    def now(self, library: int, folder: str, job: int) -> str:
+        """The folder an album has by now that had this one after a job: through every new name
+        it was given since and that stands."""
+        if library not in self._went:
+            self._went[library] = [
+                (int(number), str(old), str(new))
+                for number, old, new in self.jobs.conn.execute(
+                    "SELECT j.id, u.subject, json_extract(u.result, '$.to') AS new FROM jobs j"
+                    " JOIN (SELECT job_id, subject, CASE WHEN json_valid(result) THEN result END"
+                    " AS result FROM units WHERE state = 'done') u ON u.job_id = j.id"
+                    " WHERE j.id > ? AND j.kind = 'apply'"
+                    " AND json_extract(j.params, '$.library') = ?"
+                    " AND json_extract(u.result, '$.mode') = 'inplace'"
+                    " AND json_extract(u.result, '$.state') = 'applied'"
+                    " AND new IS NOT NULL AND new != u.subject ORDER BY j.id",
+                    (self.after, library),
+                )
+                if (str(old), None) not in self.undone.get(int(number), {})
+            ]
+        for number, old, new in self._went[library]:
+            if number > job and old == folder:
+                folder = new
+        return folder
 
     def album_files(self, library: int) -> set[tuple[str, str, str]]:
         """The files the curator wrote into albums credited to several artists and that are
@@ -633,6 +659,9 @@ def _titled(ctx: Context, job: dict[str, Any], item: Item) -> tuple[str, str | N
         return str(item.title), item.artist, None
     for place in (item.home, item.original):
         found = ctx.names.album(*place) if place else None
+        if found is None and place is not None:  # renamed since
+            there = (place[0], ctx.now(*place, int(job["id"])))
+            found = ctx.names.album(*there) if there != place else None
         if found:
             title, artist, cover = found
             return (
@@ -908,12 +937,17 @@ def action_of(ctx: Context, row: tuple[Any, ...], undoing: Under) -> dict[str, A
         elif job["kind"] == "delete-copies":
             name = dict(name)
         line = [_line(ctx, job, units, items, icon)]
+        same = sum(1 for i in items if i.state == "nothing")
+        if same and icon in ("clean", "rename", "sound", "names", "edit", "tags"):
+            line = [line[0], f"{same:,} had nothing to change"] if wrote else ["Nothing to change"]
         failed = (
             sum(1 for i in items if i.state == "failed")
             if undoable
             else sum(1 for u in units if _state(u, False) == "failed")
         )
-        if failed:
+        if failed and len(items) == 1 and items[0].why:
+            line.append(items[0].why)  # a row of one album isn't opened: it says why itself
+        elif failed:
             copied = bool(job["params"].get("copies")) or job["params"].get("place") == "copy"
             word = _NOT.get(job["kind"], "not written")
             if icon == "move":
@@ -983,7 +1017,7 @@ def action_of(ctx: Context, row: tuple[Any, ...], undoing: Under) -> dict[str, A
 def _context(service: ApplyService, artists: ArtistService, after: int) -> Context:
     done, removals = _undone(service.jobs.conn, after)
     return Context(
-        service, artists, Names(service.libraries, artists), service.trail(), done, removals
+        service, artists, Names(service.libraries, artists), service.trail(), done, removals, after
     )
 
 

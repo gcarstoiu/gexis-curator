@@ -782,3 +782,27 @@ async def test_the_groups_of_a_mixed_folder_are_items_of_their_own(curator: Cura
         "line"
     ].replace("not written", "not written")
     assert "1 not written" in found["line"]
+
+
+async def test_an_album_renamed_since_has_its_name_and_says_what_was_left(curator: Curator) -> None:
+    """An older row named it by the folder it had then, which isn't there any more."""
+    folders = (await folders_of(curator))[:3]
+    await curator.start("lyrics", folders[:1])
+    await curator.idle()
+    before = (await rows(curator))[0]
+    was = (await items(curator, before["id"]))[0]
+    rename = await curator.start("rename", folders)
+    await curator.idle()
+    found = {a["id"]: a for a in await rows(curator)}
+    assert found[before["id"]]["title"] == before["title"]
+    now = (await items(curator, before["id"]))[0]
+    assert (now["title"], now["artist"]) == (was["title"], was["artist"]) and was["artist"]
+    if not found[rename]["can"]:  # copied, they have the library's names already
+        assert found[rename]["line"] == "Nothing to change" and found[rename]["why"]
+        return
+    assert found[rename]["line"] == "Folder and file names"
+    # Undone, it has its old folder again.
+    await curator.ask(f"/api/jobs/{rename}/undo", {})
+    await curator.idle()
+    found = {a["id"]: a for a in await rows(curator)}
+    assert found[before["id"]]["title"] == before["title"] and found[rename]["undone"] == 3
