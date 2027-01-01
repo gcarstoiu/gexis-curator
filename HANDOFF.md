@@ -246,6 +246,8 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
   - `media.py` stands between the curator and mediafile where a file’s bytes can’t be trusted: how long one may take to read (`within`), a WMA’s pictures, a damaged one, one of an unknown kind. It is put in place by `mend.install`, which every place that opens a file calls.
   - `jobs.UNHEARD`: from how many times on a unit left unanswered is given up, where the service answers what it always knows (`Scheduler.answers`).
   - The trial has a second kit, `~/projects/scratch/curator-trial/real` on R2D2: folders made from the track lists of real albums, asked of the mirror once and kept.
+  - A pass over many mixed folders (`LooseBook.one_pass`) reads what holds for all of them once, and keeps none of them as it was worked out: one of real size is some megabytes in memory, and 252 held at once came to 1.1 GB. `Libraries.landing` gives no counts.
+  - Known and left: with hundreds of mixed folders, Copy all answers only once every one of them was worked out (8 seconds with 252 of real size; the button says so meanwhile).
 - The probes are on the branch `probe/marked-files` (`tools/marked_files.py`, `damaged_flac.py`, `damaged_bits.py`, `damaged_where.py`), not in main: delete it once they are of no more use.
 - Open: how likely damage is heard is a judgement, not tried with listeners.
 

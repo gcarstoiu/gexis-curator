@@ -145,6 +145,9 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Stop on a refresh, or on identifying, ends the wait for a busy service at once: a request says for which job it is since 0136 (`Limiter.slot`), so its wait can be ended.
 - [ ] An Undo of a Rename, after several others in random order, once said that two files weren't there any more, though none was lost (trial of 31 December 2026); not seen again in 26 tries. Look for it in the next trial.
 - [ ] Hold the trial (0134) with whatever is new before each release candidate; add a journey for each new screen.
+- [ ] Copy all over hundreds of mixed folders: answer at once, and work the folders out in the job or from what is kept of each, with what can't go said by the job (8 seconds for 252 folders of real size now).
+- [ ] Say on a folder's row which of its files couldn't be read as it was identified, and why: kept with the match (`unreadable`), and shown nowhere.
+- [ ] `GET /move` answers 500 where what is held back can't be read as a whole (`moving.held`); the sheet says that it couldn't be read.
 - [ ] Clean up's list of old tags reads every file of the albums chosen: 7.4 seconds in George's log of 25 December 2026, with a copy running. The index has their names already; only an example of each needs a file.
 - [ ] Moving albums between two mounts still copies and checks one file at a time (`writing._across`): give it the way of `copying.py`.
 - [ ] A Clean up run started on folders in Identify before 0079, once written, marks them Edited in Identify, as if edited by hand (seen in the walk before rc.21). Check whether George's diagnostics hold such runs before changing anything.
