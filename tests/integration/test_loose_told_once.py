@@ -141,6 +141,6 @@ async def test_where_files_go_is_looked_up_without_counting_the_library(
     source = libraries.found(away.source)
     assert source is not None
     counted: list[int] = []
-    monkeypatch.setattr(libraries, "_counted", lambda library: counted.append(library) or {})
+    monkeypatch.setattr(libraries, "_counted", counted.append)
     assert libraries.landing(source)["id"] == away.home
     assert counted == []
