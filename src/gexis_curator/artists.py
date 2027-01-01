@@ -893,9 +893,10 @@ def still_written(service: ArtistService, library: int, name: str) -> bool:
 
 
 def curators_in(service: ArtistService, library: int, folder: str) -> list[dict[str, str]]:
-    """The files the curator wrote into an artist's folder, each as written (name and checksum),
-    for an Undo that takes the folder away with the artist's last album. A picture is kept in the
-    curator first, so that no file goes that isn't kept: it is written again with the album."""
+    """The files of an artist that the curator wrote into a folder, its own or that of an album
+    credited to several, each as written (name and checksum), for an Undo that takes the folder
+    away with the last album that is in it. A picture is kept in the curator first, so that no
+    file goes that isn't kept: it is written again with the album."""
     here = service.root(library) / folder
     out: list[dict[str, str]] = []
     for found in service.artists.all(library, texts=False).values():
@@ -904,6 +905,10 @@ def curators_in(service: ArtistService, library: int, folder: str) -> list[dict[
             for w in detail.get("written") or []:
                 if _same(here / str(w["name"]), str(w["sha256"])):
                     out.append({"name": str(w["name"]), "sha256": str(w["sha256"])})
+    for album in service.artists.albums(library).values():
+        for w in album["written"]:
+            if folder and w.get("folder") == folder and _same(here / w["name"], str(w["sha256"])):
+                out.append({"name": str(w["name"]), "sha256": str(w["sha256"])})
     for file in out:
         if file["name"] != NFO:
             with contextlib.suppress(OSError):

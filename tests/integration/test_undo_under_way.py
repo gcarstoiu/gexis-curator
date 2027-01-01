@@ -152,7 +152,7 @@ async def test_two_albums_of_one_run_undone_one_after_the_other_are_both_undone(
     assert snapshot(c.music) == before
 
 
-async def test_an_album_whose_undo_waits_or_goes_on_is_not_edited(
+async def test_an_album_that_an_undo_gives_its_old_name_back_is_not_edited_meanwhile(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
     """The Undo gave it its old folder back before the edit came to it: that found no album by
@@ -164,18 +164,26 @@ async def test_an_album_whose_undo_waits_or_goes_on_is_not_edited(
     await c.add()
     job = await c.write(1, "tide", rename=True)
     to = str((c.jobs.result(job, "tide") or {})["to"])
-    assert to != "tide" and c.jobs.undone_now(1) == set()
-    library = c.client.app[APPLY_KEY].libraries.found(1)
-    assert library is not None
-    c.jobs.add("1:you", "undo", ["tide"], {"library": 1, "of": job, "albums": 1})
-    assert c.jobs.undone_now(1) == {"tide", to}
+    tags = await c.write(1, "ebb", album={"comments": "First"})
+
+    def renamed(queue: str = "1:you", on: dict[tuple[str, str], int] | None = None) -> set[str]:
+        return c.jobs.renamed_by_undo(1, queue, on or {})
+
+    assert to != "tide" and renamed() == set()
+    undo = c.jobs.add("1:you", "undo", ["tide"], {"library": 1, "of": job, "albums": 1})
+    # One of its tags alone leaves it its name: an edit comes after it, as it was asked.
+    c.jobs.add("1:you", "undo", ["ebb"], {"library": 1, "of": tags, "albums": 1})
+    assert renamed() == {"tide", to}
+    # One on another queue may come first, until the Undo is on the album.
+    assert renamed("2:you") == set()
+    assert renamed("2:you", {("1", to): undo}) == {"tide", to}
     typed = {"album": {"comments": "Typed"}, "write": True}
     status, said = await c.asked("1/edit", {"folders": [to], **typed})
     assert status == 409 and "an Undo of this album is under way" in said["message"]
     assert (await c.asked("1/edit", {"folders": ["ebb"], **typed}))[0] == 202
     c.client.app[SCHEDULER_KEY].poke()
     await c.idle()
-    assert c.jobs.undone_now(1) == set() and "tide" in c.index(1)
+    assert renamed() == set() and "tide" in c.index(1)
     assert (await c.asked("1/edit", {"folders": ["tide"], **typed}))[0] == 202
     await c.idle()
     assert c.states(1)["tide"] == "applied"

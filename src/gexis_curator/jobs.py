@@ -526,19 +526,31 @@ class Jobs:
             out.setdefault(str(folder), []).append(str(action))
         return out
 
-    def undone_now(self, library: int) -> set[str]:
-        """The albums of a library that an Undo is under way for, or waits its turn to, by the
-        folders they have and go back to."""
+    def renamed_by_undo(
+        self, library: int, queue: str, on: Mapping[tuple[str, str], int]
+    ) -> set[str]:
+        """The albums of a library that an Undo gives another folder, or other names in it,
+        before a job that is added to this queue now comes to them: one that goes before it there,
+        or one that is on them (on: by library and folder). By the folders they have and go back
+        to."""
         rows = self.conn.execute(
-            "SELECT u.subject, json_extract(o.result, '$.to') FROM jobs j"
-            " JOIN units u ON u.job_id = j.id LEFT JOIN units o"
+            "SELECT j.id, j.library, u.subject, COALESCE(json_extract(o.result, '$.to'), u.subject)"
+            " FROM jobs j JOIN units u ON u.job_id = j.id JOIN units o"
             " ON o.job_id = json_extract(j.params, '$.of') AND o.subject = u.subject"
             " WHERE j.kind = 'undo' AND j.state IN ('queued', 'running', 'paused')"
             " AND u.state = 'pending' AND (json_extract(j.params, '$.library') = ?"
-            " OR json_extract(o.result, '$.into') = ?)",
+            " OR json_extract(o.result, '$.into') = ?) AND (json_extract(o.result, '$.renamed') > 0"
+            " OR json_extract(o.result, '$.to') != u.subject"
+            " OR json_extract(o.result, '$.into') IS NOT NULL)",
             (library, library),
         ).fetchall()
-        return {str(folder) for row in rows for folder in row if folder is not None}
+        at = {(job, folder) for (_, folder), job in on.items()}
+        return {
+            str(folder)
+            for job, before, *names in rows
+            if before == queue or any((job, name) in at for name in names)
+            for folder in names
+        }
 
     def under_way(self, queue: str, kind: str, subject: str) -> int | None:
         """The job of a kind on a queue that still has this subject to do."""
