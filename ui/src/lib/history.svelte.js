@@ -180,12 +180,14 @@ function refusal(result) {
   return typeof said === 'string' && said ? said.charAt(0).toUpperCase() + said.slice(1) : 'The curator refused it. Nothing was changed.';
 }
 
-/** How far the undo jobs under way for a row are, together. @param {number[]} ids */
+/** How far the undo jobs under way for a row are, together. albums: whether what they count is
+ *  albums, and not folders that several came out of. @param {number[]} ids */
 export function progressOf(ids) {
   const jobs = lib.jobs.filter((j) => ids.includes(j.id));
   return {
     done: jobs.reduce((n, j) => n + j.units.done + j.units.failed, 0),
     total: jobs.reduce((n, j) => n + j.units.total, 0),
+    albums: jobs.every((j) => (j.params?.groups ?? j.units.total) === j.units.total),
   };
 }
 

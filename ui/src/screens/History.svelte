@@ -114,8 +114,8 @@
                   <span class="hs-ic">{@html iconOf(a.icon)}</span>
                   <span>
                     <b>{a.title}</b>
-                    <small><span class="hs-at">{clockOf(a.at)} ·{' '}</span>{going ? (progress?.total ? `Undoing, ${n(progress.done)} of ${n(progress.total)}` : 'Undoing…') : a.line}</small>
-                    {#if going && progress?.total}<span class="hs-bar" aria-hidden="true"><i style="width: {(100 * progress.done) / progress.total}%;"></i></span>{/if}
+                    <small><span class="hs-at">{clockOf(a.at)} ·{' '}</span>{going ? (progress.total && progress.albums ? `Undoing, ${n(progress.done)} of ${n(progress.total)}` : 'Undoing…') : a.line}</small>
+                    {#if going && progress.total}<span class="hs-bar" aria-hidden="true"><i style="width: {(100 * progress.done) / progress.total}%;"></i></span>{/if}
                   </span>
                 {/snippet}
                 {#if a.opens}
