@@ -2451,8 +2451,9 @@ def _next_first(
     only = part_of(job["params"])
     with at_once(service.proposals.conn):
         kept = service.jobs.goes_first(int(job["id"]), int(job["unit"]))
-        way = _Way.of(service, 1).first(of, folder, only)
-        ahead = list(way) if not went else list(islice(way, 1))
+        way = _Way.of(service, 1)
+        each = way.first(of, folder, only)
+        ahead = list(each) if not went else list(islice(each, 1))
         if not went and (half := kept.get("now")) and _half_told(service, half, ahead):
             return _going_first(service, job, half)
         if went and (why := _stood(service, went, ahead[0] if ahead else None)):
@@ -2461,7 +2462,7 @@ def _next_first(
             return None
         if any(b.newest > along or not b.is_in(kept.get("named") or ()) for b in ahead):
             return {"state": "not undone", "left": [AGAIN_SINCE]}
-        if why := _still_writing(service, ahead):
+        if why := _still_writing(way, ahead):
             return {"state": "not undone", "left": [why]}
         if not went:
             params = {**job["params"], "look": True}
@@ -2485,13 +2486,15 @@ def _each_library(ahead: Iterable[Before]) -> list[dict[str, Any]]:
     return list(out.values())
 
 
-def _still_writing(service: ApplyService, ahead: Iterable[Before]) -> str:
+def _still_writing(way: _Way, ahead: Iterable[Before]) -> str:
     """Why an album stays while one of these later writes isn't done with it, as its job is paused
     half way through the album: that job would write what was taken from under it once more."""
     for before in ahead:
-        of = service.jobs.get(before.write.job)
-        _, unit = service.jobs.unit_of(*before.key) or (0, "")
-        if of is not None and of["state"] in UNDER_WAY and unit == "pending":
+        of = way.job(before.write.job)
+        if of is None or of["state"] not in UNDER_WAY:
+            continue
+        _, unit = way.service.jobs.unit_of(*before.key) or (0, "")
+        if unit == "pending":
             return f"{_dated(of)} isn’t done with it yet. Undo it once more when that is."
     return ""
 
@@ -3539,7 +3542,7 @@ def _question(
         first = {f: list(way.first(of, f, part)) for f in folders}
     if folder is not None and folders and (why := _only_copy(service, of, folders[0], part)):
         raise CantUndo("original", why)
-    stays = {f: why for f in folders if (why := _still_writing(service, first[f]))}
+    stays = {f: why for f in folders if (why := _still_writing(way, first[f]))}
     stays |= _staying(service, of, [f for f in folders if f not in stays], part)
     goes = [f for f in folders if f not in stays]
     named = {f: [b.name for b in first[f]] for f in goes if first[f]}
