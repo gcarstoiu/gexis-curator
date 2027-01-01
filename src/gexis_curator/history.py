@@ -270,21 +270,24 @@ def _undone(conn: sqlite3.Connection, after: int) -> tuple[Undone, list[Removal]
     rows = conn.execute(
         "SELECT j.kind, j.library, json_extract(j.params, '$.of'), json_extract(j.params, '$.run'),"
         " json_extract(j.params, '$.action'), json_extract(j.params, '$.album'), u.subject,"
-        " u.finished, json_extract(u.result, '$.state'), json_extract(u.result, '$.also'),"
+        " COALESCE(u.finished, j.finished, j.started, j.created), u.state,"
+        " json_extract(u.result, '$.state'), json_extract(u.result, '$.also'),"
         " json_extract(u.result, '$.removed')"
         # One whose result can't be read takes no other with it.
         " FROM jobs j JOIN (SELECT job_id, subject, state, finished,"
         " CASE WHEN json_valid(result) THEN result END AS result FROM units) u ON u.job_id = j.id"
         " WHERE j.id > ? AND j.kind IN ('undo', 'artist-files', 'album-artist')"
-        " AND u.state = 'done' AND u.finished IS NOT NULL",
+        # What went with an album is told whatever came of the album itself, and as it goes.
+        " AND (u.state = 'done' OR json_extract(u.result, '$.also') IS NOT NULL)",
         (after,),
     ).fetchall()
-    for kind, queue, of, run, action, album, subject, when, state, also, removed in rows:
+    for kind, queue, of, run, action, album, subject, when, ended, state, also, removed in rows:
         head = str(queue).split(":")[0]
         library = int(head) if head.isdigit() else 0
-        if kind == "undo" and of is not None and state in ("undone", "partly undone"):
-            one = json.loads(album) if album else None
-            done[int(of)][(str(subject), _home_key(one))] = str(when)
+        if kind == "undo" and of is not None:
+            if ended == "done" and state in ("undone", "partly undone"):
+                one = json.loads(album) if album else None
+                done[int(of)][(str(subject), _home_key(one))] = str(when)
             for other in json.loads(also) if also else []:
                 there = (str(other["folder"]), _home_key(other.get("album")))
                 done[int(other["job"])][there] = str(when)
@@ -1239,13 +1242,8 @@ async def ask_undo(request: web.Request) -> web.Response:
         if not here:
             return refuse("nothing", artists_module.NOTHING_LEFT, 409)
         return web.json_response(_answer_for_artists(job, here, title))
-    question = getattr(apply_module, "question", None)
-    if question is None:
-        return refuse("unavailable", "Undo can’t say what it would do in this version.", 501)
-    folder = parts.get("f")
-    album = parts.get("a")
     try:
-        answer = await question(service, job, folder, album)
+        answer = await apply_module.question(service, job, parts.get("f"), parts.get("a"))
     except CantUndo as cant:
         return refuse(cant.error, str(cant), cant.status)
     return web.json_response({**answer, "title": title or answer.get("title")})

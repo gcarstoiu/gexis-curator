@@ -42,7 +42,7 @@ def of_job_id(found: list[dict[str, Any]], job: int) -> dict[str, Any]:
 
 @pytest.fixture
 def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, str | None, Any]]:
-    """Agent A's question, until it is there: what it is asked, and a plain answer."""
+    """What the question is asked, and a plain answer."""
     seen: list[tuple[int, str | None, Any]] = []
 
     async def question(service: Any, of: dict[str, Any], folder: str | None, album: Any) -> Any:
@@ -61,7 +61,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, str | None, Any]]:
             "seen": 4711,
         }
 
-    monkeypatch.setattr(apply, "question", question, raising=False)
+    monkeypatch.setattr(apply, "question", question)
     return seen
 
 
@@ -806,3 +806,32 @@ async def test_an_album_renamed_since_has_its_name_and_says_what_was_left(curato
     await curator.idle()
     found = {a["id"]: a for a in await rows(curator)}
     assert found[before["id"]]["title"] == before["title"] and found[rename]["undone"] == 3
+
+
+async def test_a_copy_undone_takes_along_what_it_named_and_history_says_so(
+    curator: Curator,
+) -> None:
+    """The whole way: asked, named, undone, and each row tells it."""
+    folders = (await folders_of(curator))[:2]
+    for action in ("lyrics", "clean"):
+        await curator.start(action, folders)
+        await curator.idle()
+    copy = next((a for a in await rows(curator) if a["icon"] == "move"), None)
+    if copy is None:
+        return  # in place, nothing was copied
+    cleaned = {i["title"] for i in await items(curator, (await rows(curator))[0]["id"])}
+    one = next(i for i in await items(curator, copy["id"]) if i["title"] in cleaned)
+    path = f"/api/history/{copy['id']}/undo"
+    said = await curator.ask(f"{path}?library={curator.library}&key={one['key']}")
+    assert (said["how"], said["albums"], said["title"]) == ("copy", 1, one["title"])
+    [later] = said["later"]
+    assert [w["act"] for w in later["writes"]] == ["Clean up", "Look up lyrics"]
+    before = snapshot(curator.root)
+    await curator.ask(path, {"key": one["key"], "along": said["seen"]})
+    await curator.idle()
+    assert len(before) - len(snapshot(curator.root)) >= said["files"]
+    found = {a["act"]: a for a in await rows(curator)}
+    for act in ("Clean up", "Look up lyrics"):
+        assert (found[act]["can"], found[act]["undone"]) == (1, 1)
+        assert found[act]["line"].endswith(f"undone for {one['title']}")
+    assert found[copy["act"]]["undone"] == 1
