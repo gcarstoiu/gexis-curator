@@ -26,6 +26,7 @@ import sqlite3
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from heapq import heappop, heappush
 from typing import Any
 
@@ -71,12 +72,12 @@ class Row:
     def write(self) -> tuple[int, str]:
         return self.job, self.folder
 
-    @property
+    @cached_property  # asked of each row many times over, where thousands of albums are
     def carries(self) -> bool:
         """Whether it says where a music file went."""
         return self.action in _CARRY and os.path.splitext(self.last)[1].lower() in AUDIO
 
-    @property
+    @cached_property
     def moves(self) -> bool:
         return self.made or os.path.dirname(self.first) != os.path.dirname(self.last)
 
@@ -90,8 +91,8 @@ class Write:
     folder: str
     rows: list[Row]
     result: Mapping[str, Any]
-    # Of these, the ones about the album asked for: another's may be among them, where a
-    # folder was taken apart.
+    # Of these, the ones about the album asked for, or about the files that were followed:
+    # another's may be among them, where a folder was taken apart.
     mine: set[int] = field(default_factory=set)
     # Whether it was written to the album by its folder, rather than to one of its files alone.
     own: bool = True
@@ -115,6 +116,11 @@ class Write:
         other = self.result.get("loose") or self.result.get("quarantine")
         return bool(self.copies or other or self.result.get("state") != "applied")
 
+    @property
+    def several(self) -> bool:
+        """Whether it took several albums out of its folder, or may have."""
+        return any(self.result.get(k) for k in ("loose", "split", "groups"))
+
 
 @dataclass
 class After:
@@ -125,6 +131,7 @@ class After:
     files: dict[str, Row] = field(default_factory=dict)
     homes: set[Home] = field(default_factory=set)
     half: bool = False  # whether any change, the job's own or a later one, is half made
+    begun: bool = False  # whether the job's own is
     # Whether another album had its old folder since, and left it: taken back there from under
     # what came later, it would seem to have been in it all the while, and the records of the
     # two couldn't be told apart.
@@ -177,6 +184,10 @@ class Trail:
         self._places: dict[str, _Place] = {}
         self._ends: dict[tuple[int, str], tuple[int, int]] = {}
         self._all = False
+        # Whether a later write that took several albums out of a folder is one to these files only
+        # where it took one of them, whoever's folder it was: so that, of such a write, only the
+        # albums asked about need to go.
+        self.parts = False
 
     def ahead(self) -> None:
         """All of them read at once, where thousands of albums are asked for."""
@@ -284,7 +295,7 @@ class Trail:
         length, library = max(held)
         return library, folder[length + 1 :]
 
-    def _where(self, write: Write) -> set[Home]:
+    def where(self, write: Write) -> set[Home]:
         """The folders a write left its album in, or its albums; not the folder of another
         album that a track of it lies in."""
         out: set[Home] = set()
@@ -304,6 +315,16 @@ class Trail:
             out.add((int(result.get("into") or write.library), str(result["to"])))
         return out or {(write.library, write.folder)}
 
+    def _left_in(self, write: Write, now: Home) -> set[Home]:
+        """The folder a write left one of its albums in, by that one's files: later writes are
+        followed from there. Of disc folders, the one that holds them too. now: the folder the
+        album has, where no file says."""
+        at = {os.path.dirname(r.last) for r in write.rows if r.carries}
+        above = {os.path.dirname(p) for p in at}
+        if len(at) > 1 and len(above) == 1:
+            at |= above
+        return {home for p in at if (home := self.named(p)) is not None} or {now}
+
     # ── What came after ─────────────────────────────────────────────────────────────────
 
     def after(self, job: int, folder: str, only: Part | None = None) -> After:
@@ -322,7 +343,8 @@ class Trail:
             return out
         for step in _steps(first.rows):
             out.files.update({r.last: r for r in step})
-        homes = dict.fromkeys([only.home] if only is not None else self._where(first), first.began)
+        left = self._left_in(first, only.home) if only is not None else self.where(first)
+        homes = dict.fromkeys(left, first.began)
         # The writes that are the album's; and those of another that came to a folder it had.
         seen, others = {(job, folder)}, set[tuple[int, str]]()
         # What comes next of each file (0: its path, and its record), and in each folder (1:
@@ -366,9 +388,11 @@ class Trail:
                     continue
             write = self._write(*nearest.write)
             touched = self._on(write.rows, out.files, inside)
+            write.mine |= {out.files[path].id for path in touched}
             write.own = (write.library, write.folder) in homes
             # A copy of it is no change to it: only one of the copy's own files is.
-            if not touched and (write.copies or self._anothers(write, seen, first.began)):
+            elsewhere = write.copies or (self.parts and write.several)
+            if not touched and (elsewhere or self._anothers(write, seen, first.began)):
                 others.add(nearest.write)
                 if by_folder:
                     look_in(of, at, n)
@@ -381,12 +405,13 @@ class Trail:
                     for home in [h for h in homes if self._part_of(h, write)]:
                         homes.pop(home)
                 if not write.copies and not write.result.get("quarantine"):
-                    homes.update(dict.fromkeys(self._where(write), self._when(write.rows[-1])))
-                    for home in self._where(write):
+                    homes.update(dict.fromkeys(self.where(write), self._when(write.rows[-1])))
+                    for home in self.where(write):
                         look_in(home, homes[home], 0)
             if by_folder and homes.get(of) == at:
                 look_in(of, at, n)
-        out.half = any(r.open for w in (first, *out.writes) for r in w.rows)
+        out.begun = any(r.open for r in first.rows)
+        out.half = out.begun or any(r.open for w in out.writes for r in w.rows)
         # Not of what lies beside the tracks, as the artist's picture does.
         tracks = [path for path, row in out.files.items() if row.carries]
         out.homes = {*homes, *(h for p in tracks if (h := self.named(os.path.dirname(p))))}
@@ -530,7 +555,7 @@ class Trail:
             subject = self.path(home)
             if any(r.made or _inside(os.path.dirname(r.first), subject) for r in came):
                 if not (write.result.get("loose") or "together" in write.result):
-                    for each in self._where(write):
+                    for each in self.where(write):
                         homes.pop(each, None)
                 homes[home] = write.began
                 for row in came:

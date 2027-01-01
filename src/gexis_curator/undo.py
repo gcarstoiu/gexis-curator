@@ -106,6 +106,11 @@ class UndoStore:
             self._last = max(self._last, int(row[0]))
             return self._last
 
+    def seen(self) -> int:
+        """The number of the last record that can be read now: of one being kept, which newest()
+        may count already, a question asked now knows nothing."""
+        return int(self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM undo").fetchone()[0])
+
     def _number(self) -> int:
         self.newest()
         with self._numbering:
@@ -566,6 +571,35 @@ class UndoStore:
         ).fetchall()
         keys = ("id", "action", "before", "after", "made", "artist")
         return [dict(zip(keys, row, strict=True)) for row in rows]
+
+    def bare(
+        self, job: int, folder: str, only: Collection[int] | None = None
+    ) -> list[dict[str, Any]]:
+        """An album's open records, newest first, without the bytes they keep: what an Undo is
+        looked at by before it begins. only: of these."""
+        rows = self.conn.execute(
+            "SELECT id, action, path_before, path_after, detail, state, job_id, folder FROM undo"
+            " WHERE job_id = ? AND folder = ? AND state IN ('kept', 'written') ORDER BY id DESC",
+            (job, folder),
+        ).fetchall()
+        keys = ("id", "action", "path_before", "path_after", "detail", "state", "job", "folder")
+        return [
+            {**dict(zip(keys, row, strict=True)), "detail": json.loads(row[4])}
+            for row in rows
+            if only is None or row[0] in only
+        ]
+
+    def goes_back(self, job: int) -> dict[str, int]:
+        """How many files an Undo gives back their place, of each album a job moved."""
+        return {
+            str(folder): int(n)
+            for folder, n in self.conn.execute(
+                "SELECT folder, COUNT(DISTINCT path_before) FROM undo WHERE job_id = ?"
+                " AND state IN ('kept', 'written') AND action IN ('tags', 'move')"
+                " AND json_extract(detail, '$.of_the_artist') IS NULL GROUP BY folder",
+                (job,),
+            ).fetchall()
+        }
 
     def sources(self, records: Collection[int]) -> list[tuple[str | None, str | None]]:
         """Where each of these records' files were (a copy's: its original), and where they went."""

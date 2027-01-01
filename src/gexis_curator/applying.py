@@ -3752,12 +3752,20 @@ def _stays(subject: str, params: Mapping[str, Any], roots: undoing.Roots) -> str
     """Why an album isn't put back now, in words; '' where it can be. Nothing of it is touched
     then, and it can still be undone."""
     records = params["records"]
+    now: Callable[[dict[str, Any]], str] = undoing.where_now
+    if params.get("later") and (params.get("look") or params.get("home_root")):
+        from . import replay
+
+        now = replay.now_of(records, params["later"])
     # One that is back already isn't looked for where it was: with the last album out of it, that
-    # library is rightly empty.
+    # library is rightly empty. Nor, before what came later is undone, where that took it from.
     looked: list[str] = []
     for record in records:
         before = record["path_before"]
-        looked += [before] if before and os.path.lexists(before) else _paths(record)
+        if params.get("look"):
+            looked += [now(record)] if record["action"] != "folder" else []
+        else:
+            looked += [before] if before and os.path.lexists(before) else _paths(record)
     if away := roots.away(*map(Path, looked)):
         return (
             f"{away}. Is its disk or share connected? Nothing was put back. Once it is, Undo "
@@ -3765,11 +3773,6 @@ def _stays(subject: str, params: Mapping[str, Any], roots: undoing.Roots) -> str
         )
     if not params.get("home_root"):
         return ""
-    now: Callable[[dict[str, Any]], str] = undoing.where_now
-    if params.get("later"):
-        from . import replay
-
-        now = replay.now_of(records, params["later"])
     home = Path(params["home_root"]) / subject
     way = undoing.in_the_way(records, home, params.get("stayed"), params.get("back") or (), now)
     return undoing.taken(way, subject) if way is not None else ""
@@ -3788,9 +3791,27 @@ def _landed(records: list[dict[str, Any]]) -> list[str]:
     return list(dict.fromkeys(landed))
 
 
+def _looked(subject: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    """Whether an album can go back once what was written to it later is undone, told before any
+    of that is: not where its copy is the only one left, or another album has its old folder."""
+    if why := _stays(subject, params, undoing.Roots(params.get("roots") or ())):
+        return {"results": [], "stays": why}
+    if params.get("copied"):
+        from . import replay
+
+        records, again = replay.beneath(params["records"], params.get("later") or [])
+        why = undoing.only_copy(records, params["copied"], undoing.Read(), again)
+        if why and undoing.copies(records):
+            return {"results": [], "stays": why, "only_copy": True}
+    return {"results": [], "looked": True}
+
+
 def undo_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An undo unit: put one album back as its records say, and read it again; and the
-    folder it was put together with, which keeps its own files (Phase 12)."""
+    folder it was put together with, which keeps its own files (Phase 12). look: nothing is
+    touched, and it says only whether the album could go back."""
+    if params.get("look"):
+        return _looked(subject, params)
     with _back_in_turn(subject, params, slots):
         kept = (params.get("left_empty") or {}).items()
         away = {folder: was for folder, was in kept if not os.path.isdir(folder)}

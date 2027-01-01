@@ -205,6 +205,12 @@ class Away(Exception):
     album, and it is taken up again once the folder is back."""
 
 
+class Taken(Away):
+    """Another job has an album that is to be undone before a unit's own: the unit is taken up
+    again once that is let go of. Waited for with its own albums held, two such units could wait
+    for each other for ever."""
+
+
 class Silent(Away):
     """A service the job needs doesn't answer: what its unit came to says nothing of its album,
     and it is asked again after a wait."""
@@ -307,6 +313,11 @@ class Jobs:
         # Finished jobs as they are shown: they change no more, and the screens ask for
         # every job each time one moves on.
         self._ended: dict[int, dict[str, Any]] = {}
+        # Which albums an Undo that undoes later writes too comes to before a job added to a
+        # queue now, or is on (ApplyService.under_an_undo); set by that.
+        self.undone_first: Callable[
+            [int, str, Mapping[tuple[str, str], int], Collection[str]], set[str]
+        ] = lambda *_: set()
         # Each library's first check, once it finished, and how many jobs ever ended (facts).
         self._loaded: dict[str, dict[str, Any]] = {}
         self._counted: dict[str, int] | None = None
@@ -532,7 +543,7 @@ class Jobs:
         """The albums of a library that an Undo gives another folder, or other names in it,
         before a job that is added to this queue now comes to them: one that goes before it there,
         or one that is on them (on: by library and folder). By the folders they have and go back
-        to."""
+        to. What came later and goes too: undone_first."""
         rows = self.conn.execute(
             "SELECT j.id, j.library, u.subject, COALESCE(json_extract(o.result, '$.to'), u.subject)"
             " FROM jobs j JOIN units u ON u.job_id = j.id JOIN units o"
@@ -721,6 +732,13 @@ class Jobs:
                 " WHERE job_id = ? AND state = 'done'",
                 (job["id"],),
             ).fetchone()[0]
+        if job["params"].get("along") is not None:
+            # How many later writes were undone with its albums, also where an album stayed.
+            job["also"] = self.conn.execute(
+                "SELECT COALESCE(SUM(json_array_length(result, '$.also')), 0) FROM units"
+                " WHERE job_id = ? AND json_valid(result)",
+                (job["id"],),
+            ).fetchone()[0]
         # What it is called, the same wherever it is named (rc.21 findings).
         params = {**job["params"], "what": self.writes(job)}
         job["name"] = job_names.named(job["kind"], params, job["units"]["total"])
@@ -824,12 +842,90 @@ class Jobs:
         if isinstance(detail, dict) and outcome != "done":
             detail = detail.get("reason") or "no reason given"
         result, error = (json.dumps(detail), None) if outcome == "done" else (None, str(detail))
+        if also := (first := self.goes_first(job, seq)).get("also"):
+            # What was undone with an album stays told, whatever came of the album itself; and
+            # what of that couldn't go back.
+            told = dict(detail) if outcome == "done" and isinstance(detail, dict) else {}
+            if notes := first.get("notes"):
+                told["said"] = [*notes, *(told.get("said") or ())]
+            result = json.dumps({**told, "also": also})
         self.conn.execute(
             "UPDATE units SET state = ?, result = ?, error = ?, finished = ?"
             " WHERE job_id = ? AND seq = ? AND state = 'pending'",
             (outcome, result, error, _now(), job, seq),
         )
         self.changed(None)
+
+    def goes_first(self, job: int, seq: int) -> dict[str, Any]:
+        """What is kept with an Undo's unit for as long as it isn't done: which later writes may
+        be undone with its album (named), which were (also), what of those couldn't go back
+        (notes), and the one being undone (now). It holds over a stop."""
+        row = self.conn.execute(
+            "SELECT result FROM units WHERE job_id = ? AND seq = ? AND state = 'pending'"
+            " AND result IS NOT NULL",
+            (job, seq),
+        ).fetchone()
+        return dict(json.loads(row[0])) if row else {}
+
+    def _keep_first(self, job: int, seq: int, kept: Mapping[str, Any]) -> None:
+        self.conn.execute(
+            "UPDATE units SET result = ? WHERE job_id = ? AND seq = ? AND state = 'pending'",
+            (json.dumps(kept), job, seq),
+        )
+
+    def begins_first(self, job: int, seq: int, write: Mapping[str, Any]) -> None:
+        """A later write is about to be undone for a unit."""
+        self._keep_first(job, seq, {**self.goes_first(job, seq), "now": dict(write)})
+
+    def went_first(
+        self, job: int, seq: int, write: Mapping[str, Any], notes: Iterable[str] = ()
+    ) -> None:
+        """A later write was undone for a unit, all of it or in part: told once."""
+        kept = self.goes_first(job, seq)
+        kept.pop("now", None)
+        kept["also"] = [*(w for w in kept.get("also") or [] if w != write), write]
+        if notes:
+            kept["notes"] = list(dict.fromkeys([*(kept.get("notes") or []), *notes]))
+        self._keep_first(job, seq, kept)
+
+    def may_go_first(self, job: int, named: Mapping[str, Sequence[Any]], along: int) -> None:
+        """Which later writes may be undone with each album of an Undo that waits, by its folder,
+        as the question before it named them; and the last record there was then. Of one asked
+        for again, those named then as well."""
+        with whole(self.conn):
+            for seq, subject in self.left_to_do(job) if named else ():
+                if new := named.get(subject):
+                    kept = self.goes_first(job, seq)
+                    old = kept.get("named") or []
+                    both = [*old, *(w for w in new if w not in old)]
+                    self._keep_first(job, seq, {**kept, "named": both})
+            self.conn.execute(
+                "UPDATE jobs SET params = json_set(params, '$.along',"
+                " MAX(json_extract(params, '$.along'), ?)) WHERE id = ?",
+                (along, job),
+            )
+
+    def along(self, job: int) -> int | None:
+        """The last undo record there was as an Undo was asked for with what came later; None for
+        one that leaves an album as it is where something was written to it since."""
+        row = self.conn.execute(
+            "SELECT json_extract(params, '$.along') FROM jobs WHERE id = ?", (job,)
+        ).fetchone()
+        return int(row[0]) if row and row[0] is not None else None
+
+    def undoing_first(self) -> set[int]:
+        """The jobs whose writes an Undo that isn't done has undone with its albums, or is
+        undoing."""
+        return {
+            int(write["job"])
+            for (kept,) in self.conn.execute(
+                "SELECT u.result FROM jobs j JOIN units u ON u.job_id = j.id WHERE"
+                " j.kind = 'undo' AND j.state IN ('queued', 'running', 'paused')"
+                " AND u.state = 'pending' AND u.result IS NOT NULL"
+            ).fetchall()
+            for said in (json.loads(kept),)
+            for write in (*(said.get("also") or ()), *([said["now"]] if said.get("now") else ()))
+        }
 
     def follow(self, library: int, old: str, new: str, by: int) -> None:
         """An album has another folder now: what waits to be done to it is done there (0107).
@@ -919,12 +1015,19 @@ class Jobs:
         return {int(row[0]) for row in rows}
 
     def taken_back(self, job: int) -> set[str]:
-        """The albums of a finished job that were put back since, wherever that was asked for."""
+        """The albums of a finished job that were put back since, wherever that was asked for:
+        also those that went with the Undo of an earlier write, which says so itself (also),
+        whatever became of that one's own album."""
         rows = self.conn.execute(
             "SELECT u.subject FROM jobs j JOIN units u ON u.job_id = j.id WHERE j.kind = 'undo'"
             " AND json_extract(j.params, '$.of') = ? AND u.state = 'done'"
-            " AND json_extract(u.result, '$.state') IN ('undone', 'partly undone')",
-            (job,),
+            " AND json_extract(u.result, '$.state') IN ('undone', 'partly undone')"
+            " UNION SELECT json_extract(w.value, '$.folder') FROM jobs j"
+            " JOIN units u ON u.job_id = j.id JOIN json_each(CASE WHEN json_valid(u.result)"
+            " THEN u.result END, '$.also') w WHERE j.kind = 'undo'"
+            " AND json_extract(j.params, '$.along') IS NOT NULL"
+            " AND json_extract(w.value, '$.job') = ?",
+            (job, job),
         ).fetchall()
         return {str(row[0]) for row in rows}
 
@@ -1247,6 +1350,15 @@ class Hooks:
     # What a unit comes to where the service knows it already, without asking a worker: the
     # old tags in an album's files, which its last check kept (decision 0110). None: ask.
     known: Callable[[dict[str, Any], str], Any] | None = None
+    # What a unit does before its own step, such as undoing what was written to its album later:
+    # the next of it, asked for after each and given what those before it came to; or what the
+    # unit comes to, where its own step can't follow; or None, once it can. In a thread.
+    first: (
+        Callable[
+            [dict[str, Any], str, Sequence[tuple[Step, str, Any]]], Step | dict[str, Any] | None
+        ]
+        | None
+    ) = None
 
 
 @dataclass(frozen=True)
@@ -1371,6 +1483,8 @@ class Scheduler:
         self.checking: dict[str, int] = {}
         # When each job last saw that it is there: once a second is enough before a unit.
         self.seen_there: dict[int, float] = {}
+        # Of an Undo, the later write it was to undo first, whose own folder wasn't there.
+        self.wants: dict[int, dict[str, Any]] = {}
         # The jobs whose task runs; and those that can't go on, with why, until that is kept.
         self.under_way: set[int] = set()
         # What a job waits for before its next unit, if anything: its library's albums worked
@@ -1685,6 +1799,7 @@ class Scheduler:
                 self.again,
                 self.away,
                 self.seen_there,
+                self.wants,
                 self.unanswered,
                 self.unheard,
             ):
@@ -1720,6 +1835,9 @@ class Scheduler:
             self.current[number] = [subject]
             try:
                 outcome, detail = await self._unit(library, number, job, seq, subject, made)
+            except Taken:
+                await self._let_go_of()
+                continue
             except Away:
                 continue
             finally:
@@ -1736,6 +1854,10 @@ class Scheduler:
         if first_of(job) in ANYWHERE:
             return None
         why = await asyncio.to_thread(self.missing, job)
+        if why is None and (first := self.wants.get(job["id"])) not in (None, job):
+            why = await asyncio.to_thread(self.missing, first)
+            if why is None:
+                self.wants.pop(job["id"], None)
         if why is None:
             self.seen_there[job["id"]] = time.monotonic()
         return why
@@ -1929,6 +2051,12 @@ class Scheduler:
         came = {"state": "not applied", "reason": why, "code": "busy"}
         self._done(number, job, unit[0], "done", came)
 
+    async def _let_go_of(self) -> None:
+        """Until some album is let go of; or a moment, as one may have been just before."""
+        self.freed.clear()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self.freed.wait(), timeout=2)
+
     @contextlib.asynccontextmanager
     async def _holding(self, number: int, job: dict[str, Any], subject: str) -> AsyncIterator[None]:
         """An album held for a unit of this job; waited for, where another has it."""
@@ -1937,9 +2065,7 @@ class Scheduler:
             return
         # Looked up again after each wait: what had the album may have moved it on.
         while self._taken(number, job, subject):
-            self.freed.clear()
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self.freed.wait(), timeout=2)
+            await self._let_go_of()
         mine = [at for at in self._at(job, subject) if at not in self.on]
         self.on.update(dict.fromkeys(mine, number))
         try:
@@ -1986,6 +2112,8 @@ class Scheduler:
                 if view["kind"] != job["kind"] and mine.found and mine.found(job, subject):
                     step = Step({**job, "unit": seq}, subject)
                     return await self._steps(key, number, [step], made, ("done", None))
+                if (stays := await self._first(key, number, view, subject, made)) is not None:
+                    return "done", stays
                 async with self._turn(view):
                     came = await self._step(key, number, view, subject, made)
                 return await self._follow(key, number, view, subject, made, came)
@@ -2004,6 +2132,37 @@ class Scheduler:
                     subject,
                 )
                 return "failed", why
+
+    async def _first(
+        self,
+        key: str,
+        number: int,
+        job: dict[str, Any],
+        subject: str,
+        made: Callable[[], Worker],
+    ) -> dict[str, Any] | None:
+        """What a unit does before its own step (Hooks.first), one after another; what the unit
+        comes to where that step can't follow."""
+        first = self.hooks.get(job["kind"], Hooks()).first
+        went: list[tuple[Step, str, Any]] = []
+        while first is not None:
+            step = await asyncio.to_thread(first, job, subject, tuple(went))
+            if not isinstance(step, Step):
+                return step
+            if self._taken(number, step.job, step.subject):
+                raise Taken
+            try:
+                async with self._holding(number, step.job, step.subject), self._turn(step.job):
+                    came = await self._step(key, number, step.job, step.subject, made)
+            except Away:
+                # Its library's folder isn't there, though the unit's own may be.
+                self.wants[number] = step.job
+                self.seen_there.pop(number, None)
+                raise
+            if self.gone(str(job["library"])):
+                return {}
+            went.append((step, *came))
+        return None
 
     def _couldnt(self, number: int, job: dict[str, Any], subject: str, error: Exception) -> str:
         """Why a unit couldn't be begun or followed, which is its failure and no other's; or,

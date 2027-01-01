@@ -280,6 +280,27 @@ def now_of(mine: list[Record], later: list[Record]) -> Callable[[Record], str]:
     return lambda record: now[record["id"]]
 
 
+def beneath(
+    mine: list[Record], later: list[Record]
+) -> tuple[list[Record], dict[str, list[Record]]]:
+    """A job's records with each file by the path it has now, under later ones; and what was
+    written in place of each file it copied since, by that path. So that the original of a copy
+    is looked for before anything done to the copy later is undone (undoing.originals)."""
+    now: dict[int, str] = {}
+    again: dict[str, list[Record]] = {}
+    for chain in _chains(mine, later):
+        ours = [r for r in chain.ours if _path(r, "after")]
+        now.update({r["id"]: chain.now for r in ours})
+        written = [
+            r
+            for r, _ in chain.records
+            if r["action"] in ("cover", "file") and r["detail"].get("replaced")
+        ]
+        if written and any(r["action"] == "copy" for r in ours):
+            again[chain.now] = written
+    return [{**r, "path_after": now.get(r["id"], r["path_after"])} for r in mine], again
+
+
 def taken_out(
     mine: list[Record],
     later: list[Record],
