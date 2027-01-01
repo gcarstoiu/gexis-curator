@@ -15,7 +15,7 @@
   import { moving, sources, toIdentify, loadMoving } from './lib/moving.svelte.js';
   import { carryOn } from './lib/duplicates.svelte.js';
   import { listen, unlisten } from './lib/events.svelte.js';
-  import { down } from './lib/live.svelte.js';
+  import { down, answerAt } from './lib/live.svelte.js';
   import { api, isOk } from './lib/api.js';
   import { session, told } from './lib/session.svelte.js';
   import { first } from './lib/first.svelte.js';
@@ -42,6 +42,8 @@
   // in until this browser is logged in (decision 0019). Without an answer the page says so,
   // and asks again every few seconds.
   let unanswered = $state(false);
+  // What the curator said where it answered, but not with where to start.
+  const sessionSaid = $derived(answerAt('/api/session'));
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let again;
   async function begin() {
@@ -140,6 +142,7 @@
   const held = $derived.by(() => {
     const going = loading();
     if (going?.finding) return 'loading';
+    if (library?.error) return 'couldn’t be read';
     const n = going ? going.read : (sources().length ? moving.own.albums : (library?.counts.albums ?? 0));
     return `${n.toLocaleString('en-GB')} ${n === 1 ? 'album' : 'albums'}${going ? ' so far' : ''}`;
   });
@@ -216,7 +219,12 @@
     <!-- Nothing until the service says where to start, or doesn't answer. -->
     {#if unanswered}
       <div class="cq-page"><div class="cq-empty" role="alert">
-        <h1 class="cq-h2" style="margin: 0;">The curator didn’t answer.</h1>
+        {#if sessionSaid}
+          <h1 class="cq-h2" style="margin: 0;">The curator couldn’t be opened.</h1>
+          <p class="cq-sub" style="margin: 0;">{sessionSaid.text ? sessionSaid.text.charAt(0).toUpperCase() + sessionSaid.text.slice(1) : 'It answered with an error.'}</p>
+        {:else}
+          <h1 class="cq-h2" style="margin: 0;">The curator didn’t answer.</h1>
+        {/if}
         <button type="button" class="cq-btn cq-btn--primary" onclick={begin}>Try again</button>
       </div></div>
     {/if}
@@ -275,6 +283,7 @@
         {/if}
 
         {#if ABOUT.includes(route.page) && lib.loaded && !library}<NoLibrary title={pageName} />
+        {:else if ABOUT.includes(route.page) && library?.error}<NoLibrary title={pageName} unread={library.error} />
         {:else if ABOUT.includes(route.page) && (still || !lib.jobsAsked)}{#if still}<LoadingPage title={pageName} />{/if}
         {:else if route.page === 'home' || route.page === 'health'}<Home report={route.page === 'health'} />
         {:else if route.page === 'identify'}<Identify />

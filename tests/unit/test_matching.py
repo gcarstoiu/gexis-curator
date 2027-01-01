@@ -4,13 +4,13 @@
 import json
 import threading
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from gexis_curator import covering, matching
+from gexis_curator import covering, limits, matching
 from gexis_curator.outside import USER_AGENT
 
 
@@ -977,3 +977,40 @@ def test_a_match_without_new_names_changes_only_tags(tmp_path: Path) -> None:
         _match(tmp_path), {}, {"template": "%album%/%title%", "names": False}, "Old"
     )
     assert made["changes"] and all(c["path"] is None for c in made["changes"])
+
+
+def test_an_answer_that_takes_long_is_waited_for_and_asked_for_three_times(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """beets gave a mirror ten seconds, and asked seven times: a big release took it 48."""
+    from beetsplug._utils.requests import TimeoutAndRetrySession
+
+    for name in ("request", "setup_adapter"):
+        monkeypatch.setattr(TimeoutAndRetrySession, name, getattr(TimeoutAndRetrySession, name))
+    monkeypatch.setattr(matching, "PATIENCE", (5.0, 0.2))
+    matching._patient()
+
+    class Session(TimeoutAndRetrySession):  # beets keeps one of each class
+        pass
+
+    asked: list[str] = []
+
+    class Never(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            asked.append(self.path)
+            done.wait(5)
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    done = threading.Event()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Never)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(OSError):
+            Session().get(f"http://127.0.0.1:{server.server_port}/release")
+    finally:
+        done.set()
+        server.shutdown()
+        server.server_close()
+    assert len(asked) == limits.SILENT

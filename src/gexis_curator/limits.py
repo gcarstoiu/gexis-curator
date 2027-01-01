@@ -158,7 +158,10 @@ class AskedToWait(ClientError):
 
 def clock_time(when: float) -> str:
     """A time today as 14:20, another day's with its date; by the server's clock."""
-    at = datetime.fromtimestamp(when).astimezone()
+    try:
+        at = datetime.fromtimestamp(when).astimezone()
+    except OverflowError, OSError, ValueError:
+        return "much later"
     today = datetime.now().astimezone().date()
     return f"{at:%H:%M}" if at.date() == today else f"{at.day} {at:%B, %H:%M}"
 
@@ -174,20 +177,26 @@ def result_of(status: int) -> str:
     return "ok"
 
 
+# The longest a service may ask to wait: what asks for more (a number of thirteen digits) is
+# not a time anyone can mean, and none can be shown as a clock time.
+LONGEST_WAIT = 30 * 86400.0
+
+
 def retry_after(value: str | None, now: datetime | None = None) -> float | None:
-    """Retry-After in seconds, from either of its two forms; None if absent or unreadable."""
+    """Retry-After in seconds, from either of its two forms, at most LONGEST_WAIT; None if
+    absent or unreadable."""
     if not value:
         return None
     value = value.strip()
-    if value.isdigit():
-        return float(value)
+    if value.isascii() and value.isdigit():
+        return min(float(value), LONGEST_WAIT)
     try:
         when = parsedate_to_datetime(value)
     except TypeError, ValueError:
         return None
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)
-    return max(0.0, (when - (now or datetime.now(UTC))).total_seconds())
+    return min(max(0.0, (when - (now or datetime.now(UTC))).total_seconds()), LONGEST_WAIT)
 
 
 @dataclass

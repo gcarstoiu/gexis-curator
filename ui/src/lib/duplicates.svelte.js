@@ -9,12 +9,13 @@ import { startedOf } from './jobNames.js';
 import { say, fail, failed } from './toast.svelte.js';
 import { size } from './applying.svelte.js';
 import { andList } from './players.svelte.js';
+import { isCurators } from './live.svelte.js';
 
 /**
- * @typedef {{ tracks: number, extras: string[], cover: { px: number, kept: number | null } | null, move: { files: number, bytes: number } }} Lost
+ * @typedef {{ tracks: number, extras: string[], unreadable?: string[], cover: { px: number, kept: number | null } | null, move: { files: number, bytes: number } }} Lost
  * @typedef {{ folder: string, place: 'identify' | 'library', instead: string | null, among: string | null, beside: string | null,
  *   formats: string[], lossless: boolean, depth: number, rate: number, kbps: number, tracks: number,
- *   missing: number[][], silent?: string[], unsure?: string[], how: string | null, why: string, unkeepable: string,
+ *   missing: number[][], silent?: string[], unsure?: string[], couldnt?: boolean, how: string | null, why: string, unkeepable: string,
  *   disk?: { files: number, bytes: number, cover: number | null, extras: string[], own: string[] } | null, wrote?: string[],
  *   against?: Record<string, Lost>, pair?: { how: string | null, best: boolean }, to?: (string | null)[] }} Copy
  * @typedef {{ release: string, title: string, artist: string | null, year: number | null, media: string | null, tracks: number, copies: Copy[] }} Release
@@ -59,16 +60,24 @@ export async function loadDuplicates(detail = false) {
 /** Whether one of these has files the disk failed for, so that which to keep can't be told. @param {Copy[]} of */
 export const isUnsure = (of) => of.some((c) => c.unsure?.length);
 
+/** Whether one of these couldn't be compared with the others: it is listed, and can't go. @param {Copy[]} of */
+export const isUncompared = (of) => of.some((c) => c.couldnt);
+
 /** The releases Library holds more than once, each with those copies only. @param {Release[]} releases */
 export const inLibrary = (releases) => ofPlace(releases, 'library');
 /** The releases Identify holds more than once and Library doesn't. @param {Release[]} releases */
-export const pairsInIdentify = (releases) => ofPlace(releases.filter((r) => !r.copies.some((c) => c.beside)), 'identify');
+export const pairsInIdentify = (releases) => [
+  ...ofPlace(releases.filter((r) => !isUncompared(r.copies) && !r.copies.some((c) => c.beside)), 'identify'),
+  // A release whose copies couldn't be compared is shown with all of them, wherever they are.
+  ...releases.filter((r) => isUncompared(r.copies) && r.copies.some((c) => c.place === 'identify')),
+];
 
 /** @param {Release[]} releases @param {'library' | 'identify'} place @returns {Release[]} */
 function ofPlace(releases, place) {
   return releases
     .map((r) => {
       const here = r.copies.filter((c) => c.place === place);
+      if (isUncompared(here)) return { ...r, copies: here };
       const taking = new Set(here.flatMap((c) => (c.among ? [c.folder, c.among] : [])));
       // With one that couldn't be read, none is chosen to go: they are shown, to say so.
       return { ...r, copies: isUnsure(here) ? here : here.filter((c) => taking.has(c.folder)) };
@@ -85,7 +94,7 @@ export const besideLibrary = (releases) =>
   );
 
 /** How many folders in Identify are copies: what its chip counts. @param {Release[]} releases */
-export const foldersInIdentify = (releases) => besideLibrary(releases).length + pairsInIdentify(releases).reduce((n, r) => n + r.copies.length, 0);
+export const foldersInIdentify = (releases) => besideLibrary(releases).length + pairsInIdentify(releases).reduce((n, r) => n + r.copies.filter((c) => c.place === 'identify').length, 0);
 
 // ── In words ─────────────────────────────────────────────────────────────────
 
@@ -155,6 +164,7 @@ export function flagsOf(d, k, lost) {
   else if (d.lossless && k.lossless && (d.depth > k.depth || (d.depth === k.depth && d.rate > k.rate))) out.push({ cls: 'is-red', text: `Higher resolution, ${quality(d)}; the copy kept is ${quality(k)}` });
   else if (!d.lossless && !k.lossless && d.kbps > k.kbps) out.push({ cls: 'is-red', text: `Higher bit rate, ${quality(d)}; the copy kept is ${quality(k)}` });
   if (lost?.extras.length) out.push({ cls: 'is-warn', text: `Only this copy has ${named(lost.extras)}` });
+  if (lost?.unreadable?.length) out.push({ cls: 'is-warn', text: `${named(lost.unreadable)} couldn’t be read to compare, so ${lost.unreadable.length === 1 ? 'it counts' : 'they count'} as different` });
   if (lost?.cover) out.push({ cls: 'is-warn', text: lost.cover.kept ? `A larger cover, ${lost.cover.px} px; the kept copy’s is ${lost.cover.kept} px` : `Only this copy has a cover, ${lost.cover.px} px` });
   return out;
 }
@@ -197,6 +207,7 @@ export function viewOf(r) {
   // Its tracks that don't play, or may not, on the copy kept too.
   const silent = (/** @type {Copy} */ c) => [silentLine(c.silent), unsureLine(c.unsure)].filter(Boolean).map((text) => ({ cls: 'is-warn', text }));
   const cards = r.copies.map((c) => {
+    if (c.couldnt) return { copy: c, stays: true, blocked: `This copy ${c.why}`, instead: null, lost: undefined, flags: [{ cls: 'is-warn', text: `This copy ${c.why}` }] };
     if (keep.includes(c.folder)) return { copy: c, stays: true, blocked: '', instead: null, lost: undefined, flags: silent(c) };
     // In favour of the copy suggested for it, while that one is kept; else of the best kept.
     const instead = kept.find((k) => !picked.length && k.folder === c.among) ?? kept[0];
@@ -262,7 +273,11 @@ export async function deleteCopies(items, confirmed) {
   if (isOk(result.status) && library) {
     const doing = { library: library.id, job: result.data.job.id };
     // Told once it ends, on whichever page, and after a reload too.
-    localStorage.setItem(DOING, JSON.stringify(doing));
+    try {
+      localStorage.setItem(DOING, JSON.stringify(doing));
+    } catch {
+      // Told while this page stays open, not after a reload.
+    }
     say(`${startedOf(result.data.job)} · progress in Jobs`);
     void followed(doing);
   }
@@ -276,7 +291,11 @@ export function carryOn() {
     const doing = JSON.parse(localStorage.getItem(DOING) ?? 'null');
     if (typeof doing?.library === 'number' && typeof doing?.job === 'number') void followed(doing);
   } catch {
-    localStorage.removeItem(DOING);
+    try {
+      localStorage.removeItem(DOING);
+    } catch {
+      // Not kept in the first place.
+    }
   }
 }
 
@@ -288,16 +307,23 @@ async function followed(doing) {
   following = doing.job;
   for (;;) {
     const { status, data } = await api(`/api/libraries/${doing.library}/duplicates/deleted/${doing.job}`);
-    if (status === 404) break;
+    if (status === 404 && isCurators(data)) break; // a proxy's 404 is no word of the curator's
     if (isOk(status) && data.ended) {
       tell(data.copies);
       break;
     }
-    if (status === 401) return; // logged out: told after the next login
+    if (status === 401) {
+      following = 0; // logged out: told after the next login
+      return;
+    }
     await new Promise((r) => setTimeout(r, 1500));
   }
   if (following === doing.job) following = 0;
-  localStorage.removeItem(DOING);
+  try {
+    localStorage.removeItem(DOING);
+  } catch {
+    // Not kept in the first place.
+  }
   await loadDuplicates(!!copies.detail);
 }
 
@@ -310,6 +336,7 @@ function tell(done) {
       const r = d.result;
       if (!r) return { head: `${d.folder}:`, text: 'not deleted: it was cancelled before its turn.' };
       if (r.state === 'refused') return { head: `${d.folder}:`, text: `not deleted: ${r.reason}` };
+      if (r.state === 'interrupted') return { head: `${d.folder}:`, text: `not known: ${r.reason}` };
       const stays = r.stays.length > 5 ? [...r.stays.slice(0, 4), { file: count(r.stays.length - 4, 'more file'), why: '' }] : r.stays;
       const which = andList(stays.map((/** @type {{ file: string, why: string }} */ s) => (s.why ? `${s.file} (${s.why})` : s.file)));
       return { head: `${d.folder}:`, text: `${count(r.deleted, 'file')} deleted, ${count(r.stays.length, 'stays', 'stay')}: ${which}.${r.reason ? ` ${r.reason[0].toUpperCase()}${r.reason.slice(1)}` : ''}` };

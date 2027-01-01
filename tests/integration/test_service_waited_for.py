@@ -114,6 +114,54 @@ async def test_only_a_refusal_of_that_one_thing_fails_its_album(
     assert states(bench, job) == ["done", "failed", "done"]
 
 
+async def test_one_album_the_service_never_answers_for_holds_no_other(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mirror took over a minute for one release: its job waited, and 1,496 behind it."""
+    prepare(bench, monkeypatch)
+    asked: list[str] = []
+
+    async def answers(host: str) -> bool:
+        asked.append(host)
+        bench.slots.limiter.answered(host, 200)
+        return True
+
+    bench.scheduler.answers = answers
+    job = lookups(bench, "a0", "heavy", "a1")
+    behind = lookups(bench, "b0")
+    await bench.until(behind, "finished")
+    assert states(bench, job) == ["done", "failed", "done"] and states(bench, behind) == ["done"]
+    assert asked == [HOST]  # not before it had waited for it as for any other
+    why = str(bench.jobs.results(job)[1])
+    assert "MusicBrainz answers, but gave no answer for this one." in why
+    assert bench.scheduler.unanswered == {} and bench.scheduler.unheard == {}
+
+
+async def test_a_service_that_answers_nothing_else_either_is_waited_for_on(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prepare(bench, monkeypatch)
+    asked: list[str] = []
+
+    async def answers(host: str) -> bool:
+        asked.append(host)
+        if len(asked) == 1:
+            raise RuntimeError("one that can't be asked is no answer")
+        return False
+
+    bench.scheduler.answers = answers
+    (bench.folder / "down").touch()
+    job = lookups(bench, "a0", "a1")
+    for _ in range(500):
+        if len(asked) > 2:
+            break
+        await asyncio.sleep(0.02)
+    assert len(asked) > 2 and set(states(bench, job)) == {"pending"}
+    (bench.folder / "down").unlink()
+    await bench.until(job, "finished")
+    assert set(states(bench, job)) == {"done"}
+
+
 async def test_a_service_no_job_needs_fails_the_album_as_before(
     bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:

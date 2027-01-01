@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import unicodedata
@@ -23,9 +24,11 @@ from urllib.parse import urlsplit
 from aiohttp import ClientError, ClientSession, web
 from mediafile import ImageType, MediaFile, UnreadableFileError
 
+from .alone import alone
 from .answers import worked_out
 from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, band, describe, hurt, shown, told
+from .counting import COULDNT_SAYS
 from .covers import COVERS_KEY, Covers
 from .library import SERVICE_KEY, Libraries, lies_in
 from .listing import AUDIO, cover_file
@@ -46,6 +49,8 @@ from .tags import (
 
 # Loose tracks are of every year and genre: most of them say nothing of the collection.
 _NO_YEAR: dict[str, Any] = {"year": None, "genre": ""}
+
+log = logging.getLogger(__name__)
 
 
 def _service(request: web.Request) -> tuple[MatchService, dict[str, Any] | None]:
@@ -81,11 +86,28 @@ def listed(
     discs = service.libraries.discs(library)
     units = {f: s for f, s in named.items() if f not in album_of}
     whole: dict[str, tuple[Sequence[str], Mapping[str, Any]]] = {}
-    for unit in discs:
+
+    def of_discs(unit: str) -> None:
         album = service.libraries.album(library, unit)
         if album and album["files"]:
             units[unit] = describe(album)
             whole[unit] = (discs[unit], album)
+
+    def of_none(unit: str) -> Callable[[Exception], None]:
+        def stand(_: Exception) -> None:
+            units[unit] = {"title": unit, "files": 0}
+
+        return stand
+
+    for unit in discs:
+        alone(
+            partial(of_discs, unit),
+            of_none(unit),
+            log,
+            "An album of disc folders couldn't be read",
+            library,
+            unit,
+        )
     names = _names(service, library, named, briefs, whole)
     # Files that play though they are damaged (decision 0127).
     hurt = Counter(
@@ -93,11 +115,14 @@ def listed(
         for f in service.libraries.wrong(library)
         if (f["wrong"] or {}).get("small") and not (f["wrong"] or {}).get("left")
     )
-    out = []
-    for folder, summary in sorted(units.items()):
+
+    def album_row(
+        folder: str,
+        summary: Mapping[str, Any],
+        brief: Mapping[str, Any] | None,
+    ) -> dict[str, Any]:
         first = (discs.get(folder) or [folder])[0]
         cover, added = covers.get(first, (None, None))
-        brief = briefs.get(folder)
         # What Use left for Rename, whatever was written since (editing.left_by_use); its own
         # changes say it where Use wrote before that was kept.
         rest = (brief["detail"].get("for_rename") or {}) if brief else {}
@@ -122,55 +147,122 @@ def listed(
             for name in without:
                 kind = unworded(said, name, name in quiet)
                 counts["notlooked" if again and kind == "waiting" else kind] += 1
-        out.append(
-            {
-                "folder": folder,
-                **shown(summary),
-                **(_NO_YEAR if brief and brief["detail"].get("collection") else {}),
-                "words": counts,
-                "cover_file": cover,
-                "added": added,
-                # One whose last look-up failed keeps its place, and says so.
-                "state": ("failed" if _not_again(brief) else brief["state"]) if brief else None,
-                "proposal": brief["id"] if brief else None,
-                # Why an edit of it couldn't be written, which waits for the user (0107).
-                "unwritten": brief["detail"].get("apply_error")
-                if brief and brief["state"] == "edited"
-                else None,
-                "place": place(brief, releases.get(folder, False)),
-                # Loose tracks kept together, or an artist's (decision 0097).
-                "loose": bool(brief and brief["detail"].get("collection")),
-                # How many of its files are damaged; and how many it has with those set aside
-                # as it came into the library.
-                "hurt": hurt[folder],
-                "of": (brief["detail"].get("of") if brief else None) or 0,
-                # Disc folders it is in, which Rename puts in one (decision 0079); and, Use
-                # having written its tags only, its tracks in other albums' folders, which
-                # Rename brings to it, and the other albums its folder holds, which Rename
-                # puts in their own (0077, 0078).
-                "discs": len(discs.get(folder) or []),
-                "strays": len(
-                    rest.get("strays")
-                    or ((brief or {}).get("brief", {}).get("pulls") if used else None)
-                    or []
-                ),
-                "split": len(rest["parts"][1:])
-                if rest.get("parts")
-                else len((brief or {}).get("brief", {}).get("parts") or [])
-                if used
-                else 0,
-                # Whether Rename would change its folder or any file's name (naming.py).
-                **_renames(names.get(folder) or {}, brief),
-                # Whether matching found any release for it: "No release found" if not.
-                "found": bool(brief and brief["brief"].get("top")),
-                "looked": (
-                    {"state": look["state"], "instrumental": look["instrumental"]} if look else None
-                ),
-                "analysed": sound.get(folder) or sound.get(first),
-                # The actions under way that have yet to come to it.
-                "asked": asked.get(folder) or [],
-                "written": brief["updated"] if brief and brief["state"] == "applied" else None,
+        return {
+            "folder": folder,
+            **shown(summary),
+            **(_NO_YEAR if brief and brief["detail"].get("collection") else {}),
+            "words": counts,
+            "cover_file": cover,
+            "added": added,
+            # One whose last look-up failed keeps its place, and says so.
+            "state": ("failed" if _not_again(brief) else brief["state"]) if brief else None,
+            "proposal": brief["id"] if brief else None,
+            # Why an edit of it couldn't be written, which waits for the user (0107).
+            "unwritten": brief["detail"].get("apply_error")
+            if brief and brief["state"] == "edited"
+            else None,
+            "place": place(brief, releases.get(folder, False)),
+            # Loose tracks kept together, or an artist's (decision 0097).
+            "loose": bool(brief and brief["detail"].get("collection")),
+            # How many of its files are damaged; and how many it has with those set aside
+            # as it came into the library.
+            "hurt": hurt[folder],
+            "of": (brief["detail"].get("of") if brief else None) or 0,
+            # Disc folders it is in, which Rename puts in one (decision 0079); and, Use
+            # having written its tags only, its tracks in other albums' folders, which
+            # Rename brings to it, and the other albums its folder holds, which Rename
+            # puts in their own (0077, 0078).
+            "discs": len(discs.get(folder) or []),
+            "strays": len(
+                rest.get("strays")
+                or ((brief or {}).get("brief", {}).get("pulls") if used else None)
+                or []
+            ),
+            "split": len(rest["parts"][1:])
+            if rest.get("parts")
+            else len((brief or {}).get("brief", {}).get("parts") or [])
+            if used
+            else 0,
+            # Whether Rename would change its folder or any file's name (naming.py).
+            **_renames(names.get(folder) or {}, brief),
+            # Whether matching found any release for it: "No release found" if not.
+            "found": bool(brief and brief["brief"].get("top")),
+            "looked": (
+                {"state": look["state"], "instrumental": look["instrumental"]} if look else None
+            ),
+            "analysed": sound.get(folder) or sound.get(first),
+            # The actions under way that have yet to come to it.
+            "asked": asked.get(folder) or [],
+            "written": brief["updated"] if brief and brief["state"] == "applied" else None,
+        }
+
+    def unread(folder: str, summary: Mapping[str, Any]) -> Callable[[Exception], dict[str, Any]]:
+        """Not left out of the list: the album is there, and says it couldn't be read."""
+
+        def row(_: Exception) -> dict[str, Any]:
+            files = int(summary.get("files") or 0)
+            # What the screens read of every row, as of an album of which nothing is known.
+            blank = {
+                "title": folder,
+                "files": files,
+                "artist": "",
+                "formats": [],
+                "year": None,
+                "genre": "",
+                "seconds": 0,
+                "matched": False,
+                "embedded": 0,
+                "unreadable": files,
+                "wrong": 0,
+                "played": False,
             }
+            # Made of nothing that can fail again: the fault that brought it here may be in
+            # anything album_row reads.
+            return {
+                "folder": folder,
+                **blank,
+                "words": None,
+                "cover_file": None,
+                "added": None,
+                "state": None,
+                "proposal": None,
+                "unwritten": None,
+                "place": "library",
+                "loose": False,
+                "hurt": 0,
+                "of": 0,
+                "discs": 0,
+                "strays": 0,
+                "split": 0,
+                "rename": False,
+                "to": None,
+                "unsure": False,
+                "beside": False,
+                "stays": None,
+                "edition": "",
+                "bare": False,
+                "twice": False,
+                "found": False,
+                "looked": None,
+                "analysed": None,
+                "asked": [],
+                "written": None,
+                "error": COULDNT_SAYS,
+            }
+
+        return row
+
+    out = []
+    for folder, summary in sorted(units.items()):
+        out.append(
+            alone(
+                partial(album_row, folder, summary, briefs.get(folder)),
+                unread(folder, summary),
+                log,
+                "An album couldn't be listed",
+                library,
+                folder,
+            )
         )
     return out
 
@@ -532,16 +624,19 @@ def facts(
     bpms: list[int] = []
     albums: dict[str, dict[str, Any]] = {}
     lossless = hires = old = 0
-    for folder, name, fmt, length, bytes_, tags, images, error, extra in rows:
+
+    def counted(row: tuple[Any, ...]) -> None:
+        nonlocal tracks, size, read, analysed, unreadable, seconds, lossless, hires, old
+        folder, name, fmt, length, bytes_, tags, images, error, extra = row
         unit = album_of.get(folder, folder)
         if unit not in here:
-            continue
+            return
         album = albums.setdefault(unit, {"picture": False, "years": {}})
         tracks += 1
         size += int(bytes_ or 0)
         if error:
             unreadable += 1
-            continue
+            return
         seconds += float(length or 0)
         # Any picture, as everywhere else: an M4A file doesn't say which is the front.
         album["picture"] = album["picture"] or bool(images)
@@ -570,7 +665,7 @@ def facts(
             stands = unit if unit in again else folder
             lyrics["notlooked" if standing == "waiting" and stands in again else standing] += 1
         if "old" not in e:
-            continue  # read before tempo, key and moods were kept as values
+            return  # read before tempo, key and moods were kept as values
         read += 1
         old += bool(e["old"])
         if kind and kind not in LOSSLESS and e.get("bitrate"):
@@ -590,12 +685,34 @@ def facts(
             if called and called != "Instrumental":
                 moods[called] = moods.get(called, 0) + 1
         analysed += bool(bpm or key or e.get("mood"))
+
+    def unseen(_: Exception) -> None:
+        """A file whose row can't be made sense of counts as one that can't be read."""
+        nonlocal unreadable
+        unreadable += 1
+
+    for row in rows:
+        alone(
+            partial(counted, row),
+            unseen,
+            log,
+            "A file couldn't be counted",
+            row[0] or "",
+            row[1] or "",
+        )
     decades: dict[int, int] = {}
-    for unit, album in albums.items():
+
+    def decade_of(unit: str, album: Mapping[str, Any]) -> None:
         if album["years"] and unit not in loose:
             year = max(album["years"].items(), key=lambda kv: kv[1])[0]
             decade = int(year) // 10 * 10
             decades[decade] = decades.get(decade, 0) + 1
+
+    for unit, album in albums.items():
+        # An album whose years can't be told counts in no decade, and no other.
+        alone(
+            partial(decade_of, unit, album), lambda _: None, log, "A decade couldn't be told", unit
+        )
     # Every key from C up to B, its major and its minor, each with the spellings its files
     # use, for the Library's filter (rc.10 findings).
     grid: list[dict[str, Any]] = [
@@ -908,6 +1025,17 @@ def _cover_host(url: str) -> bool:
     )
 
 
+async def _all_of(content: Any, most: int) -> bytes:
+    """What a response brings, to `most` bytes: read(n) gives what has come, the first piece."""
+    out = bytearray()
+    while len(out) < most:
+        piece = await content.read(most - len(out))
+        if not piece:
+            break
+        out += piece
+    return bytes(out)
+
+
 async def fetch_thumbnail(client: ClientSession, url: str) -> tuple[bytes, str] | None:
     """A cover's thumbnail through the service's client: its turn for each host, and the
     curator named in the User-Agent. None when it can't be had."""
@@ -918,7 +1046,7 @@ async def fetch_thumbnail(client: ClientSession, url: str) -> tuple[bytes, str] 
             kind = response.content_type
             if kind not in ("image/jpeg", "image/png"):
                 return None
-            data = await response.content.read(THUMBNAIL + 1)
+            data = await _all_of(response.content, THUMBNAIL + 1)
             return (data, kind) if len(data) <= THUMBNAIL else None
     except ClientError, TimeoutError:
         return None

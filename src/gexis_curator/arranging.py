@@ -301,7 +301,8 @@ def arranged(
         album("album", release, files)
     ways: dict[str, dict[str, list[str]]] = {way: {} for way in WAYS}
     for file, (way, key) in choices.singles.items():
-        ways[way].setdefault(single(file, key), []).append(file)
+        if key in found["albums"]:  # one of an album found no more stays where it is
+            ways[way].setdefault(single(file, key), []).append(file)
     for release, files in ways[ALBUMS].items():
         album("single", release, files)
 

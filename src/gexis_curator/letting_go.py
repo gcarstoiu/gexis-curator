@@ -4,8 +4,9 @@
 An album counts as looked up, edited or written, and an artist as written, from the moment
 such a job is queued, or from the start of its unit. A cancelled job does none of it: each
 gets back the state it had. One that was cut off half way is put back first, by its undo
-records, once its library's folder is there. Done as a job is cancelled, and at every start
-for whatever no job has any more, as the service may have stopped in between."""
+records, once its library's folder is there. Done as a job is cancelled; and at every start,
+and a moment after any job ends, for whatever no job has any more, as the service may have
+stopped in between, or the album got another name."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ import logging
 import os
 from collections.abc import Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -36,6 +38,9 @@ log = logging.getLogger(__name__)
 
 # How many are let go of at a time, between which the screens are answered.
 STEP = 200
+# How long after a job ended the albums that no job has are looked for (seconds), and how long
+# one is left alone after it was taken.
+AFTER = 3
 # How often putting an album back is tried where not all of it goes back.
 TRIES = 3
 CANCELLED = "the job that was to write it was cancelled"
@@ -143,6 +148,8 @@ class LettingGo:
     service: ApplyService
     artists: ArtistService
     tasks: set[asyncio.Task[None]] = field(default_factory=set)
+    # The look for albums that no job has any more, a moment after one ended.
+    soon: asyncio.TimerHandle | None = None
 
     @property
     def jobs(self) -> Jobs:
@@ -197,8 +204,35 @@ class LettingGo:
             scheduler.freed.set()
 
     def stop(self) -> None:
+        if self.soon is not None:
+            self.soon.cancel()
         for task in self.tasks:
             task.cancel()
+
+    def ended(self, scheduler: Scheduler, _job: Mapping[str, Any]) -> None:
+        """A job has ended: a moment later, an album that no job has any more is free."""
+        if self.soon is None:
+            loop = asyncio.get_running_loop()
+            self.soon = loop.call_later(AFTER, self._free_again, scheduler)
+
+    def _free_again(self, scheduler: Scheduler) -> None:
+        """An album a job took under a name it has no more, as an Undo gave it its old one back
+        meanwhile: the job found none by that name, and the album was being edited, or looked
+        up, until the next start. One that was taken just now may have its job yet to come."""
+        self.soon = None
+        later = bool(self.tasks) or any(scheduler.letting.values())
+        if not later:
+            alive = self.jobs.alive()
+            for library, folder, held_by, updated in self._without_job():
+                if held_by in alive:
+                    continue  # a mixed folder's, which says so itself
+                if datetime.fromisoformat(updated) > datetime.now(UTC) - timedelta(seconds=AFTER):
+                    later = True
+                    continue
+                log.info("An album that no job has any more is free again")
+                self._album(library, folder, None)
+        if later:
+            self.ended(scheduler, {})
 
     # What a job has ───────────────────────────────────────────────────────────
 
@@ -232,9 +266,22 @@ class LettingGo:
             if mine:
                 self._album(library, subject, job["id"])
 
-    def _taken(self) -> list[tuple[int, str, int | None]]:
-        """The albums marked as a job's, or as found by one, that no job has: their library,
-        folder, and the job that found what waits."""
+    def _without_job(self) -> list[tuple[int, str, int | None, str]]:
+        """The albums being worked on that no job has: their library, folder, the job they say
+        has them, and when that was set."""
+        has = self._had()
+        return [
+            (int(library), str(folder), held_by, str(updated))
+            for library, folder, held_by, updated in self.jobs.conn.execute(
+                f"SELECT library_id, folder, json_extract(detail, '$.{HELD_BY}'), updated"  # noqa: S608
+                " FROM proposals WHERE state IN ('working', 'editing', 'applying')"
+            ).fetchall()
+            if (held_by or 0) not in has.get((int(library), str(folder)), ())
+        ]
+
+    def _had(self) -> dict[tuple[int, str], set[int]]:
+        """The albums that jobs have, by library and folder: an action's by its number, as its
+        albums say it; 0 for any other."""
         conn = self.jobs.conn
         has: dict[tuple[int, str], set[int]] = {}
         for number, find, library, folder in conn.execute(
@@ -244,6 +291,12 @@ class LettingGo:
             " (u.state = 'pending' OR j.kind = 'edit') AND j.kind IN ('pick', 'edit', 'apply')"
         ):
             has.setdefault((int(library), str(folder)), set()).add(int(number) if find else 0)
+        return has
+
+    def _taken(self) -> list[tuple[int, str, int | None]]:
+        """The albums marked as a job's, or as found by one, that no job has: their library,
+        folder, and the job that found what waits."""
+        conn, has = self.jobs.conn, self._had()
         ended = self.jobs.cancelled()
         out = []
         for library, folder, state, held_by, found_by, told in conn.execute(

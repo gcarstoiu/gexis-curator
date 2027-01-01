@@ -83,9 +83,17 @@ export function showDate(y, m, d) {
 /** The fields a naming template uses. @param {string} template */
 export const usedBy = (template) => [...template.matchAll(/%(\w+)%/g)].map((m) => m[1]);
 
+/** A length as people say it, minutes:seconds, rounded once to the second: 239.7 s is 4:00,
+ *  never 3:60. '' where there is none. @param {number | null | undefined} seconds */
+export function mmss(seconds) {
+  if (!seconds || !(seconds > 0)) return '';
+  const whole = Math.round(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
 /** What a file's audio is, in one line. @param {Record<string, any>} a */
 export function audioLine(a) {
-  const length = a.length ? `${Math.floor(a.length / 60)}:${String(Math.round(a.length % 60)).padStart(2, '0')}` : '';
+  const length = mmss(a.length);
   return [
     a.format,
     length,
@@ -106,6 +114,15 @@ export function loudnessLine(t) {
   if (t.r128_track_gain !== undefined) parts.push(`R128 track ${t.r128_track_gain}`);
   if (t.r128_album_gain !== undefined) parts.push(`R128 album ${t.r128_album_gain}`);
   return parts.join(' · ');
+}
+
+/** What a file's tags hold that can't be shown: said as it is, and left as it is. @param {string[] | undefined} fields */
+export function unshownLine(fields) {
+  const names = [...new Set((fields ?? []).map((f) => LABELS[f] ?? f))];
+  if (!names.length) return '';
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  const said = list.charAt(0).toLocaleUpperCase() + list.slice(1);
+  return `${said} can’t be shown: kept as ${names.length > 1 ? 'they are' : 'it is'}.`;
 }
 
 /** The one value every file shares, else null (and whether they differ). @param {Record<string, any>[]} all @param {string} field */

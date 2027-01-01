@@ -24,6 +24,7 @@ from collections import Counter, deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ from typing import Any
 from aiohttp import web
 
 from . import __version__, job_names, logs, sound, watch
+from .alone import aalone, alone
 from .body import UNEXPECTED, read_json, refuse
 from .config import Config
 from .jobs import SCHEDULER_KEY, Jobs, Scheduler
@@ -215,12 +217,13 @@ def lifecycle() -> Callable[[web.Application], AsyncIterator[None]]:
 async def _every_minute(found: Diagnostics) -> None:
     while True:
         await asyncio.sleep(60)
-        try:
-            found.roots()
-            found.until()
-            await asyncio.to_thread(found.pipeline.prune)
-        except Exception:
-            log.exception("Looking after the log failed")
+        # Each of its steps on its own: one that fails each minute keeps none of the others.
+        for what, step in (
+            ("Looking at the library folders for the log", found.roots),
+            ("Looking at how long the log is kept", found.until),
+            ("Clearing the old entries of the log", found.pipeline.prune),
+        ):
+            await aalone(partial(asyncio.to_thread, step), lambda _: None, log, f"{what} failed")
 
 
 # ── Requests ───────────────────────────────────────────────────────────────────
@@ -532,13 +535,14 @@ def _not_playing(files: Sequence[Mapping[str, Any]]) -> dict[str, int]:
     """How many files are said not to play, or to be damaged, by their ending, what is wrong with
     them and how much of them is missing: without a word of what they are called."""
     out: Counter[str] = Counter()
-    for f in files:
+
+    def counted(f: Mapping[str, Any]) -> None:
         wrong = f["wrong"] or {}
         if f["unread"] or not wrong:
-            continue
+            return
         if not f.get("looked", True):
             out["to be looked at again"] += 1
-            continue
+            return
         said = str(wrong.get("kind"))
         if "of" in wrong:
             gone = wrong["of"] - wrong["have"]
@@ -546,14 +550,20 @@ def _not_playing(files: Sequence[Mapping[str, Any]]) -> dict[str, int]:
             said += f", {f'up to {most} s' if most else 'more than a minute'} missing"
         said += ", small" if wrong.get("small") else ", left" if wrong.get("left") else ""
         out[f"{Path(f['name']).suffix.lower()}: {said}"] += 1
+
+    def unsaid(_: Exception) -> None:
+        out["a record that can't be read"] += 1
+
+    for f in files:
+        alone(partial(counted, f), unsaid, log, "A file's record couldn't be counted")
     return dict(out.most_common(20))
 
 
 def _jobs(found: Diagnostics) -> list[dict[str, Any]]:
     """The last jobs, and why their units failed without a name in it. Read in a thread: a
     reason is compared with every name its job holds, of which there can be thousands."""
-    jobs = []
-    for job in found.jobs.latest(JOBS_IN_ZIP):
+
+    def one(job: dict[str, Any]) -> dict[str, Any]:
         why: Counter[str] = Counter()
         head = str(job["library"]).split(":")[0]
         failures = found.jobs.failures(job["id"])
@@ -570,23 +580,29 @@ def _jobs(found: Diagnostics) -> list[dict[str, Any]]:
                     names += found.libraries.names(int(head), subject)
                 said[error] = found.pipeline.cleaner.text(error, names)
             why[said[error]] += 1
-        jobs.append(
-            {
-                "job": job["id"],
-                "queue": job["library"],
-                "kind": job["kind"],
-                # What the screens call it: the act and counts, no name from the music.
-                "name": job_names.said(job["name"]),
-                "state": job["state"],
-                "created": job["created"],
-                "started": job["started"],
-                "finished": job["finished"],
-                "units": job["units"],
-                "outcomes": job["outcomes"],
-                "params": {k: job["params"][k] for k in SAFE_PARAMS if k in job["params"]},
-                "failures": [{"reason": r, "count": n} for r, n in why.most_common(20)],
-            }
-        )
+        return {
+            "job": job["id"],
+            "queue": job["library"],
+            "kind": job["kind"],
+            # What the screens call it: the act and counts, no name from the music.
+            "name": job_names.said(job["name"]),
+            "state": job["state"],
+            "created": job["created"],
+            "started": job["started"],
+            "finished": job["finished"],
+            "units": job["units"],
+            "outcomes": job["outcomes"],
+            "params": {k: job["params"][k] for k in SAFE_PARAMS if k in job["params"]},
+            "failures": [{"reason": r, "count": n} for r, n in why.most_common(20)],
+        }
+
+    def unread(job: dict[str, Any]) -> Callable[[Exception], dict[str, Any]]:
+        return lambda _: {"job": job.get("id"), "error": "This job couldn't be read."}
+
+    jobs = [
+        alone(partial(one, job), unread(job), log, "A job couldn't be put in the zip", job["id"])
+        for job in found.jobs.latest(JOBS_IN_ZIP)
+    ]
     return jobs
 
 
@@ -611,31 +627,40 @@ def _contents(
     keys = app[KEYS_KEY]
     libraries = found.libraries.all(counts=True)
     folders = {str(library["folder"]): library["id"] for library in libraries}
-    shown_libraries = []
-    for library in libraries:
+
+    def of_library(library: dict[str, Any]) -> dict[str, Any]:
         copy_to = library.get("copy_to")
-        shown_libraries.append(
-            {
-                "library": library["id"],
-                "mode": library["mode"],
-                "players": library["players"],
-                "favour": library["favour"],
-                "id3": library["id3"],
-                "names": "custom" if library["template"] else "default",
-                "copies": (
-                    f"library {folders[str(copy_to)]}" if str(copy_to) in folders else "a folder"
-                )
-                if copy_to
-                else None,
-                "watched_for": library["watched_for"],
-                "source_for": library["source_for"],
-                "every": library["every"],
-                "profile": (library.get("profile") or {}).get("id"),
-                "counts": library.get("counts"),
-                "not_read": _not_read(found.libraries.errors(library["id"])),
-                "not_playing": _not_playing(found.libraries.wrong(library["id"], unlooked=True)),
-            }
+        return {
+            "library": library["id"],
+            "mode": library["mode"],
+            "players": library["players"],
+            "favour": library["favour"],
+            "id3": library["id3"],
+            "names": "custom" if library["template"] else "default",
+            "copies": (
+                f"library {folders[str(copy_to)]}" if str(copy_to) in folders else "a folder"
+            )
+            if copy_to
+            else None,
+            "watched_for": library["watched_for"],
+            "source_for": library["source_for"],
+            "every": library["every"],
+            "profile": (library.get("profile") or {}).get("id"),
+            "counts": library.get("counts"),
+            "not_read": _not_read(found.libraries.errors(library["id"])),
+            "not_playing": _not_playing(found.libraries.wrong(library["id"], unlooked=True)),
+        }
+
+    shown_libraries = [
+        alone(
+            partial(of_library, library),
+            lambda _, n=library["id"]: {"library": n, "error": "This library couldn't be read."},  # type: ignore[misc]
+            log,
+            "A library couldn't be put in the zip",
+            library["id"],
         )
+        for library in libraries
+    ]
     # Library profiles (decision 0070), by number: their names are the user's words.
     shown_profiles = [
         {
@@ -722,7 +747,7 @@ def _mended(kept: str) -> str:
             with contextlib.suppress(ValueError):
                 entry = json.loads(line)
                 clean = {k: logs.mended(entry[k]) for k in ("message", "detail") if k in entry}
-                if clean.items() - entry.items():
+                if any(entry.get(k) != v for k, v in clean.items()):
                     lines[n] = json.dumps({**entry, **clean}, ensure_ascii=False)
     return "\n".join(lines)
 

@@ -541,6 +541,30 @@ async def test_the_curators_files_of_an_artist_go_with_its_only_album(
     assert made and "Artist 4" in folders(away)
 
 
+@pytest.mark.parametrize("mode", ["copy", "move"])
+async def test_the_curators_files_in_an_album_by_two_artists_go_with_it(
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str
+) -> None:
+    """The picture and biography of the artist shown with such an album are in its own folder,
+    which stayed behind with nothing else in it."""
+    import hashlib
+
+    from gexis_curator.artists import ARTISTS_KEY
+
+    away, _ = await copied(aiohttp_client, tmp_path, mode)
+    artists = away.client.app[ARTISTS_KEY].artists
+    made = {"artist.jpg": b"a picture of the artist", "artist.nfo": b"<artist/>"}
+    written = []
+    for name, data in made.items():
+        (away.new / ALBUMS["B"] / name).write_bytes(data)
+        sha = hashlib.sha256(data).hexdigest()
+        written.append({"name": name, "sha256": sha, "folder": ALBUMS["B"], "mbid": "m-3"})
+    artists.wrote(away.home, "release-two", written)
+    assert (await one(away, ALBUMS["B"]))[0] == 202
+    assert "Artist 3" not in folders(away)
+    assert not any(f.startswith("Artist 3/") for f in files(away))
+
+
 async def test_an_artists_folder_with_a_file_of_the_users_stays_whole(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:

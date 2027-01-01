@@ -73,6 +73,8 @@ export function chipOf(r) {
 export function stateOf(r) {
   // A mixed folder (0129): what is left of it, also while a job writes some of it; on its
   // way with nothing else to do; or left as it is, as all of it is in Library or was left.
+  // Its groups couldn't be worked out: it says so, as a folder that failed does.
+  if (r.place === 'identify' && r.loose?.broken && ['review', 'applying'].includes(r.state)) return 'failed';
   if (r.place === 'identify' && r.loose?.piles && ['review', 'applying'].includes(r.state))
     return r.loose.piles.length || r.loose.loose ? 'loose' : r.loose.on ? 'going' : 'stays';
   // Edited by hand and copied: the copy waits in the library's Identify, and the folder stays as it is.

@@ -16,12 +16,14 @@ import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from . import beside, fresh, job_names, laid, standing, trail, twice, undoing
+from .alone import aalone, alone
 from .along import artists_folder
 from .answers import worked_out
 from .body import (
@@ -1464,7 +1466,7 @@ def _what_is_left(
         return
     # Of one that was copied, whether all of it is done with is the next list's to say, by what
     # the library has then (LooseBook.keep_up).
-    loose = service.book.summed(dict(found), detail)
+    loose = service.book.kept(dict(found), detail)
     if taken:
         loose["taken"] = taken
     signed = _signed(service, library, folder, each, detail)
@@ -1511,7 +1513,9 @@ def _album_of(each: Mapping[str, Any], release: str | None) -> dict[str, Any] | 
     for key, a in (each.get("albums") or {}).items():
         if release in a["releases"]:
             return {**a, "group": key}
-    for key, looked in (each.get("versions") or {}).items():
+    for key in each.get("versions") or {}:
+        if (looked := laid.looked(each, key)) is None or not isinstance(looked.get("album"), dict):
+            continue
         if release and (version := of_release(looked["versions"], release)) is not None:
             releases = {release: {"tracks": len(version["tracks"])}}
             return {**looked["album"], "group": key, "releases": releases}
@@ -1645,7 +1649,7 @@ def _unsorted(
         # Found by an earlier version: each song is looked at again first.
         back.update(loose={"again": True}, seen="")
     else:
-        back["loose"] = service.book.summed({**found, "library": library, "folder": folder}, back)
+        back["loose"] = service.book.kept({**found, "library": library, "folder": folder}, back)
         # What was found is of the files as they are again; unless the folder was identified
         # since, without those that are back in it now: the next match takes it.
         asked = {**back, "changed": now.get("changed")}
@@ -2394,7 +2398,15 @@ def queue_apply(
     with whole(service.proposals.conn):  # a library's thousands would hold the screens up
         for found in chosen:
             # Where the album is shown while it is written: where it was (decision 0079).
-            at = service.place_of(found)
+            # Where it can't be told, it is shown in Library, which only says where it is shown.
+            at = alone(
+                partial(service.place_of, found),
+                lambda _: "library",
+                log,
+                "Where an album is shown couldn't be told",
+                library["id"],
+                found["folder"],
+            )
             # What is written from Identify settles what the last look-up couldn't.
             settled = {"pick_error": None, "look_failed": None} if at == "identify" else {}
             now = {**found["detail"], **settled, "was": found["state"], "at": at}
@@ -2465,7 +2477,15 @@ def tidied(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], None]
     def finished(_scheduler: Scheduler, job: dict[str, Any]) -> None:
         if not service.undo.untidy or job["kind"] not in ("undo", "delete-copies"):
             return
-        task = asyncio.create_task(asyncio.to_thread(service.undo.prune, service.undoing()))
+        task = asyncio.create_task(
+            aalone(
+                partial(asyncio.to_thread, service.undo.prune, service.undoing()),
+                lambda _: None,
+                log,
+                "What was put back couldn't be forgotten",
+                job["id"],
+            )
+        )
         under_way.add(task)
         task.add_done_callback(under_way.discard)
 
@@ -2678,8 +2698,8 @@ async def use_release(request: web.Request) -> web.Response:
     parts = (found["chosen"] or {}).get("parts") or []
     if part and part >= len(parts):
         return refuse("part", UNEXPECTED, 422)
-    in_use = parts[part]["release"] if parts else (found["chosen"] or {}).get("release")
-    candidates = parts[part]["candidates"] if part else found["candidates"]
+    in_use = parts[part].get("release") if parts else (found["chosen"] or {}).get("release")
+    candidates = (parts[part].get("candidates") or []) if part else found["candidates"]
     release = release_id(body["release"], candidates) if "release" in body else in_use
     if (found["detail"].get("pair") or {}).get("how") == "wait" and release == in_use:
         # Written, it would wait for the choice all the same: it said "Started" and did nothing.
@@ -2713,14 +2733,33 @@ async def use_many(request: web.Request) -> web.Response:
         return refuse("not found", NO_LIBRARY, 404)
     wanted = {p for p in body["proposals"] if isinstance(p, int)}
     # None is read whole: their tags are all that is written, and there can be thousands.
+    # One album that can't be told about is left out and said, and the others go on.
+    couldnt: list[str] = []
+    # Of those, the albums that were otherwise usable: they aren't "changed since" either.
+    usable_not_told: list[str] = []
+
+    def told(work: Callable[[], bool], b: Mapping[str, Any], otherwise: bool) -> bool:
+        def stand(_: Exception) -> bool:
+            couldnt.append(str(b["folder"]))
+            if otherwise:
+                usable_not_told.append(str(b["folder"]))
+            return otherwise
+
+        return alone(
+            work, stand, log, "An album couldn't be told about", library["id"], b["folder"]
+        )
+
+    def in_identify(b: Mapping[str, Any]) -> bool:
+        return service.place_of({**b, "library": library["id"]}) == "identify"
+
     usable = [
-        found
+        {**b, "library": library["id"]}
         for b in service.proposals.briefs(library["id"], USABLE)
         if b["id"] in wanted
         and b["brief"].get("release")
-        and service.place_of(found := {**b, "library": library["id"]}) == "identify"
+        and told(partial(in_identify, b), b, False)
     ]
-    chosen = [found for found in usable if not _changed(found)]
+    chosen = [found for found in usable if not told(partial(_changed, found), found, True)]
     # The damaged ones stay that are set aside, or that wait for a choice (decision 0127).
     free = await asyncio.to_thread(service.free, library["id"], chosen)
     if chosen and not free:
@@ -2732,6 +2771,13 @@ async def use_many(request: web.Request) -> web.Response:
         )
     held, chosen = len(chosen) - len(free), free
     if usable and not chosen:
+        if len(usable_not_told) == len(usable):
+            return refuse(
+                "couldnt",
+                "the curator couldn’t work out whether they can be used. Their files are as they "
+                "were. Identify them again, or use them one by one.",
+                409,
+            )
         return refuse(
             "changed",
             "their files changed since they were identified. Identify them again first.",
@@ -2757,7 +2803,7 @@ async def use_many(request: web.Request) -> web.Response:
     if not beside:
         by_folder = {c["folder"]: c for c in chosen}
         twin = twins(request.app[MATCH_KEY], library["id"], by_folder, set(by_folder))
-    left_out = len(usable) - len(chosen) - held
+    left_out = len(usable) - len(chosen) - held - len(usable_not_told)
     # The waits are over: what each album is now is looked at again, and the job asked for in
     # the same go (nothing waits between), or two windows pressed together ask for each album
     # twice, and the second job finds the albums of the first written already.
@@ -2781,6 +2827,8 @@ async def use_many(request: web.Request) -> web.Response:
             "job": service.jobs.get(job),
             "albums": len(chosen) - there,
             "left_out": left_out,
+            # Left out as they couldn't be looked at: said by the screen, not left out unsaid.
+            "couldnt": len(couldnt),
             "held": held,
             "going": going,
             "there": there,

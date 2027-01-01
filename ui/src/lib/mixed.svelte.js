@@ -17,13 +17,13 @@ import { laterLines, leftLines } from './applying.svelte.js';
  *  lacks; kept, the folder kept together. whole: every track is there, and nothing is left over.
  * @typedef {{ key: string, kind: 'album' | 'ask' | 'own' | 'home' | 'kept', title?: string, artist?: string, year?: number | null, type?: string | null, has: number, of: number, files: number, twice: number, whole: boolean, mark?: number, fault?: string | null }} Pile */
 /** What is kept of a folder (loose_rows.py).
- * @typedef {{ again?: boolean, piles?: Pile[], loose?: { files: number, ready: number, look: number, fault?: string | null } | null, went?: number, going?: Going[], came?: Came[], already?: number, twice?: number, left?: number, aside?: number, on?: number, taken?: number }} Loose */
+ * @typedef {{ again?: boolean, broken?: string, piles?: Pile[], loose?: { files: number, ready: number, look: number, fault?: string | null } | null, went?: number, going?: Going[], came?: Came[], already?: number, twice?: number, left?: number, aside?: number, on?: number, taken?: number }} Loose */
 /** A group a job is to write: kind songs is the single songs, with no title.
  * @typedef {{ job: number, key: string, kind: string, title: string | null, artist: string | null, files: number }} Going */
 /** What became of a group a job was to write: why is said where not all of it went.
  * @typedef {{ job: number, key: string, kind: string, title: string | null, artist: string | null, asked: number, went: number, to: string | null, why: string | null }} Came */
 /** A single song: where it goes, if anywhere of its own (to), and the albums it is on.
- * @typedef {{ file: string, title: string | null, artist: string | null, album?: string | null, found?: boolean, asis?: boolean, to?: 'stay' | [Way, string] | null, albums?: { album: string, title: string, year: number | null }[], stray?: boolean, score?: number | null, against?: { sound: string, tags: string } | null }} Song */
+ * @typedef {{ file: string, title: string | null, artist: string | null, album?: string | null, found?: boolean, asis?: boolean, twice?: string[], to?: 'stay' | [Way, string] | null, albums?: { album: string, title: string, year: number | null }[], stray?: boolean, score?: number | null, against?: { sound: string, tags: string } | null }} Song */
 /** mark: the songs as they are shown, for what is asked of them.
  * @typedef {{ way: Way, mark: number, name: string, songs: Song[], look: Song[] }} Singles */
 /** @typedef {{ album: string, title: string, artist: string, year: number | null, type: string | null, has: number }} Card */
@@ -135,6 +135,8 @@ export async function takeBack(job, what, scope, many = false) {
     const units = await endOf(started);
     await Promise.all([again(), pokeJobs()]);
     if (!units) return void say(`${what}: still being put back. Jobs shows how far it is`);
+    // Cancelled before its turn: what was waiting wasn't put back.
+    if (units.some((/** @type {{ state: string }} */ u) => ['pending', 'running'].includes(u.state))) return void fail([{ head: `${what}:`, text: 'nothing was put back: the Undo was cancelled before its turn.' }]);
     // Files changed since they were written stay as they are; an album still being written to is not put back.
     const lines = [...leftLines(units, what), ...(later ? laterLines(later, result.data.stays) : [])];
     if (lines.length) fail(lines);

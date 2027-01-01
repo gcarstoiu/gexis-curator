@@ -61,7 +61,7 @@ async def test_a_folders_twins_and_asked_files_are_one_write(
         (found["id"], key, why, ("Other", "x"))
         for key, why in (("Elsewhere", "It goes from another folder."), ("Too", "X"))
     ]
-    job = service.ask(library, {found["folder"]: (of, spec)}, twins)
+    job = service.ask(library, {found["folder"]: (found["id"], spec)}, twins)
     assert job and writes == [found["id"]] and len(told) == 1
     now = store.get(found["id"])
     assert now is not None
@@ -85,6 +85,7 @@ async def test_copy_all_says_how_many_albums_stay_as_they_go_from_another_folder
     aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: Any
 ) -> None:
     away = await begun(aiohttp_client, tmp_path)
+    await away.choose("Whole", track=3, file="5.mp3")
     service = away.client.app[SORT_KEY]
     real = service.firsts
     pid = (await away.row())["proposal"]
@@ -105,3 +106,41 @@ async def test_copy_all_says_how_many_albums_stay_as_they_go_from_another_folder
     # Nothing that stays: nothing said of it.
     again = await away.client.post(f"/api/libraries/{away.source}/sort", json={"what": "songs"})
     assert "same" not in await again.json()
+
+
+async def test_copy_all_works_out_only_the_folders_that_have_something_for_it(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """By their rows, which the button counts: with hundreds of folders each one worked out for
+    nothing is waited for."""
+    away = await begun(aiohttp_client, tmp_path)
+    at = f"/api/libraries/{away.source}/sort"
+    book = away.client.app[SORT_KEY].book
+    worked: list[str] = []
+    real = book.folder
+
+    def folder(found: Any, *given: Any, **more: Any) -> Any:
+        worked.append(found["folder"])
+        return real(found, *given, **more)
+
+    monkeypatch.setattr(book, "folder", folder)
+    # It has songs, and no album of which every track is there.
+    assert (await away.client.post(at, json={"what": "albums"})).status == 409
+    assert worked == []
+    assert (await away.client.post(at, json={"what": "songs"})).status == 202
+    assert worked
+
+
+async def test_where_files_go_is_looked_up_without_counting_the_library(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Asked for with every album and every mixed folder, while each album written changes what
+    there is to count."""
+    away = await begun(aiohttp_client, tmp_path)
+    libraries = away.client.app[SORT_KEY].apply.libraries
+    source = libraries.found(away.source)
+    assert source is not None
+    counted: list[int] = []
+    monkeypatch.setattr(libraries, "_counted", counted.append)
+    assert libraries.landing(source)["id"] == away.home
+    assert counted == []

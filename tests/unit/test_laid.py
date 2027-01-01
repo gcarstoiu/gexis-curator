@@ -84,6 +84,17 @@ def test_of_two_files_of_a_track_the_better_is_on_it() -> None:
     assert (laid_out.on[0], laid_out.twice, laid_out.rest) == ("b.mp3", {"a.mp3": "b.mp3"}, [])
 
 
+def test_of_two_that_sound_as_good_the_one_recognised_as_the_track_is_on_it() -> None:
+    """The one with the shorter name went, though it was called alike and was known as nothing."""
+    found = files(a="/Dawn", longer="rec-dawn/Dawn")
+    spot = {"names": {"disc": 1, "track": 1}}
+    found["changes"]["r1"] = [{"file": "a.mp3", **spot}, {"file": "longer.mp3", **spot}]
+    assert (on(found).on[0], on(found).twice) == ("longer.mp3", {"a.mp3": "longer.mp3"})
+    # The one that sounds better goes before it all the same.
+    sound = {"a.mp3": (True, 16, 44100, 900), "longer.mp3": (True, 0, 44100, 128)}
+    assert on(found, sound=sound).on[0] == "a.mp3"
+
+
 def test_what_the_user_put_on_a_track_is_on_it() -> None:
     found = files(a="rec-dawn", b="rec-noon", c="/")
     # A file no one knew; and nothing on the track it could have been.

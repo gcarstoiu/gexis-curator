@@ -22,10 +22,11 @@ export async function loadLyrics() {
   lyrics.failed = !isOk(status);
 }
 
-/** One album's look-up, for its Lyrics tab. @param {number} library @param {string} folder */
+/** One album's look-up, for its Lyrics tab; error is the service's words where it couldn't be read. @param {number} library @param {string} folder
+ *  @returns {Promise<{ lyrics: any, error: string }>} */
 export async function albumLyrics(library, folder) {
   const { status, data } = await api(`/api/libraries/${library}/lyrics/album?${new URLSearchParams({ folder })}`);
-  return isOk(status) ? data.lyrics : null;
+  return { lyrics: isOk(status) ? data.lyrics : null, error: isOk(status) && typeof data.error === 'string' ? data.error : '' };
 }
 
 // What each track's look-up came to, as the Lyrics tab says it.

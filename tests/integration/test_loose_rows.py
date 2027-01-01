@@ -23,7 +23,9 @@ from mediafile import MediaFile
 
 from gexis_curator.app import JOBS_KEY
 from gexis_curator.apply import APPLY_KEY
+from gexis_curator.loose_rows import LooseBook
 from gexis_curator.proposals import MATCH_KEY, match_hooks
+from gexis_curator.sorting import SORT_KEY
 
 
 def faults(row: dict[str, Any]) -> dict[str, str]:
@@ -413,6 +415,25 @@ async def test_each_song_of_a_group_can_go_to_its_own_album(
     assert (said["kind"], said["rest"]) == ("album", [])
 
 
+async def test_the_second_file_of_a_song_is_listed_beside_it_where_each_goes_to_its_own_album(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """It stays in the folder, and was counted in the group and shown nowhere."""
+    away = await begun(aiohttp_client, tmp_path)
+    store, number = away.client.app[MATCH_KEY].proposals, (await away.row())["proposal"]
+    each = store.found(number)
+    assert each is not None
+    each["files"]["2.mp3"]["recordings"] = each["files"]["1.mp3"]["recordings"]
+    store.keep_found(number, each)
+    away.client.app[SORT_KEY].book.refresh(number)
+    said = await away.choose("Whole", album="own")
+    assert [(s["file"], s["twice"]) for s in said["songs"]] == [
+        ("0.mp3", []),
+        ("1.mp3", ["2.mp3"]),
+    ]
+    assert said["files"] == 3
+
+
 async def test_what_is_asked_of_a_group_is_checked(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
@@ -734,3 +755,93 @@ async def test_a_mixed_folder_found_damaged_says_what_went_before(
     answer = await away.client.get(f"/api/libraries/{away.source}/damage")
     [row] = (await answer.json())["rows"]
     assert (row["folder"], row["how"], row["went"]) == ("Many", "waits", 3)
+
+
+async def test_an_album_in_library_that_lacks_tracks_changes_the_rows_of_a_folder_with_its_songs(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The library has a release of an album the folder holds songs of, and lacks tracks of it
+    that the folder doesn't have either. Such songs are single songs; as the album comes, goes or
+    is another, the rows are worked out again. They said 9 songs where the folder's screen
+    listed 5."""
+    away = await begun(aiohttp_client, tmp_path)
+    book = away.client.app[SORT_KEY].book
+    lacking: list[dict[str, Any]] = []
+    monkeypatch.setattr(LooseBook, "_lacking", lambda *_: list(lacking))
+
+    async def told() -> dict[str, Any]:
+        # Something else came into the library: it is read again.
+        other = away.new / "Other" / f"{len(list(away.new.rglob('*.mp3')))}.mp3"
+        other.parent.mkdir(exist_ok=True)
+        shutil.copyfile(away.old / "Many" / "5.mp3", other)
+        await away.client.post(f"/api/libraries/{away.home}/scan", json={})
+        await idle(away.client)
+        said = brief(await away.row())
+        songs = await away.open("loose")
+        listed = len(songs["songs"]) + len(songs["look"])
+        assert listed == said.get("ready", 0) + said.get("look", 0)
+        return said
+
+    assert await told() == SUMMARY
+    album = {"title": "Whole", "artist": "Artist", "year": 2001, "tracks": 4, "discs": 1}
+    elsewhere = [{"recording": "in no file of the folder", "track": 4, "disc": 1}]
+    lacking[:] = [
+        {**album, "folder": "A/Whole", "to": "A/Whole", "release": "release-Whole"}
+        | {"missing": elsewhere}
+    ]
+    assert await told() == {"rows": [], "ready": 5, "look": 1}
+    # An album of the library that has nothing to do with the folder changes nothing.
+    number = (await away.row())["proposal"]
+    was = book.proposals.get(number)
+    lacking.append({**lacking[0], "folder": "B", "to": "B", "release": "another"})
+    assert await told() == {"rows": [], "ready": 5, "look": 1}
+    now = book.proposals.get(number)
+    assert was is not None and now is not None and was["detail"]["loose"] == now["detail"]["loose"]
+    lacking.clear()
+    assert await told() == SUMMARY
+
+
+async def test_a_row_that_was_not_worked_out_as_the_curator_stopped_is_after_it_starts(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """What is said of a folder, and the versions read of an album, are kept first and its rows
+    worked out after: stopped in between, the curator started with rows as they were before, and
+    nothing told it so."""
+    away = await begun(aiohttp_client, tmp_path)
+    book = away.client.app[SORT_KEY].book
+    number = (await away.row())["proposal"]
+    library = book.libraries.found(away.source)
+    assert library is not None
+
+    def kept() -> Any:
+        found = book.proposals.get(number)
+        assert found is not None
+        return found["detail"]["loose"], book.summed(found, fresh=True)
+
+    def begins() -> None:
+        """What a start leaves: nothing that was only in memory."""
+        book._heard.clear()
+        book._folders.clear()
+        book._shelves.clear()
+        book.keep_up(library)
+
+    assert book.stale(library) == []
+    with monkeypatch.context() as stopped:
+        stopped.setattr(LooseBook, "refresh", lambda *_, **__: {})
+        await away.ask("/say", files=["4.mp3"], to="stay")
+        assert (await away.ask("/say", row="Whole", **{"as": "left"}))[0] == 200
+        row, now = kept()
+        assert (row["left"], now["left"]) == (0, 3) and book.stale(library) == [number]
+    begins()
+    row, now = kept()
+    assert row == now and row["left"] == 3 and book.stale(library) == []
+    with monkeypatch.context() as stopped:
+        stopped.setattr(LooseBook, "refresh", lambda *_, **__: {})
+        each = book.proposals.found(number)
+        assert each is not None
+        book.proposals.keep_found(number, {**each, "versions": {}})
+        book._heard.clear()
+        assert book.stale(library) == [number]
+    begins()
+    row, now = kept()
+    assert row == now and book.stale(library) == []

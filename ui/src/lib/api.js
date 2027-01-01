@@ -3,7 +3,7 @@
 // sends the screens to log in.
 import { go } from './router.svelte.js';
 import { session } from './session.svelte.js';
-import { answered, refusal } from './live.svelte.js';
+import { answered, isCurators, isProxys, refusal } from './live.svelte.js';
 
 // Sent with every change: the service takes one only from its own pages, and a browser lets no
 // other page send this (access.py).
@@ -30,10 +30,13 @@ export async function api(path, body, tag) {
   } catch {
     // The service couldn't be reached: status 0, which every caller treats as a failure.
     answered(false);
+    refusal(path, 0, {});
     return { status: 0, data: {} };
   }
-  // A proxy in front of a curator that is down answers for it with these.
-  answered(![502, 504].includes(response.status));
+  // A proxy in front of a curator that is down answers for it with these, or with a 404 for a
+  // container that is gone: only an answer the curator itself gave (its JSON) is a sign of life.
+  const maybeProxy = isProxys(response.status);
+  if (!maybeProxy) answered(true);
   /** @type {Record<string, any>} */
   let data = {};
   let text = '';
@@ -41,6 +44,8 @@ export async function api(path, body, tag) {
     text = await response.text();
   } catch {
     // The answer broke off while it was read: it said nothing, which is not that there is none.
+    if (maybeProxy) answered(false);
+    refusal(path, 0, {});
     return { status: 0, data: {} };
   }
   if (text) {
@@ -50,9 +55,13 @@ export async function api(path, body, tag) {
       // An answer that says it went well and can't be read broke off, or came by a proxy that
       // changed it: as if the service couldn't be reached, and not as an empty one, which the
       // lists would show as none (decision 0094). Another status is what counts.
-      if (response.status >= 200 && response.status < 300) return { status: 0, data: {} };
+      if (response.status >= 200 && response.status < 300) {
+        refusal(path, 0, {});
+        return { status: 0, data: {} };
+      }
     }
   }
+  if (maybeProxy) answered(isCurators(data));
   refusal(path, response.status, data);
   if (response.status === 401 && data.error === 'login') {
     session.state = 'login';

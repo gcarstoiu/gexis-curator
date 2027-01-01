@@ -74,7 +74,7 @@
           <button type="button" role="menuitem" class="fb-saved {f.name === filter.name ? 'is-on' : ''}" onclick={() => pick(f)}><span>{f.name}</span><small>{counts[i]}</small></button>
         {:else}
           {#if filter.loaded}<p class="cq-hint" style="margin: 0; padding: 10px 12px;">No saved filters yet. Add conditions, then Save as…</p>
-          {:else}<div style="padding: 10px 12px;"><ListWait line what="saved filters" failed={filter.failed} again={loadFilters} /></div>{/if}
+          {:else}<div style="padding: 10px 12px;"><ListWait line what="saved filters" path="/api/filters" failed={filter.failed} again={loadFilters} /></div>{/if}
         {/each}
         {#if filter.name && !changed}
           <div class="fb-popfoot">

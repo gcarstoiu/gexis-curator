@@ -743,14 +743,15 @@ def piece_of_sound(subject: str, params: Mapping[str, Any], slots: SlotClient) -
 
 def lookup(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An album that asks a service: nothing answers while the file `down` lies beside the log,
-    the service refuses what is asked for an album called refused, and answers otherwise."""
+    the service refuses what is asked for an album called refused, never answers for one called
+    heavy, and answers otherwise."""
     host = params["host"]
     if params.get("busy") and Path(params["busy"]).exists():
         for _ in range(4):  # asked again, and refused each time
             slots.slot(host)
             slots.answered(host, 503)
         raise RuntimeError("MusicBrainz answered HTTP 503")
-    if Path(params["down"]).exists():
+    if Path(params["down"]).exists() or subject == "heavy":
         for _ in range(3):  # asked again, as a look-up asks
             slots.slot(host)
             slots.answered(host, 0)

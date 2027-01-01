@@ -416,8 +416,8 @@ async def test_a_track_an_album_in_library_misses_goes_to_it(
         ("home:Lacks", "home", "Lacks", "Pair"),
     ]
     home = await (await client.get(sort, params={"row": "home:Lacks"})).json()
-    assert [(t["file"], t["track"], t["title"]) for t in home["tracks"]] == [
-        ("3.mp3", 2, "Track 3")
+    assert [(t["file"], t["track"], t["title"], t["twice"]) for t in home["tracks"]] == [
+        ("3.mp3", 2, "Track 3", [])
     ]
     rows = [{"key": p["key"]} for p in piles]
     answer = await client.post(sort, json={"rows": rows, "songs": ["4.mp3"], "way": "together"})

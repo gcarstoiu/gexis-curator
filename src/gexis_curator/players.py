@@ -240,11 +240,16 @@ class PlayerService:
     async def _rework(self) -> int:
         changed = 0
         while self.reworking:
+            number, asked = next(iter(self.reworking.items()))
             try:
-                changed += await self._reworked(*next(iter(self.reworking.items())))
+                changed += await self._reworked(number, asked)
             except Exception:
-                # Jobs wait until it is done: none may write by the names from before.
+                # Jobs wait until it is done: none may write by the names from before. A library
+                # that fails goes to the back, so that the others come to their turn.
                 log.exception("Albums couldn't be worked out by the new settings; tried again")
+                if self.reworking.get(number) == asked:
+                    del self.reworking[number]
+                    self.reworking[number] = asked
                 await asyncio.sleep(5)
         return changed
 

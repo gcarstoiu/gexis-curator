@@ -104,7 +104,7 @@ async def wrote(client: Client, number: int, **what: Any) -> tuple[int, dict[str
     singles = {f: [s["way"], s["album"]] for f, s in (what.get("singles") or {}).items()}
     spec = {"along": [], "homes": [], "twice": [], "albums": [], **what, "singles": singles}
     spec["albums"] = [[*album, None][:3] for album in spec["albums"]]
-    job = service.ask(library, {str(found["folder"]): (of, spec)})
+    job = service.ask(library, {str(found["folder"]): (number, spec)})
     client.app[SCHEDULER_KEY].poke()
     await idle(client)
     return job, service.apply.jobs.result(job, str(found["folder"])) or {}

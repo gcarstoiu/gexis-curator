@@ -65,6 +65,7 @@ from . import (
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .albums import add_routes as add_album_routes
 from .albums import covers_ahead
+from .alone import alone
 from .apply import (
     APPLY_KEY,
     ApplyService,
@@ -98,7 +99,7 @@ from .library import (
     scan_hooks,
 )
 from .limits import Limiter
-from .mirror import MIRROR_KEY, MirrorService
+from .mirror import MIRROR_KEY, Mirror, MirrorService, check
 from .notify import NOTIFY_KEY, Notifications, Results
 from .outside import CLIENT_KEY, OPEN_KEY, new_client, new_open_client
 from .players import PLAYERS_KEY, PlayerService
@@ -187,6 +188,10 @@ async def _client(app: web.Application) -> AsyncIterator[None]:
     await app[OPEN_KEY].close()
 
 
+def _nothing(_: Exception) -> None:
+    """What a step that couldn't be taken leaves."""
+
+
 def _describer(app: web.Application) -> Any:
     """How a job's subjects are named in its progress: album titles, artist names, files."""
 
@@ -249,6 +254,16 @@ def _needs(app: web.Application) -> Any:
     return needs
 
 
+def _answers(app: web.Application) -> Any:
+    """Whether MusicBrainz, or the mirror, answers a look-up and a search it always knows."""
+
+    async def answers(_host: str) -> bool:
+        mirror = app[MIRROR_KEY].current() or Mirror("https://musicbrainz.org")
+        return await check(app[CLIENT_KEY], mirror) is None
+
+    return answers
+
+
 def _caller(app: web.Application) -> Any:
     """How a job's report names its albums."""
 
@@ -284,11 +299,13 @@ def _queue(
         scheduler.coming, scheduler.unwritten = app[ONE_KEY].coming, app[ONE_KEY].unwritten
         letting = letting_go.LettingGo(app[APPLY_KEY], app[artists.ARTISTS_KEY])
         scheduler.let_go = partial(letting.of, scheduler)
+        scheduler.finished.append(letting.ended)
+        scheduler.stopped.append(letting.ended)
         scheduler.missing = partial(letting_go.missing, app[JOBS_KEY], app[SERVICE_KEY].libraries)
         scheduler.at_now = undone_at(app[APPLY_KEY])
         app[SERVICE_KEY].libraries.on = scheduler.on
         scheduler.describe = _describer(app)
-        scheduler.needs = _needs(app)
+        scheduler.needs, scheduler.answers = _needs(app), _answers(app)
         scheduler.called = _caller(app)
         # The log names units by number, and workers send their records to it (0061).
         scheduler.about = diagnostics.about_units(app)
@@ -297,21 +314,46 @@ def _queue(
         app[SCHEDULER_KEY] = scheduler
         if said := getattr(app[JOBS_KEY].conn, "opened", ""):
             log.info(said)
-        duplicates.recover(app[duplicates.DUPLICATES_KEY])
-        moving.adopt(app[SERVICE_KEY], app[MATCH_KEY])
-        together_no_more(app[MATCH_KEY])
-        one_go.adopt_once(
-            app[filters.FILTERS_KEY],
-            partial(one_go.adopt, app[MATCH_KEY], app[JOBS_KEY], write_waiting(app[APPLY_KEY])),
-            partial(artists.adopt, app[artists.ARTISTS_KEY]),
-        )
+        # Nothing kept in the database may stop the service from starting: a step that can't
+        # be taken is told in the log, and the next is taken.
+        for what, step in (
+            (
+                "duplicates left half done",
+                partial(duplicates.recover, app[duplicates.DUPLICATES_KEY]),
+            ),
+            ("moves left half done", partial(moving.adopt, app[SERVICE_KEY], app[MATCH_KEY])),
+            ("loose folders kept by an older version", partial(together_no_more, app[MATCH_KEY])),
+            (
+                "what was asked before it stopped",
+                partial(
+                    one_go.adopt_once,
+                    app[filters.FILTERS_KEY],
+                    partial(
+                        one_go.adopt, app[MATCH_KEY], app[JOBS_KEY], write_waiting(app[APPLY_KEY])
+                    ),
+                    partial(artists.adopt, app[artists.ARTISTS_KEY]),
+                ),
+            ),
+        ):
+            alone(step, _nothing, log, f"Start-up couldn't take up {what}")
         letting.start(scheduler)
         # Undos pressed while a job was under way, begun as what they are for is written.
         asked = partial(_undo_asked, app, letting)
         scheduler.stopped.append(asked)
         scheduler.written.append(asked)
-        for number in app[APPLY_KEY].jobs.undo_kept():
-            asked(scheduler, {"id": number})
+        for number in alone(
+            app[APPLY_KEY].jobs.undo_kept,
+            lambda _: [],
+            log,
+            "Start-up couldn't read the Undos kept",
+        ):
+            alone(
+                partial(asked, scheduler, {"id": number}),
+                _nothing,
+                log,
+                "Start-up couldn't begin an Undo kept",
+                number,
+            )
         scheduler.settling = app[PLAYERS_KEY].settling
         app[PLAYERS_KEY].carry_on()
         task = asyncio.create_task(scheduler.run())

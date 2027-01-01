@@ -19,8 +19,10 @@ import logging
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
+from .alone import alone
 from .db import whole
 from .job_names import said
 from .jobs import FINDS, Jobs, Step
@@ -164,6 +166,10 @@ class OneGo:
         )
 
 
+def _left(_: Exception) -> None:
+    """What is left as it was where one library's could not be taken up."""
+
+
 def adopt(
     matches: MatchService, jobs: Jobs, write: Callable[[int, list[dict[str, Any]]], None]
 ) -> None:
@@ -178,12 +184,24 @@ def adopt(
         "SELECT library_id, folder, action FROM asked ORDER BY created, folder"
     ).fetchall():
         asked[(int(library), str(action))].append(str(folder))
-    for (library, action), folders in asked.items():
+
+    def again(library: int, action: str, folders: list[str]) -> None:
         known = set(matches.libraries.albums_in(library))
         if action in FINDS and (there := [f for f in folders if f in known]):
             job = start(jobs, library, action, there)
             named = (jobs.get(job) or {}).get("name") or {"act": "Work on", "what": "albums"}
             log.info("Job %d: %s, asked for before", job, said(named), extra={"job": job})
+
+    for (library, action), folders in asked.items():
+        # One that can't be asked again is left, and the others are.
+        alone(
+            partial(again, library, action, folders),
+            _left,
+            log,
+            "What was asked for before couldn't be asked again",
+            library,
+            action,
+        )
     conn.execute("DELETE FROM asked")
     # Albums a run still going found something for are that run's to write.
     others = jobs.alive() | jobs.cancelled()
@@ -200,7 +218,13 @@ def adopt(
         ):
             left[int(found["library"])].append(found)
     for library, waiting in left.items():
-        write(library, waiting)
+        alone(
+            partial(write, library, waiting),
+            _left,
+            log,
+            "What an older version left waiting couldn't be written",
+            library,
+        )
 
 
 # Noted once what an older version left waiting was taken up.

@@ -12,7 +12,7 @@ import os
 import sqlite3
 import threading
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -294,8 +294,12 @@ SCHEMA: list[list[str]] = [
         """INSERT INTO library_profiles (id, name, mode, players, favour, template, id3, settings,
             created)
         SELECT l.id,
-            l.name || CASE WHEN EXISTS (SELECT 1 FROM libraries o WHERE o.name = l.name
-                AND o.id < l.id AND o.watched_for IS NULL) THEN ' (' || l.id || ')' ELSE '' END,
+            CASE WHEN NOT EXISTS (SELECT 1 FROM libraries o WHERE o.name = l.name
+                AND o.id < l.id AND o.watched_for IS NULL) THEN l.name
+            -- A name that is there is made another by the id, unless that is there too.
+            WHEN NOT EXISTS (SELECT 1 FROM libraries o WHERE o.name = l.name || ' (' || l.id || ')')
+                THEN l.name || ' (' || l.id || ')'
+            ELSE l.name || ' (' || l.id || '-' || hex(randomblob(4)) || ')' END,
             l.mode, l.players, l.favour, l.template, l.id3,
             (SELECT json_group_object(key, json(value)) FROM settings WHERE key IN
                 ('match.threshold', 'match.sure', 'sources.order', 'lyrics.on',
@@ -552,6 +556,23 @@ class SharedConnection(sqlite3.Connection):
         theirs = self._theirs()
         return self.in_transaction if theirs is None else theirs.in_transaction
 
+    def after(self, key: Hashable, what: Callable[[], None]) -> bool:
+        """what, called once the transaction the thread that asks is in has ended, kept or not,
+        and once for a key; whether it is in one."""
+        if not self.within():
+            return False
+        waits: dict[Hashable, Callable[[], None]] | None = getattr(self._local, "waits", None)
+        if waits is None:
+            waits = self._local.waits = {}
+        waits[key] = what
+        return True
+
+    def ended(self) -> None:
+        """A transaction of the thread that asks has ended."""
+        waits, self._local.waits = getattr(self._local, "waits", None), None
+        for what in (waits or {}).values():
+            what()
+
     def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
         theirs = self._theirs()
         if theirs is not None:
@@ -610,6 +631,17 @@ def whole(conn: sqlite3.Connection) -> Iterator[None]:
     except BaseException:
         _undone(conn)
         raise
+    finally:
+        if isinstance(conn, SharedConnection):
+            conn.ended()
+
+
+def once_over(conn: sqlite3.Connection, key: Hashable, what: Callable[[], None]) -> bool:
+    """Has this called as the transaction under way ends; whether there is one. A mark that says
+    something changed, set inside a transaction, is seen by other threads before the change is:
+    what they worked out in between was kept as new, and was old for as long as nothing else
+    changed. So each such mark is set again then, and the pages are told then."""
+    return isinstance(conn, SharedConnection) and conn.after(key, what)
 
 
 @contextlib.contextmanager

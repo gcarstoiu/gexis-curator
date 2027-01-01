@@ -7,7 +7,9 @@
   import { api, isOk } from '../../lib/api.js';
   import { failed, sentence } from '../../lib/toast.svelte.js';
   import { damage, loadDamage, GRADES, chooseLevel, chooseFor, outcome, broken } from '../../lib/damage.svelte.js';
+  import { mmss } from '../../lib/tags.js';
   import QuarantineSheet from '../shared/QuarantineSheet.svelte';
+  import { answerTo } from '../../lib/live.svelte.js';
 
   /** @typedef {import('../../lib/damage.svelte.js').DamagedAlbum} DamagedAlbum */
   /** @typedef {import('../../lib/damage.svelte.js').DamagedFile} DamagedFile */
@@ -17,6 +19,8 @@
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
   const count = (/** @type {number} */ x, /** @type {string} */ one) => `${n(x)} ${x === 1 ? one : one + 's'}`;
   const data = $derived(damage.library === library ? damage.data : null);
+  // What the curator said where it answered, but not with the figures.
+  const told = $derived(answerTo('/damage'));
   const goes = $derived(data?.goes ?? null);
   const Goes = $derived(goes === 'move' ? 'Move' : 'Copy');
   const gone = $derived(goes === 'move' ? 'moved' : 'copied');
@@ -135,7 +139,7 @@
 </script>
 
 {#if !data}
-  <p class="cq-hint" role="status" style="margin: 0;">{damage.failed ? 'What is damaged couldn’t be read.' : 'Reading what is damaged…'}</p>
+  <p class="cq-hint" role="status" style="margin: 0;">{damage.failed ? `What is damaged couldn’t be read. ${told ? (told.text ? told.text.charAt(0).toUpperCase() + told.text.slice(1) : 'The curator answered with an error.') : 'The curator didn’t answer.'}` : 'Reading what is damaged…'}</p>
   {#if damage.failed}<div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={loadDamage}>Try again</button></div>{/if}
 {:else}
   <div class="dm-top">
@@ -207,7 +211,7 @@
               {:else}
                 {#each files as f (f.name)}
                   <div class="dm-trk {goes ? '' : 'is-plain'}">
-                    <div class="dm-file">{leaf(f.name)}<small>{f.format}{f.length ? ` · ${Math.floor(f.length / 60)}:${String(Math.round(f.length % 60)).padStart(2, '0')}` : ''}</small></div>
+                    <div class="dm-file">{leaf(f.name)}<small>{f.format}{f.length ? ` · ${mmss(f.length)}` : ''}</small></div>
                     <div class="dm-where" style="--g: {GRADES[f.grade][2]};">
                       <span class="dm-badge"><i></i>{GRADES[f.grade][0]}</span>
                       {#if f.grade < 4}<div class="dm-line" role="img" aria-label="Where it is damaged">{#each spots(f) as [at, took], i (i)}<i style="left: {Math.min(99.4, at * 100)}%; width: {took * 100}%;"></i>{/each}</div>{/if}

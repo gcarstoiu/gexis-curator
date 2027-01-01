@@ -54,7 +54,7 @@ Checked in beets 2.15.0's code on 13 December 2026:
 | 2 Integration | Every pull request | Matching against recorded service answers; tag writing and undo on generated files of every format |
 | 3 Accuracy | Before each release, and when matching changes | The hand-checked sample against the live services, within their limits |
 | 4 Players | Before each release | Files written with each profile, read by each player |
-| 5 Trial | Before each release candidate | The curator used as a user with a large library uses it, over made-up music: every journey, the screen, the service and the disk compared after each step, every press timed, and random walks with everything checked ([0134](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0134-a-trial-at-a-users-scale)) |
+| 5 Trial | Before each release candidate | The curator used as a user with a large library uses it, over made-up music, and over folders made of real albums chosen at random (their data only, no audio): every journey, the screen, the service and the disk compared after each step, every press timed, the memory read, and random walks with everything checked ([0134](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0134-a-trial-at-a-users-scale), [0137](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0137-one-folder-never-takes-the-others)) |
 
 Two rules: CI never calls a live service, and no test touches a real library.
 

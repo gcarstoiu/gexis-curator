@@ -18,15 +18,17 @@ import zlib
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from aiohttp import web
 
 from . import came, laid, wider
+from .alone import alone
 from .apply import APPLY_KEY, ApplyService
 from .arranging import ALBUMS, TOGETHER, VARIOUS, WAYS, arranged, natural
 from .body import NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, album_is, read_json, refuse
 from .choosing import Choices, there, unsure
+from .counting import BROKEN_SAYS
 from .damage import HELD
 from .db import whole
 from .finding import look_up
@@ -228,7 +230,7 @@ class SortService:
             out["twice"] += pile.twice
         own = {f: key for pile in of.piles.rows for f, key in pile.own.items()}
         for n in songs:
-            to = (says.get("to") or {}).get(n)
+            to = _went_to(of, n)
             if n in of.piles.ready or n in own:
                 key = of.piles.ready.get(n) or own[n]
                 out["singles"][n] = list(to) if to and to != STAY else [way, key]
@@ -250,10 +252,11 @@ class SortService:
     def ask(
         self,
         library: Mapping[str, Any],
-        specs: Mapping[str, tuple[Folder, Any]],
+        specs: Mapping[str, tuple[int, Any]],
         twins: Sequence[Twin] = (),
     ) -> int:
-        """A job that writes them, by their folders; each is on its way from here. Not a folder
+        """A job that writes them, by their folders, each with its proposal and what becomes of
+        its files (spec); each is on its way from here. Not a folder
         something came to since it was read, which has these on their way already or is no more
         to be sorted out; 0 where that is all of them. twins: why some groups stay, told with
         the rest: a folder's faults and its asked files are kept in one write, and the lists of
@@ -267,7 +270,7 @@ class SortService:
     def _ask(
         self,
         library: Mapping[str, Any],
-        specs: Mapping[str, tuple[Folder, Any]],
+        specs: Mapping[str, tuple[int, Any]],
         twins: Sequence[Twin],
     ) -> tuple[int, set[int]]:
         """ask, and the folders (by proposal) whose twins were told with what was asked."""
@@ -304,7 +307,7 @@ class SortService:
         }
         store = self.matches.proposals
         with whole(store.conn):
-            now = {folder: store.get(of.found["id"]) for folder, (of, _) in specs.items()}
+            now = {folder: store.get(number) for folder, (number, _) in specs.items()}
             specs = {f: s for f, s in specs.items() if self._still(now[f], going[f])}
             if not specs:
                 return 0, told
@@ -325,8 +328,8 @@ class SortService:
                 detail = {**found["detail"], "asked": asked, "faults": faults or None}
                 detail["after"] = {j: fs for j, fs in after.items() if fs} or None
                 store.set_state(found["id"], found["state"], _with_twins(detail, its))
-        for of, _ in specs.values():
-            self.book.refresh(of.found["id"])
+        for number, _ in specs.values():
+            self.book.refresh(number)
         return job, told
 
     def firsts(
@@ -434,6 +437,8 @@ class SortService:
             if lacks:
                 out.setdefault(str(release), []).extend(lacks)
         for file, (_, key) in spec["singles"].items():
+            if key not in each["albums"]:
+                continue  # an album found no more: nothing to look up for it
             release = release_of(each["albums"][key], file)
             if (release, file) not in at and (release, file) not in none:
                 out.setdefault(release, []).append(file)
@@ -635,10 +640,16 @@ def _taken_up(
     return {**each, "changes": changes, "none": none, **({"lists": lists} if lists else {})}
 
 
+def _went_to(of: Folder, name: str) -> Any:
+    """Where the user said a single song goes (says["to"]): not where that is an album found no
+    more, or one the song isn't on now; it is a single song as any then."""
+    to = ((of.found["detail"].get("says") or {}).get("to") or {}).get(name)
+    return to if to in (None, STAY) or _is_to(of, [name], to) else None
+
+
 def marked_songs(of: Folder, songs: Collection[str], way: str) -> int:
     """These single songs as they are shown: where each goes."""
-    to = (of.found["detail"].get("says") or {}).get("to") or {}
-    return zlib.crc32(repr([way, sorted((n, str(to.get(n))) for n in songs)]).encode())
+    return zlib.crc32(repr([way, sorted((n, str(_went_to(of, n))) for n in songs)]).encode())
 
 
 # Asked by the screens ----------------------------------------------------------------------
@@ -665,7 +676,25 @@ def _found(
         done and found["detail"].get("copied")
     ):
         return refuse("state", "that folder is in Library already. Reload the page.", 409)
-    of = service.book.folder(found, fresh=True)
+    if found["detail"]["loose"].get("broken"):
+        return refuse("broken", BROKEN_SAYS, 409)
+
+    def opened() -> Folder | Literal[False] | None:
+        return service.book.folder(found, fresh=True)
+
+    def unopened(_: Exception) -> Folder | Literal[False] | None:
+        return False
+
+    of = alone(
+        opened,
+        unopened,
+        log,
+        "A mixed folder couldn't be opened",
+        found["library"],
+        found["folder"],
+    )
+    if of is False:
+        return refuse("broken", BROKEN_SAYS, 409)
     if of is None:
         return refuse("sorted", NOT_SORTED, 409)
     if found["folder"] in service.apply.marks(library["id"]).whole:
@@ -694,7 +723,6 @@ def _song(of: Folder, name: str) -> dict[str, Any]:
 def _goes(of: Folder, name: str, key: str) -> dict[str, Any]:
     """A single song that can go: where the user said, if anywhere of its own; and the albums it
     is on, the one it is taken to be from first."""
-    to = (of.found["detail"].get("says") or {}).get("to") or {}
     albums = of.each["albums"]
     on = [
         k
@@ -705,7 +733,7 @@ def _goes(of: Folder, name: str, key: str) -> dict[str, Any]:
     return {
         **_song(of, name),
         "album": albums[key]["title"],
-        "to": to.get(name),
+        "to": _went_to(of, name),
         "albums": [
             {"album": k, "title": albums[k]["title"], "year": albums[k]["year"]}
             for k in [key, *on][:ALBUMS_SHOWN]
@@ -913,6 +941,11 @@ class _Elsewhere:
         return {"file": file, "under": self.under[file]} if file else None
 
 
+def _seconds(pile: Pile, file: str | None) -> list[str]:
+    """The second files of one that goes with a group."""
+    return sorted((n for n, goes in pile.twice.items() if goes == file), key=natural)
+
+
 def _tracks(of: Folder, pile: Pile) -> list[dict[str, Any]]:
     """Each track of a group's release, with the file on it and the second files of that; and
     where the folder has it elsewhere, for one that is missing."""
@@ -923,7 +956,6 @@ def _tracks(of: Folder, pile: Pile) -> list[dict[str, Any]]:
     titles = laid.titles(pile.version, pile.release)
     each = zip(pile.version["tracks"], spots, titles, pile.on, strict=True)
     for track, (disc, number), title, file in each:
-        twice = [n for n, goes in pile.twice.items() if goes == file]
         out.append(
             {
                 "disc": disc,
@@ -932,7 +964,7 @@ def _tracks(of: Folder, pile: Pile) -> list[dict[str, Any]]:
                 "artist": track["artist"],
                 "file": file,
                 "named": file is not None and file in pile.named,
-                "twice": sorted(twice, key=natural),
+                "twice": _seconds(pile, file),
                 "near": elsewhere.find(track) if file is None else None,
             }
         )
@@ -960,11 +992,19 @@ def _opened(service: SortService, library: dict[str, Any], of: Folder, pile: Pil
     out["home"] = (claim.get("home") or {}).get("title")
     if pile.kind == HOME:
         home = pile.home or {}
-        listed = [{**t, **_song(of, t["file"])} for t in home["tracks"]]
+        # With the second files of each, which stay.
+        listed = [
+            {**t, **_song(of, t["file"]), "twice": _seconds(pile, t["file"])}
+            for t in home["tracks"]
+        ]
         return {**out, "chosen": HOME, "own": None, "folder": home["folder"], "tracks": listed}
     out["own"] = their_own(of.each, pile)
     if pile.kind == OWN:
-        songs = [{**_goes(of, n, key), "asis": False} for n, key in pile.own.items()]
+        # With the second files of each, which stay.
+        songs = [
+            {**_goes(of, n, key), "asis": False, "twice": _seconds(pile, n)}
+            for n, key in pile.own.items()
+        ]
         songs.sort(key=lambda s: natural(s["file"]))
         go = [s["file"] for s in songs if s["to"] != STAY]
         out["mark"] = marked_songs(of, go, ALBUMS)
@@ -1106,15 +1146,22 @@ async def show(request: web.Request) -> web.Response:
 
 
 def _asked(
-    service: SortService,
-    library: Mapping[str, Any],
-    specs: Mapping[str, tuple[Folder, Any]],
-    twins: Sequence[Twin] = (),
-) -> tuple[int, dict[str, Any]]:
-    """Folders' groups asked for, in a thread: the job, and what each folder's row says now."""
-    job = service.ask(library, specs, twins)
+    service: SortService, library: Mapping[str, Any], folder: str, number: int, spec: Any
+) -> tuple[int, Any]:
+    """A folder's groups asked for, in a thread: the job, and what the folder's row says now."""
+    job = service.ask(library, {folder: (number, spec)})
     known = service.matches.proposals.known
-    return job, {f: known(int(library["id"]), f).get("loose") for f in specs} if job else {}
+    return job, known(int(library["id"]), folder).get("loose") if job else None
+
+
+def _may_have(loose: Mapping[str, Any], what: str) -> bool:
+    """Whether a folder has something for a press over all of them, by its rows, which the press
+    was counted from; one whose rows don't say is looked at."""
+    if "piles" not in loose:
+        return True
+    if what == "albums":
+        return any(pile.get("whole", True) for pile in loose["piles"])
+    return bool((loose["loose"] or {}).get("ready"))
 
 
 def _with_twins(detail: Mapping[str, Any], twins: Sequence[Twin]) -> dict[str, Any]:
@@ -1194,8 +1241,10 @@ async def write(request: web.Request) -> web.Response:
         if now is None:
             return refuse("choice", OTHER, 409)
         return web.json_response({"job": None, "left": 0, "loose": now, "kept": kept})
-    job, loose = await asyncio.to_thread(_asked, service, library, {folder: (of, spec)})
-    return _started(request, job, 0, loose.get(folder), kept)
+    job, loose = await asyncio.to_thread(
+        _asked, service, library, folder, int(of.found["id"]), spec
+    )
+    return _started(request, job, 0, loose, kept)
 
 
 async def write_all(request: web.Request) -> web.Response:
@@ -1213,11 +1262,13 @@ async def write_all(request: web.Request) -> web.Response:
     left: list[str] = []
     twins: list[Twin] = []
 
-    def gather() -> dict[str, tuple[Folder, Any]]:
-        out: dict[str, tuple[Folder, Any]] = {}
+    def gather() -> dict[str, tuple[int, Any]]:
+        out: dict[str, tuple[int, Any]] = {}
         held = service.apply.marks(library["id"]).whole
         seen: dict[str, tuple[str, str]] = {}
         for one in service.matches.proposals.loose(library["id"]):
+            if not _may_have(one["loose"], body["what"]):
+                continue
             found = service.matches.proposals.get(one["id"])
             if found is None or found["folder"] in held or not service.matches.is_loose(found):
                 continue
@@ -1231,18 +1282,25 @@ async def write_all(request: web.Request) -> web.Response:
             its = body.get("way") or says.get("way") or way
             spec = service.spec(library, of, rows, songs, its) if rows or songs else ""
             if isinstance(spec, dict):
-                out[str(found["folder"])] = (of, spec)
+                # Not the folder as it was worked out: hundreds of them are much to hold.
+                out[str(found["folder"])] = (int(found["id"]), spec)
             elif spec:
                 left.append(spec)
         return out
 
-    specs = await asyncio.to_thread(gather)
-    if not specs:
-        if twins:
-            await asyncio.to_thread(service.told_twins, twins)
+    def ask() -> int | None:
+        """The job; None where nothing goes."""
+        # What holds for all the folders is read once.
+        with service.book.one_pass():
+            if specs := gather():
+                return service.ask(library, specs, twins)
+            service.told_twins(twins)
+            return None
+
+    job = await asyncio.to_thread(ask)
+    if job is None:
         why = left[0] if left else "nothing there can go now. Reload the page."
         return refuse("edition" if left else "nothing", why, 409)
-    job, _ = await asyncio.to_thread(_asked, service, library, specs, twins)
     return _started(request, job, len(left), same=len(twins))
 
 

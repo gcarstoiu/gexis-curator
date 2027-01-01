@@ -7,6 +7,12 @@ import { fail } from './toast.svelte.js';
 
 /** @typedef {{ seq: number, subject: string, state: string, result: Record<string, any> | null, error: string | null, name?: string | null }} Unit */
 
+/** Albums the curator couldn't look at, left out of Use and said, in a message that stays: they are as they were. @param {number | undefined} n */
+export function leftOutCouldnt(n) {
+  if (!n) return;
+  fail([{ head: `${n.toLocaleString('en-GB')} left out:`, text: `the curator couldn’t work out ${n === 1 ? 'whether it can be used' : 'whether they can be used'}. ${n === 1 ? 'Its files are' : 'Their files are'} as they were. Identify ${n === 1 ? 'it' : 'them'} again, or use ${n === 1 ? 'it on its own' : 'them one by one'}.` }]);
+}
+
 export const undo = $state({
   loaded: false,
   bytes: 0,
@@ -88,7 +94,9 @@ export const laterLines = (later, stays) => (stays?.length ? stays.map((s) => ({
 async function whatWasLeft(job) {
   for (let i = 0; i < 400; i++) {
     await new Promise((r) => setTimeout(r, 1500));
-    const units = await jobUnits(job);
+    const report = await jobReport(job);
+    if (report.failed) continue; // not answered this time: not ended, nothing known
+    const units = report.units;
     const open = units.some((u) => ['pending', 'running'].includes(u.state));
     if (open && lib.jobs.some((j) => j.id === job && ['queued', 'running', 'paused'].includes(j.state))) continue;
     if (open && i < 3) continue;
@@ -137,10 +145,10 @@ export async function jobUnits(job) {
 
 /** What a job's albums came to: each of them, what went with those copied or moved, by kind
  *  (0104), and why the others weren't written. @param {number} job
- *  @returns {Promise<{ units: Unit[], carried: import('./moving.svelte.js').Carried | null, whys: { code: string, n: number }[], stayed?: { files: number, artists: number }, unread_lists?: string[] }>} */
+ *  @returns {Promise<{ units: Unit[], carried: import('./moving.svelte.js').Carried | null, whys: { code: string, n: number }[], stayed?: { files: number, artists: number }, unread_lists?: string[], failed?: boolean }>} */
 export async function jobReport(job) {
   const { status, data } = await api(`/api/jobs/${job}/units`);
-  return isOk(status) ? /** @type {any} */ (data) : { units: [], carried: null, whys: [] };
+  return isOk(status) ? /** @type {any} */ (data) : { units: [], carried: null, whys: [], failed: true };
 }
 
 /** A size as people read it. @param {number} bytes */

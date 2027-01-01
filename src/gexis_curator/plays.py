@@ -672,7 +672,8 @@ def _at_first(path: Path, heard: _Heard | None) -> dict[str, Any] | None:
 
 def ends(path: Path, length: float) -> dict[str, Any] | None:
     """What is wrong with where a file ends."""
-    with contextlib.suppress(OSError, struct.error, IndexError):
+    # A header that says what can't be: the file's end isn't told, and it is read as it is.
+    with contextlib.suppress(OSError, struct.error, IndexError, ValueError, ArithmeticError):
         return _early(end_of(path, sort_of(path)), length)
     return None
 
@@ -877,6 +878,23 @@ def carried(files: Sequence[Mapping[str, Any]], was: Sequence[Mapping[str, Any]]
     return out
 
 
+# What stands for a record of what is wrong with a file that can't be read: the file is told apart
+# as one that isn't known to play, and the others are read as they are.
+UNKNOWN = "What is known of this file can’t be read. Check the library again."
+
+
+def wrong_of(text: str | None) -> dict[str, Any] | None:
+    """What is wrong with a file, as the index kept it; None where nothing is, and a record of
+    a file that can't be told about where what was kept can't be read."""
+    if not text:
+        return None
+    try:
+        found = json.loads(text)
+    except ValueError:
+        return {"kind": "file", "why": UNKNOWN}
+    return found if isinstance(found, dict) else {"kind": "file", "why": UNKNOWN}
+
+
 def _left_so(
     wrong: Mapping[str, Any] | None,
     was: Mapping[str, Any] | None,
@@ -886,7 +904,7 @@ def _left_so(
     as before. looked: the file, of which only the beginning and the end were looked at; what
     only playing it whole tells, in music as long as before, is kept until it is played again
     (unheard)."""
-    old = json.loads(was["wrong"]) if was is not None and was["wrong"] else {}
+    old = (wrong_of(was["wrong"]) if was is not None else None) or {}
     if was is None or not old.get("left"):
         return wrong
     if wrong:
@@ -908,7 +926,7 @@ class Known:
 
 
 def _of(row: Mapping[str, Any]) -> Known:
-    wrong = json.loads(row["wrong"]) if row["wrong"] else None
+    wrong = wrong_of(row["wrong"])
     return Known(wrong, row["played"], bool(row["looked"]))
 
 
@@ -957,6 +975,8 @@ def play_album(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
             said = error.strerror if isinstance(error, OSError) else str(error)
             why = f"The disk gave an error while it was played ({said})."
             wrong = {"kind": "disk", "why": why}
+        except Exception:  # a header that has gone bad since it was read
+            wrong = {"kind": "file", "why": "Its header can’t be read."}
         out.append({"folder": f["folder"], "name": f["name"], "wrong": wrong})
     took = round(time.monotonic() - began, 2)
     # Which piece of the album this was (playing.py): the service's to know.

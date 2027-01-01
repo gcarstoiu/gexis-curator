@@ -32,7 +32,7 @@ from aiohttp import web
 from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 
 from . import beside, covering, fresh, mend, naming, several
-from .applying import dimensions, numbered
+from .applying import dimensions, dimensions_in, numbered
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
@@ -47,6 +47,7 @@ from .matching import (
     dates_of,
     given,
 )
+from .media import tagged
 from .one_go import HELD_BY, OneGo
 from .one_go import start as start_action
 from .outside import USER_AGENT
@@ -112,7 +113,7 @@ def _now(path: Path, media: MediaFile, field: str) -> Any:
         if field in several.LISTED:
             # A mood in TXXX:MOOD (ID3v2.3) is one mediafile doesn't read.
             return values[0] if values else None
-    return _none(getattr(media, field, None))
+    return _none(tagged(media, field))
 
 
 def _audio(here: Path, skip: Sequence[str] = ()) -> list[str]:
@@ -977,7 +978,7 @@ def _cover(request: web.Request, cover: Any) -> tuple[bool, str | None]:
     if path is None or path.suffix.lower() not in COVER_IMAGES or not path.is_file():
         return False, None
     with path.open("rb") as f:
-        if dimensions(f.read(262144)) is None:
+        if dimensions_in(f) is None:
             return False, None
     return True, str(path)
 
@@ -1101,6 +1102,16 @@ async def edit_albums(request: web.Request) -> web.Response:
             409,
             folder=busy[0],
         )
+    queue, on = f"{library['id']}:you", service.libraries.on
+    if going := service.jobs.renamed_by_undo(library["id"], queue, on).intersection(folders):
+        # Its folder, or the names in it, would be others by the time it is edited.
+        return refuse(
+            "busy",
+            f"an Undo of {'this album' if len(folders) == 1 else 'an album here'} is under way. "
+            "Wait for it to finish, then edit again.",
+            409,
+            folder=min(going),
+        )
     # An album edited by hand and copied: its copy, which waits in the library's Identify, is
     # edited, not copied once more.
     copies = {f: service.waiting_copy(library["id"], f) for f in folders}
@@ -1216,6 +1227,7 @@ async def leave_file(request: web.Request) -> web.Response:
     at = PurePosixPath(body["folder"], body["name"])
     folder = body["folder"] if at.name == body["name"] else str(at.parent)
     leave(library["id"], folder, at.name, body["ignore"])
+    service.proposals.told(library["id"])
     return web.json_response({"ignored": body["ignore"]})
 
 
@@ -1250,24 +1262,34 @@ async def put_together(request: web.Request) -> web.Response:
     if why:
         return refuse(why, FREE_SAID[why], 409)
     root = Path(library["folder"])
-    taken = set(os.listdir(root / into)) if (root / into).is_dir() else set()
-    for folder in dict.fromkeys(names):
-        if folder == into:
-            continue
-        changes = []
-        for name in _audio(root / folder):
-            new = numbered(name, taken)
-            taken.add(new)
-            changes.append(
-                {
-                    "file": name,
-                    "tags": [],
-                    "path": {"from": f"{folder}/{name}", "to": f"{into}/{new}" if into else new},
-                }
-            )
-        if changes:
-            chosen = {"release": None, "changes": changes, "cover": None, "together": into}
-            _wait(service, library, folder, chosen)
+    try:
+        taken = set(os.listdir(root / into)) if (root / into).is_dir() else set()
+        planned: list[tuple[str, list[dict[str, Any]]]] = []
+        for folder in dict.fromkeys(names):
+            if folder == into:
+                continue
+            changes = []
+            for name in _audio(root / folder):
+                new = numbered(name, taken)
+                taken.add(new)
+                changes.append(
+                    {
+                        "file": name,
+                        "tags": [],
+                        "path": {
+                            "from": f"{folder}/{name}",
+                            "to": f"{into}/{new}" if into else new,
+                        },
+                    }
+                )
+            if changes:
+                planned.append((folder, changes))
+    except OSError:
+        # A folder is gone since the list was shown: nothing is waiting yet.
+        return refuse("changed", "one of those folders isn’t there any more. Reload the page.", 409)
+    for folder, changes in planned:
+        chosen = {"release": None, "changes": changes, "cover": None, "together": into}
+        _wait(service, library, folder, chosen)
     return web.json_response({"into": into}, status=201)
 
 

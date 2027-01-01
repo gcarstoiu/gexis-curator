@@ -26,14 +26,17 @@ import sqlite3
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from aiohttp import web
 
 from . import job_names, trail
+from .alone import alone
 from .answers import worked_out
 from .applying import cover_name, dimensions
+from .away import away
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, TRACKS, disc_of, track_of
 from .deleting import (
@@ -82,6 +85,7 @@ BUSY = {
     "job": "is being looked up, analysed or written now. Wait for it to finish.",
     "deleting": "is being deleted already.",
 }
+COULDNT = "couldn’t be compared with its other copies. Its files are as they were."
 STALE = "changed since the last check. Check the library again."
 SILENT = "has a track that doesn’t play, found since it was shown. Look at them again."
 UNSURE = "has a file that couldn’t be read, found since it was shown. Look at them again."
@@ -172,6 +176,8 @@ class Copy:
     # The match it was identified by was made on other files than it has now.
     changed: bool = False
     about: dict[str, Any] = field(default_factory=dict)
+    # Why it can't be told from the others, where the curator couldn't compare it.
+    couldnt: str = ""
 
     @property
     def leaves(self) -> list[str]:
@@ -234,6 +240,8 @@ class Release:
     about: dict[str, Any]
     # The user chose to keep them all (Keep both).
     kept: bool = False
+    # Its copies couldn't be compared: nothing of it is suggested, and none can go.
+    couldnt: bool = False
 
     def copy(self, folder: str) -> Copy | None:
         return next((c for c in self.copies if c.folder == folder), None)
@@ -242,6 +250,8 @@ class Release:
         """The copies to delete among those shown in one place, Library or Identify, each
         with the one kept there."""
         out: dict[str, str] = {}
+        if self.couldnt:
+            return out
         for place in ("library", "identify"):
             out.update(suggested([c for c in self.copies if c.place == place]))
         return out
@@ -259,6 +269,14 @@ class Release:
             ),
             None,
         )
+
+
+def _uncompared(release: str, members: Mapping[str, str], _error: Exception) -> Release:
+    """A release whose copies couldn't be compared: each folder is listed, says so, and none
+    can be deleted or kept for another."""
+    copies = [Copy(f, p, release, couldnt=COULDNT) for f, p in sorted(members.items())]
+    about = {"title": copies[0].folder.rsplit("/", 1)[-1]}
+    return Release(release, copies, {}, 0, about, couldnt=True)
 
 
 @dataclass
@@ -314,6 +332,9 @@ class KeptCopies:
         self.conn.execute(
             "DELETE FROM kept_copies WHERE library_id = ? AND release = ?", (library, release)
         )
+
+
+INTERRUPTED = "interrupted"
 
 
 class Deletions:
@@ -380,6 +401,18 @@ class Deletions:
             " WHERE d.plan IS NOT NULL"
             " AND COALESCE(j.state, '') NOT IN ('queued', 'running', 'paused')"
         ).fetchall()
+
+    def interrupted(self, library: int) -> list[tuple[int, str]]:
+        """The deletes of a library not known to have ended (a folder not there while the
+        library's own may be away): the job and the folder."""
+        return [
+            (int(job), str(folder))
+            for job, folder in self.conn.execute(
+                "SELECT job_id, folder FROM deletions WHERE library_id = ? AND plan IS NOT NULL"
+                " AND json_extract(result, '$.state') = ?",
+                (library, INTERRUPTED),
+            )
+        ]
 
     def of(self, job: int) -> list[dict[str, Any]]:
         rows = self.conn.execute(
@@ -470,23 +503,44 @@ class DuplicateService:
         for release, members in found.items():
             if len(members) < 2:
                 continue
-            made = [
-                self._copy(library, f, p, release, briefs.get(f), discs) for f, p in members.items()
-            ]
-            copies = sorted((c for c in made if c is not None), key=lambda c: c.folder.casefold())
-            copies.sort(key=lambda c: c.rank(), reverse=True)
-            delete, alike = suggested(copies), _stood_in(copies)
-            taking = {*delete, *delete.values(), *alike, *alike.values()}
-            copies = [c for c in copies if c.folder in taking]
-            if not copies:
-                continue
-            total, about = self._about(copies)
-            chosen = marks.get(release, set())
-            out.append(
-                Release(release, copies, delete, total, about, {c.folder for c in copies} <= chosen)
+            # One release that can't be compared is listed as such, and nothing of it can go.
+            some = alone(
+                partial(self._compared, library, release, members, briefs, discs, marks),
+                partial(_uncompared, release, members),
+                log,
+                "Copies of a release couldn't be compared",
+                library,
+                release,
+                *members,
             )
+            if some is not None:
+                out.append(some)
         out.sort(key=lambda r: (str(r.about["title"]).casefold(), r.release))
         return out
+
+    def _compared(
+        self,
+        library: int,
+        release: str,
+        members: Mapping[str, str],
+        briefs: Mapping[str, Mapping[str, Any]],
+        discs: Mapping[str, list[str]],
+        marks: Mapping[str, set[str]],
+    ) -> Release | None:
+        """One release's copies, compared; None where no copy of it is left to show."""
+        made = [
+            self._copy(library, f, p, release, briefs.get(f), discs) for f, p in members.items()
+        ]
+        copies = sorted((c for c in made if c is not None), key=lambda c: c.folder.casefold())
+        copies.sort(key=lambda c: c.rank(), reverse=True)
+        delete, alike = suggested(copies), _stood_in(copies)
+        taking = {*delete, *delete.values(), *alike, *alike.values()}
+        copies = [c for c in copies if c.folder in taking]
+        if not copies:
+            return None
+        total, about = self._about(copies)
+        chosen = marks.get(release, set())
+        return Release(release, copies, delete, total, about, {c.folder for c in copies} <= chosen)
 
     @staticmethod
     def _identified(brief: Mapping[str, Any]) -> str | None:
@@ -633,6 +687,8 @@ class DuplicateService:
     ) -> str:
         """Why a copy can't be deleted now, as the rest of a sentence about it; or ''.
         going: the folder a job is deleting now, which waits for itself."""
+        if copy.couldnt:
+            return copy.couldnt
         if copy.folder != going and copy.folder in waiting:
             return BUSY["deleting"]
         if copy.state in ("edited", "editing", "applying", "working"):
@@ -649,6 +705,8 @@ class DuplicateService:
 
     def not_keepable(self, copy: Copy, writing: set[str], waiting: Mapping[str, str]) -> str:
         """Why another copy can't be deleted in this one's favour now; or ''."""
+        if copy.couldnt:
+            return copy.couldnt
         if copy.folder in waiting:
             return BUSY["deleting"]
         if copy.state in ("editing", "applying", "working"):
@@ -754,17 +812,31 @@ class DuplicateService:
         same: dict[int, list[str]] = {}
         for path, size in theirs.extras.items():
             same.setdefault(size, []).append(path)
-        only = []
-        here, there = open_folder(root, copy.folder), open_folder(root, other.folder)
+        only: list[str] = []
+        unreadable: list[str] = []
+        here = there = -1  # a folder gone meanwhile: nothing can be compared, all counts as lost
+        try:
+            here = open_folder(root, copy.folder)
+            there = open_folder(root, other.folder)
+        except OSError:
+            for opened in (here, there):
+                if opened >= 0:
+                    os.close(opened)
+            here = there = -1
         try:
             for path, size in mine.extras.items():
                 alike = same.get(size) or []
-                if alike and sha_in(here, path) in {sha_in(there, p) for p in alike}:
-                    continue
+                if alike and here >= 0:
+                    try:
+                        if sha_in(here, path) in {sha_in(there, p) for p in alike}:
+                            continue
+                    except OSError:
+                        unreadable.append(path)  # no proof it is the same: it counts as different
                 only.append(path)
         finally:
-            os.close(here)
-            os.close(there)
+            if here >= 0:
+                os.close(here)
+                os.close(there)
         cover = mine.cover
         larger = bool(cover and cover["px"] > (theirs.cover or {"px": 0})["px"])
         moved = [*only, *([cover["from"]] if larger and cover and cover["from"] else [])]
@@ -772,6 +844,7 @@ class DuplicateService:
         return {
             "tracks": len(other.lacks(copy)),
             "extras": only,
+            "unreadable": unreadable,
             "cover": {"px": cover["px"], "kept": (theirs.cover or {}).get("px")}
             if larger and cover
             else None,
@@ -831,6 +904,16 @@ class DuplicateService:
         if mine.found.unread:
             raise Refused(UNREAD_AUDIO)
         lost = self.lost(root, copy, mine, other, theirs)
+        if lost["unreadable"]:
+            # Not known to be anywhere else, and not to be moved: never deleted with the copy.
+            first = lost["unreadable"][0]
+            more = len(lost["unreadable"]) - 1
+            raise Refused(
+                f"can’t be deleted yet: {first}{f' and {more} more' if more else ''} can’t be"
+                f" read, so it isn’t known whether {'it is' if not more else 'they are'} in the"
+                " copy kept. This copy can be deleted once"
+                f" {'it' if not more else 'they'} can be read."
+            )
         moves, cover = self._moves(root, copy, mine, other, theirs, lost) if move else ([], None)
         seen = {f["path"]: f for f in theirs.found.files}
         plan: dict[str, Any] = {
@@ -855,6 +938,7 @@ class DuplicateService:
                 for name in sorted(other.files)
             ],
             "move": bool(moves or cover),
+            "readable": sorted(mine.extras),
             "moves": moves,
             "cover": cover,
             "keep_silent": sorted(other.silent.values()),
@@ -914,7 +998,10 @@ class DuplicateService:
                     steps = steps[-1:]
                 to = _free("/".join(steps), held)
                 held.add(to.casefold())
-                moves.append({"from": path, "to": to, "sha": sha_in(here, path)})
+                try:
+                    moves.append({"from": path, "to": to, "sha": sha_in(here, path)})
+                except OSError as error:
+                    raise Refused(f"can’t be deleted yet: {path} can’t be read.") from error
             cover = None
             if lost["cover"] and mine.cover:
                 name = str(mine.cover["name"])
@@ -1027,9 +1114,12 @@ def delete_hooks(service: DuplicateService) -> Hooks:
         if library is None or row is None:
             return detail
         plan = row["plan"]
-        stopped = row["result"] is None and (came != "done" or not isinstance(detail, dict))
-        if row["result"] is not None:
-            detail = row["result"]
+        told = row["result"]
+        if told is not None and told.get("state") == INTERRUPTED:
+            told = None  # not known then; looked at again now
+        stopped = told is None and (came != "done" or not isinstance(detail, dict))
+        if told is not None:
+            detail = told
         elif stopped:
             # The worker itself ended: what became of the copy is on the disk.
             if plan is not None and row["phase"] == "deleting":
@@ -1045,6 +1135,22 @@ def delete_hooks(service: DuplicateService) -> Hooks:
                     ),
                 }
         detail = dict(detail)
+        unproven = (
+            detail.get("state") == "deleted"
+            and detail.get("gone")
+            and plan is not None
+            and not _proves_gone(service, library, plan)
+        )
+        if unproven:
+            # Not there is no proof of deleted while the library's own folder may be away. Its
+            # plan stays: the start of the service looks at it again.
+            said = (
+                "the library’s folder wasn’t all there to look at, so it isn’t known whether"
+                " the copy was deleted. Is its disk or share connected? Nothing was forgotten;"
+                " the curator looks at it again once the library is back."
+            )
+            service.deletions.ended(row["id"], {"state": INTERRUPTED, "reason": said})
+            return f"Interrupted: {said}"
         # Whether the copy kept still waits in Identify.
         detail.setdefault("waits", bool(plan) and plan["keep_place"] == "identify")
         service.deletions.ended(row["id"], detail)
@@ -1065,6 +1171,34 @@ def delete_hooks(service: DuplicateService) -> Hooks:
         return {**{k: detail.get(k) for k in keep}, "stays": stays}
 
     return Hooks(prepare=prepare, record=record, once=True)
+
+
+def _proves_gone(
+    service: DuplicateService, library: Mapping[str, Any], plan: Mapping[str, Any]
+) -> bool:
+    """Whether a copy's folder not being there is the copy deleted: the library's own folder is
+    there, and holds what the index says of other folders: at least half of a sample of them
+    (one the user renamed or removed since the last check mustn't make every delete unknown).
+    Where this was the library's only album, there is nothing of the index to hold: the folder
+    is a mounted disk of its own (another device than the one it is in), or the folder this
+    copy was in is there; otherwise it isn't known."""
+    root = Path(library["folder"])
+    others = [
+        f
+        for f in service.libraries.folders(int(library["id"]))
+        if f != plan["folder"] and not f.startswith(f"{plan['folder']}/")
+    ]
+    if away(root, bool(others)) is not None:
+        return False
+    if not others:
+        parent = str(plan["folder"]).rpartition("/")[0]
+        try:
+            mounted = root.stat().st_dev != root.parent.stat().st_dev
+        except OSError:
+            return False
+        return mounted or bool(parent and (root / parent).is_dir())
+    sample = others[:: max(1, len(others) // 40)][:40]
+    return 2 * sum((root / f).is_dir() for f in sample) >= len(sample)
 
 
 def _still(service: DuplicateService, library: Mapping[str, Any], plan: Mapping[str, Any]) -> str:
@@ -1118,11 +1252,30 @@ def recover(service: DuplicateService) -> None:
         service.told(library)
 
 
+def again(service: DuplicateService, queue: str) -> None:
+    """After a library's check: deletes that were not known to have ended, as its folder wasn't
+    all there, are looked at again."""
+    try:
+        number = int(queue.split(":")[0])
+    except ValueError:
+        return
+    hooks = delete_hooks(service)
+    found = service.deletions.interrupted(number)
+    for job, folder in found:
+        if hooks.record:
+            hooks.record({"id": job, "params": {"library": number}}, folder, "failed", "")
+    if found:
+        service.matches.pairs(number)
+        service.told(number)
+
+
 def copies_deleted(service: DuplicateService) -> Callable[[Any, dict[str, Any]], None]:
     """Told of each finished job: once copies were deleted, those left of a pair in
     Identify wait there as they did before it (decision 0075)."""
 
     def finished(_scheduler: Any, job: dict[str, Any]) -> None:
+        if job["kind"] == "scan":
+            again(service, str(job["library"]))
         if job["kind"] == KIND:
             service.matches.pairs(int(job["params"]["library"]))
             service.told(int(job["params"]["library"]))
@@ -1152,11 +1305,13 @@ def _shown(service: DuplicateService, library: Mapping[str, Any], detail: bool) 
         service.written(number, [c.folder for r in open_ones for c in r.copies]) if detail else {}
     )
     pairs = {b["folder"]: b for b in service.matches.proposals.briefs(number)} if detail else {}
-    releases = []
-    for r in open_ones:
+
+    def shown_release(r: Release) -> dict[str, Any]:
         disks: dict[str, Disk | None] = {}
         for c in r.copies if detail else ():
             try:
+                if c.couldnt:
+                    raise Refused(c.couldnt)
                 disks[c.folder] = service.disk(root, number, c)
             except OSError, Refused:
                 disks[c.folder] = None
@@ -1183,9 +1338,11 @@ def _shown(service: DuplicateService, library: Mapping[str, Any], detail: bool) 
                 "silent": sorted(c.silent.values()),
                 "unsure": c.unsure,
                 "how": c.how if c.place == "identify" else None,
+                # Whether it couldn't be compared with the others: it is listed, and can't go.
+                "couldnt": bool(c.couldnt),
             }
             if detail:
-                disk = disks[c.folder]
+                disk = disks.get(c.folder)
                 if disk is None or disk.stale:
                     why, keepable = why or STALE, keepable or STALE
                 elif disk.found.unread or disk.found.odd:
@@ -1205,13 +1362,58 @@ def _shown(service: DuplicateService, library: Mapping[str, Any], detail: bool) 
                 one["against"] = {
                     o.folder: service.lost(root, c, disk, o, theirs)
                     for o in r.copies
-                    if o is not c and disk and (theirs := disks[o.folder]) is not None
+                    if o is not c and disk and (theirs := disks.get(o.folder)) is not None
                 }
                 pair = (pairs.get(c.folder) or {}).get("detail", {}).get("pair") or {}
                 one["pair"] = {"how": pair.get("how"), "best": bool(pair.get("best"))}
                 one["to"] = ((pairs.get(c.folder) or {}).get("brief") or {}).get("to") or []
             copies.append({**one, "why": why, "unkeepable": keepable})
-        releases.append({"release": r.release, **r.about, "tracks": r.total, "copies": copies})
+        return {"release": r.release, **r.about, "tracks": r.total, "copies": copies}
+
+    def unshown(r: Release) -> Callable[[Exception], dict[str, Any]]:
+        """Its folders are listed, and none can go."""
+
+        def stand(_: Exception) -> dict[str, Any]:
+            copies: list[dict[str, Any]] = [
+                {
+                    "folder": c.folder,
+                    "place": c.place,
+                    "instead": None,
+                    "among": None,
+                    "beside": None,
+                    "formats": [],
+                    "lossless": False,
+                    "depth": 0,
+                    "rate": 0,
+                    "kbps": 0,
+                    "tracks": 0,
+                    "missing": [],
+                    "silent": [],
+                    "unsure": [],
+                    "how": None,
+                    "couldnt": True,
+                    "why": COULDNT,
+                    "unkeepable": COULDNT,
+                }
+                for c in r.copies
+            ]
+            return {"release": r.release, **r.about, "tracks": r.total, "copies": copies}
+
+        return stand
+
+    releases = [
+        alone(
+            partial(shown_release, r),
+            unshown(r),
+            log,
+            "Copies couldn't be shown",
+            number,
+            r.release,
+            *(c.folder for c in r.copies),
+        )
+        for r in open_ones
+    ]
+
     kept = [
         {"release": r.release, "title": r.about["title"], "folders": [c.folder for c in r.copies]}
         for r in found
@@ -1289,6 +1491,27 @@ def _items(body: Mapping[str, Any], marked: bool) -> list[dict[str, Any]]:
     return [dict(i) for i in items]
 
 
+def _plan_of(
+    service: DuplicateService,
+    library: Mapping[str, Any],
+    item: Mapping[str, Any],
+    undoable: Collection[str],
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """One copy's plan and what is shown of it, or why there is none."""
+    try:
+        return service.plan(library, item["folder"], item["keep"], item["move"], undoable)
+    except (Refused, OSError) as error:
+        why = str(error) if isinstance(error, Refused) else "can’t be read from the disk now."
+        return None, {"folder": item["folder"], "keep": item["keep"], "why": why}
+
+
+def _not_planned(
+    item: Mapping[str, Any], _error: Exception
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """A copy whose plan failed for its own reasons: it isn't deleted, and says so."""
+    return None, {"folder": item["folder"], "keep": item["keep"], "why": COULDNT}
+
+
 def _planned(
     service: DuplicateService, library: Mapping[str, Any], items: Sequence[Mapping[str, Any]]
 ) -> list[tuple[dict[str, Any] | None, dict[str, Any]]]:
@@ -1296,11 +1519,15 @@ def _planned(
     undoable = service.undoable(library, [str(item["folder"]) for item in items])
     out: list[tuple[dict[str, Any] | None, dict[str, Any]]] = []
     for item in items:
-        try:
-            out.append(service.plan(library, item["folder"], item["keep"], item["move"], undoable))
-        except (Refused, OSError) as error:
-            why = str(error) if isinstance(error, Refused) else "can’t be read from the disk now."
-            out.append((None, {"folder": item["folder"], "keep": item["keep"], "why": why}))
+        out.append(
+            alone(
+                partial(_plan_of, service, library, item, undoable),
+                partial(_not_planned, item),
+                log,
+                "A copy couldn't be planned",
+                item["folder"],
+            )
+        )
     return out
 
 

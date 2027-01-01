@@ -19,6 +19,7 @@ from mediafile import MediaFile
 from .listing import left_out
 from .loose import plain
 from .matching import AUDIO, _part
+from .media import tagged
 from .writing import NAME_MAX, alike, in_bytes
 
 # An edition's words longer than this say too much for a folder's name.
@@ -38,11 +39,17 @@ def _audio(folder: Path, inside: bool = True) -> list[Path]:
     found = []
     folders = [f for f in sorted(folder.iterdir()) if f.is_dir()] if inside else []
     for here in (folder, *folders):
-        found += [
-            path
-            for path in sorted(here.iterdir())
-            if path.suffix.lower() in AUDIO and not left_out(path.name) and path.is_file()
-        ]
+        try:
+            found += [
+                path
+                for path in sorted(here.iterdir())
+                if path.suffix.lower() in AUDIO and not left_out(path.name) and path.is_file()
+            ]
+        except OSError:
+            if here == folder:
+                raise
+            # A folder inside that can't be read (a share's own, a scans folder) holds no music
+            # the curator knows of; the music beside it is still there.
     return found
 
 
@@ -70,7 +77,7 @@ def about(path: Path, tags: Sequence[Mapping[str, Any]] = ()) -> dict[str, str]:
         media = None
 
     def of(field: str) -> str:
-        return str((said[field] if field in said else getattr(media, field, None)) or "")
+        return str((said[field] if field in said else tagged(media, field)) or "")
 
     return said_by({f: of(f) for f in _SAYS}, getattr(media, "format", ""), path.parent.name)
 

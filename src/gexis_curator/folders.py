@@ -18,7 +18,7 @@ from typing import Any
 
 from aiohttp import web
 
-from .applying import dimensions
+from .applying import dimensions_in
 from .body import NO_FOLDER, UNEXPECTED, refuse
 from .library import SERVICE_KEY, destination, library_fault, resolve
 from .listing import AUDIO, left_out
@@ -30,9 +30,6 @@ SHOWN = 2000
 # Subfolders whose own contents are counted; past them a row shows its name only, so a
 # folder of thousands doesn't open thousands more.
 COUNTED = 300
-# Enough of an image's start for its size: a JPEG's frame header can follow a large
-# block of camera data.
-HEADER = 262144
 # An image larger than this isn't offered as a cover.
 LARGEST = 32 * 1024 * 1024
 PURPOSES = ("library", "copies", "cover", "quarantine")
@@ -62,7 +59,7 @@ def _image(path: Path) -> dict[str, Any] | None:
         if size > LARGEST:
             return None
         with path.open("rb") as f:
-            found = dimensions(f.read(HEADER))
+            found = dimensions_in(f)
     except OSError:
         return None
     if found is None:

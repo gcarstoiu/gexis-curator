@@ -5,6 +5,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { failed, sentence } from '../../lib/toast.svelte.js';
   import { again, tell } from '../../lib/mixed.svelte.js';
+  import { mmss } from '../../lib/tags.js';
   import Asking from '../shared/Asking.svelte';
 
   /** @typedef {import('../../lib/mixed.svelte.js').Song} Song */
@@ -119,7 +120,7 @@
           {#if finding.busy}<p><Asking what="Looking on MusicBrainz…" /></p>{/if}
           {#each finding.songs ?? [] as hit (hit.recording)}
             <div class="ms-hit">
-              <div><b>{hit.title}</b> · {hit.artist}<small>{[`from ${hit.album}${hit.year ? ` (${hit.year})` : ''}`, hit.length ? `${Math.floor(hit.length / 60)}:${String(hit.length % 60).padStart(2, '0')}` : '', hit.says].filter(Boolean).join(' · ')}</small></div>
+              <div><b>{hit.title}</b> · {hit.artist}<small>{[`from ${hit.album}${hit.year ? ` (${hit.year})` : ''}`, mmss(hit.length), hit.says].filter(Boolean).join(' · ')}</small></div>
               <button type="button" class="cq-btn cq-btn--quiet" disabled={busy} aria-label="It is {hit.title}, by {hit.artist}" onclick={() => nameSong(s.file, hit.recording)}>{#if naming === `${s.file}:${hit.recording}`}<Asking what="Looking it up…" compact />{:else}It is this one{/if}</button>
             </div>
           {/each}
@@ -132,7 +133,7 @@
   {#each songs.slice(0, Math.max(0, cap - look.length)) as s (s.file)}
     <div class="ms-song">
       {@render name(s.file)}
-      <div>{s.asis ? 'Not recognised' : (s.title ?? s.file)}<small>{s.asis ? 'Goes as it is, with the tags it has' : (s.artist ?? '')}</small></div>
+      <div>{s.asis ? 'Not recognised' : (s.title ?? s.file)}<small>{s.asis ? 'Goes as it is, with the tags it has' : (s.artist ?? '')}</small>{#each s.twice ?? [] as f (f)}<small>Second copy, stays: {f}</small>{/each}</div>
       <div class="ms-acts">
         {#if s.asis}<button type="button" class="cq-btn cq-btn--ghost" disabled={busy} aria-label="Undo: {s.file} goes as it is" onclick={() => told([s.file], { as: null })}>Undo</button>
         {:else}
