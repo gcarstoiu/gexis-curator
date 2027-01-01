@@ -23,7 +23,9 @@ from mediafile import MediaFile
 
 from gexis_curator.app import JOBS_KEY
 from gexis_curator.apply import APPLY_KEY
+from gexis_curator.loose_rows import LooseBook
 from gexis_curator.proposals import MATCH_KEY, match_hooks
+from gexis_curator.sorting import SORT_KEY
 
 
 def faults(row: dict[str, Any]) -> dict[str, str]:
@@ -734,3 +736,47 @@ async def test_a_mixed_folder_found_damaged_says_what_went_before(
     answer = await away.client.get(f"/api/libraries/{away.source}/damage")
     [row] = (await answer.json())["rows"]
     assert (row["folder"], row["how"], row["went"]) == ("Many", "waits", 3)
+
+
+async def test_an_album_in_library_that_lacks_tracks_changes_the_rows_of_a_folder_with_its_songs(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The library has a release of an album the folder holds songs of, and lacks tracks of it
+    that the folder doesn't have either. Such songs are single songs; as the album comes, goes or
+    is another, the rows are worked out again. They said 9 songs where the folder's screen
+    listed 5."""
+    away = await begun(aiohttp_client, tmp_path)
+    book = away.client.app[SORT_KEY].book
+    lacking: list[dict[str, Any]] = []
+    monkeypatch.setattr(LooseBook, "_lacking", lambda *_: list(lacking))
+
+    async def told() -> dict[str, Any]:
+        # Something else came into the library: it is read again.
+        other = away.new / "Other" / f"{len(list(away.new.rglob('*.mp3')))}.mp3"
+        other.parent.mkdir(exist_ok=True)
+        shutil.copyfile(away.old / "Many" / "5.mp3", other)
+        await away.client.post(f"/api/libraries/{away.home}/scan", json={})
+        await idle(away.client)
+        said = brief(await away.row())
+        songs = await away.open("loose")
+        listed = len(songs["songs"]) + len(songs["look"])
+        assert listed == said.get("ready", 0) + said.get("look", 0)
+        return said
+
+    assert await told() == SUMMARY
+    album = {"title": "Whole", "artist": "Artist", "year": 2001, "tracks": 4, "discs": 1}
+    elsewhere = [{"recording": "in no file of the folder", "track": 4, "disc": 1}]
+    lacking[:] = [
+        {**album, "folder": "A/Whole", "to": "A/Whole", "release": "release-Whole"}
+        | {"missing": elsewhere}
+    ]
+    assert await told() == {"rows": [], "ready": 5, "look": 1}
+    # An album of the library that has nothing to do with the folder changes nothing.
+    number = (await away.row())["proposal"]
+    was = book.proposals.get(number)
+    lacking.append({**lacking[0], "folder": "B", "to": "B", "release": "another"})
+    assert await told() == {"rows": [], "ready": 5, "look": 1}
+    now = book.proposals.get(number)
+    assert was is not None and now is not None and was["detail"]["loose"] == now["detail"]["loose"]
+    lacking.clear()
+    assert await told() == SUMMARY

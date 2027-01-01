@@ -30,8 +30,10 @@ import os
 import threading
 import time
 import zlib
-from collections.abc import Callable, Collection, Iterator, Mapping
+from array import array
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -55,8 +57,9 @@ LOOSE = "loose"
 # long, however often it changes.
 SLOW, SPARE = 0.1, 10
 # What the groups are said by changed with decision 0130: those of another version are worked
-# out anew, here and by that version, should the user go back to it.
-FORM = 135
+# out anew, here and by that version, should the user go back to it. And what they are worked out
+# by is read whole since 136: an album of the library that lacks tracks (_Library.concern).
+FORM = 136
 # What a folder's rows say when they couldn't be worked out, with the build that failed: another
 # one tries again (the version alone is the same in every release candidate).
 BROKEN = f"{os.environ.get('CURATOR_BUILD') or __version__}/{FORM}"
@@ -80,6 +83,27 @@ class Folder:
     asked: set[str]
 
 
+def _sum(text: str) -> int:
+    return zlib.crc32(text.encode())
+
+
+@dataclass(frozen=True)
+class _Heard:
+    """What a folder's songs were recognised as, as far as its rows go by what the library has:
+    their recordings; and the releases of their albums, as numbers, as there are thousands."""
+
+    recordings: frozenset[str]
+    releases: Sequence[int]
+
+
+def _heard_in(each: Mapping[str, Any]) -> _Heard:
+    files, albums = each.get("files") or {}, each.get("albums") or {}
+    return _Heard(
+        frozenset(str(r) for song in files.values() for r in song["recordings"]),
+        array("I", sorted({_sum(str(r)) for a in albums.values() for r in a["releases"]})),
+    )
+
+
 @dataclass(frozen=True)
 class _Library:
     """What a library has of music from elsewhere: mark, what it was read at; shelf, its
@@ -93,9 +117,31 @@ class _Library:
     at: float = 0.0
     took: float = 0.0
 
-    @property
-    def missing(self) -> set[str]:
-        return {str(t["recording"]) for a in self.lacking for t in a["missing"]}
+    @cached_property
+    def _by_recording(self) -> dict[str, set[int]]:
+        out: dict[str, set[int]] = {}
+        for n, album in enumerate(self.lacking):
+            for track in album["missing"]:
+                out.setdefault(str(track["recording"]), set()).add(n)
+        return out
+
+    @cached_property
+    def _by_release(self) -> dict[int, set[int]]:
+        out: dict[int, set[int]] = {}
+        for n, album in enumerate(self.lacking):
+            out.setdefault(_sum(str(album["release"])), set()).add(n)
+        return out
+
+    def concern(self, heard: _Heard) -> list[dict[str, Any]]:
+        """The albums that lack tracks and say what becomes of a folder's songs (piles.piled):
+        those that lack one of them, and those of a release that one of their albums has."""
+        on: set[int] = set()
+        for recording in self._by_recording.keys() & heard.recordings:
+            on |= self._by_recording[recording]
+        if self._by_release:
+            for release in heard.releases:
+                on |= self._by_release.get(release) or set()
+        return [self.lacking[n] for n in sorted(on)]
 
 
 @dataclass
@@ -110,8 +156,8 @@ class LooseBook:
     marks: Callable[[int], Marks]
     # What each library has and lacks, with what it was read at.
     _shelves: dict[int, _Library] = field(default_factory=dict)
-    # The recordings of each folder's songs, by its proposal and when that was changed last.
-    _heard: dict[int, tuple[str, frozenset[str]]] = field(default_factory=dict)
+    # What each folder's songs are, by its proposal and when that was changed last.
+    _heard: dict[int, tuple[str, _Heard]] = field(default_factory=dict)
     # What each album of a library misses of its release, by its proposal and when that was
     # changed last: read from what was found for it, which is much.
     _misses: dict[int, tuple[str, dict[str, Any] | None]] = field(default_factory=dict)
@@ -459,7 +505,7 @@ class LooseBook:
         of = self.folder(found, detail, fresh, home)
         if of is None:
             return {"again": True}
-        heard = {r for song in of.each["files"].values() for r in song["recordings"]}
+        heard = _heard_in(of.each)
         library = self.libraries.found(int(found["library"]))
         if library is None:
             return {}  # removed meanwhile: as for a folder that is gone
@@ -534,17 +580,17 @@ class LooseBook:
         self,
         library: Mapping[str, Any],
         folder: str,
-        heard: Collection[str],
+        heard: _Heard,
         fresh: bool,
         home: _Library | None = None,
     ) -> list[Any]:
         """What the rows were worked out by, beside the folder itself: which of its recordings
-        the library has, with their albums, which its albums miss, which of its files are
-        damaged and stay, and which are there, as one number each; the profile's limits; and how
-        they are said."""
+        the library has, with their albums, the albums there that lack tracks and concern it,
+        which of its files are damaged and stay, and which are there, as one number each; the
+        profile's limits; and how they are said."""
         home = home or self._there(library, fresh)
-        have = sorted((r, *sorted(home.shelf[r])) for r in home.shelf.keys() & heard)
-        miss = sorted(home.missing.intersection(heard))
+        have = sorted((r, *sorted(home.shelf[r])) for r in home.shelf.keys() & heard.recordings)
+        miss = home.concern(heard)
         hurt = sorted(self._marks(int(library["id"])).of(folder))
         here = self.libraries.signature(int(library["id"]), folder)
         marks = [zlib.crc32(repr(each).encode()) for each in (have, miss, hurt, here)]
@@ -635,12 +681,10 @@ class LooseBook:
 
     # All of a library's --------------------------------------------------------------------
 
-    def _of(self, number: int, updated: str) -> frozenset[str]:
+    def _of(self, number: int, updated: str) -> _Heard:
         kept = self._heard.get(number)
         if kept is None or kept[0] != updated:
-            files = (self.proposals.found(number) or {}).get("files") or {}
-            kept = (updated, frozenset(r for s in files.values() for r in s["recordings"]))
-            self._heard[number] = kept
+            kept = self._heard[number] = (updated, _heard_in(self.proposals.found(number) or {}))
         return kept[1]
 
     def stale(self, library: Mapping[str, Any], home: _Library | None = None) -> list[int]:
