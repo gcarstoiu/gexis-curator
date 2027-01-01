@@ -389,15 +389,17 @@ async def test_one_album_of_a_mixed_folder(
     assert len(went(result)) == 2 and source(away, mode) == before
 
 
-async def test_only_the_album_of_a_song_goes_back_into_its_mixed_folder(
-    aiohttp_client: ClientMaker, tmp_path: Path
+@pytest.mark.parametrize("songs", ["3", "03"])
+async def test_only_the_albums_of_some_songs_go_back_into_their_mixed_folder(
+    aiohttp_client: ClientMaker, tmp_path: Path, songs: str
 ) -> None:
-    """One song of a mixed folder was edited before the folder was sorted out: its Undo takes
-    back that song's album alone, not the other two."""
+    """Songs of a mixed folder were edited before the folder was sorted out: the Undo of that
+    takes back the albums of those, each by itself, and no other."""
     away = await begun(aiohttp_client, tmp_path, "inplace")
     before = files(away)
-    given = {"folders": ["Many"], "album": {}, "tracks": {"3.mp3": {"lyrics": "mine"}}}
-    answer = await away.client.post("/api/libraries/1/edit", json={**given, "write": True})
+    tracks = {f"{n}.mp3": {"lyrics": "mine"} for n in songs}
+    given = {"folders": ["Many"], "album": {}, "tracks": tracks, "write": True}
+    answer = await away.client.post("/api/libraries/1/edit", json=given)
     assert answer.status == 202, await answer.json()
     await idle(away.client)
     jobs = away.client.app[APPLY_KEY].jobs
@@ -406,24 +408,20 @@ async def test_only_the_album_of_a_song_goes_back_into_its_mixed_folder(
     await away.client.post("/api/libraries/1/match", json={"folders": ["Many"]})
     await idle(away.client)
     job = await away.went(albums=WHOLE, singles=single("albums", 3, 4))
-    stand = beside(files(away), ALBUMS["A"], ALBUMS["C"])
+    gone = {"3": ["B"], "03": ["B", "A"]}[songs]
+    rest = [ALBUMS[key] for key in "ABC" if key not in gone]
+    stand = beside(files(away), *rest)
     said, result = await along(away, edit)
-    assert [(a["title"], [w["job"] for w in a["writes"]]) for a in said["later"]] == [
-        ("Album 3", [job])
-    ]
-    assert without(result) == UNDONE
-    assert result["also"] == [
-        {
-            "job": job,
-            "library": 1,
-            "folder": "Many",
-            "album": {"library": 1, "folder": ALBUMS["B"]},
-        }
-    ]
+    assert sorted(a["title"] for a in said["later"]) == ["Album 3", "Whole"][: len(gone)]
+    assert all([w["job"] for w in a["writes"]] == [job] for a in said["later"])
+    its = {"job": job, "library": 1, "folder": "Many"}
+    albums = [{**its, "album": {"library": 1, "folder": ALBUMS[key]}} for key in gone]
+    assert without(result) == UNDONE and result["also"] == albums
     now = files(away)
-    assert beside(now, ALBUMS["A"], ALBUMS["C"]) == stand
-    assert now["Many/3.mp3"] == before["Many/3.mp3"]
-    assert {f for f in now if f.startswith("Many/")} == {"Many/3.mp3", "Many/5.mp3"}
+    assert beside(now, *rest) == stand and not beside(now, *(ALBUMS[key] for key in gone))
+    back = {f: b for f, b in now.items() if f.startswith("Many/")}
+    there = {"3": "35", "03": "01235"}[songs]
+    assert back == {f"Many/{n}.mp3": before[f"Many/{n}.mp3"] for n in there}
 
 
 # ── A stop, a kill, a pause ──────────────────────────────────────────────────────

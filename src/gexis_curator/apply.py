@@ -745,6 +745,13 @@ class Before:
         own = sorted(self.part.own) if self.part is not None else None
         return [self.write.job, self.write.folder, own]
 
+    def is_of(self, write: Mapping[str, Any]) -> bool:
+        """Whether it is this write, or what is left of it, by what a step keeps of one."""
+        own = (write.get("album") or {}).get("own")
+        mine = self.part.own if self.part is not None else None
+        apart = own is not None and mine is not None and not mine & set(own)
+        return (write["job"], write["folder"]) == self.key and not apart
+
     def is_in(self, named: Iterable[Sequence[Any]]) -> bool:
         """Whether it is one of these, or a part of one (name)."""
         mine = self.part.own if self.part is not None else None
@@ -2490,7 +2497,7 @@ def _half_told(service: ApplyService, write: Mapping[str, Any], ahead: Iterable[
     any more, and its Undo is still to be ended."""
     ids = (write.get("album") or {}).get("records")
     of = int(write["job"]), str(write["folder"])
-    if any(before.key == of for before in ahead):
+    if any(before.is_of(write) for before in ahead):
         return False  # its turn comes
     return service.undo.can(*of, ids) or service.undo.begun_back(*of, ids)
 
@@ -2510,7 +2517,7 @@ def _stood(
     if write is None:  # the look at the album itself
         return "" if state == "can" else left or "It couldn’t be looked at first."
     if state in BACK:
-        same = then is not None and then.key == (write["job"], write["folder"])
+        same = then is not None and then.is_of(write)
         tried = sum(1 for s, _, _ in went if s.job.get("goes_with") == write)
         if not same or (state == "undone" and tried < 2):
             return ""
