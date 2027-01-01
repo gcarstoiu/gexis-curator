@@ -3,6 +3,7 @@
 two albums and of an album with a track in another's folder."""
 
 import errno
+import os
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -16,6 +17,18 @@ from gexis_curator.slots import SlotClient
 
 def slow_undo(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     time.sleep(0.7)
+    return applying.undo_album(subject, params, slots)
+
+
+def full_undo(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """Slow, and with no room on the disk as long as a file called full lies beside the
+    library's folder; or ended by the system, as long as one called dies does."""
+    time.sleep(0.4)
+    beside = Path(params["roots"][0][0])
+    if not params.get("look") and beside.with_name("full").exists():
+        raise OSError(errno.ENOSPC, "No space left on device")
+    if not params.get("look") and beside.with_name("dies").exists():
+        os._exit(1)
     return applying.undo_album(subject, params, slots)
 
 

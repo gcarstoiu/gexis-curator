@@ -554,6 +554,46 @@ async def test_workers_killed_under_it(curator: Curator, scene: Any) -> None:
     all_back(curator, began, said, given)
 
 
+async def test_a_full_disk_half_way_pauses_it_and_the_rest_goes_once_there_is_room(
+    curator: Curator,
+) -> None:
+    given = await a_move(curator)
+    curator = await curator.again(undo="full_undo")
+    said = await curator.question(given[0])
+    began = (await curator.press(given[0], said["seen"]))["job"]["id"]
+    await until(curator, began, 1)
+    (curator.music / "full").touch()
+    async with asyncio.timeout(30):
+        while curator.jobs.state(began) != "paused":
+            await asyncio.sleep(0.02)
+    assert "no room" in (curator.jobs.get(began) or {})["params"]["why"]
+    told = went(kept(curator, began))
+    left = await curator.changes(2, curator.index(2)[0])
+    assert len(told) + len(left) == 4 and not set(told) & {c["job"] for c in left}
+    (curator.music / "full").unlink()
+    await curator.ask(f"/api/jobs/{began}/resume", {})
+    await curator.idle()
+    all_back(curator, began, said, given)
+
+
+async def test_a_later_write_whose_worker_dies_each_time_ends_it(curator: Curator) -> None:
+    given = await a_move(curator)
+    curator = await curator.again(undo="full_undo")
+    said = await curator.question(given[0])
+    (curator.music / "dies").touch()
+    there = snapshot(curator.music)
+    began = (await curator.press(given[0], said["seen"]))["job"]["id"]
+    await curator.idle()
+    [result] = curator.came(began).values()
+    assert result["state"] == "not undone" and "also" not in result
+    assert result["left"][0].startswith("“Look up lyrics” of ")
+    assert result["left"][0].endswith("couldn’t be undone: The worker stopped.")
+    assert snapshot(curator.music) == there
+    (curator.music / "dies").unlink()
+    _, came = await curator.all_undone(given[0])
+    assert without(came["tide"]) == UNDONE and snapshot(curator.music) == given[2]
+
+
 @pytest.mark.parametrize("press", ["pause", "cancel"])
 async def test_paused_or_cancelled_the_album_it_is_on_is_finished(
     curator: Curator, press: str
