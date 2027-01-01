@@ -1169,28 +1169,27 @@ async def test_a_number_from_the_future_lets_nothing_later_through(curator: Cura
     await curator.idle()
 
 
-async def test_a_number_given_again_after_a_restart_lets_nothing_later_through(
-    curator: Curator,
-) -> None:
+@pytest.mark.parametrize("stops", [1, 2])
+async def test_a_number_is_given_once_over_a_restart_too(curator: Curator, stops: int) -> None:
     """The records there were as the question was asked are forgotten since, and an edit of after
-    the restart has their numbers: it was undone, and was never named."""
+    the restart had their numbers: it was undone, and was never named."""
     move, _ = await moved(curator, "tide")
     at = "Band/2001 - Tide"
     edits = [await curator.write(2, at, album={"genre": g}) for g in ("Folk", "Jazz")]
     asked = (await curator.question(move))["seen"]
-    await curator.all_undone(edits[0])
-    curator = await curator.again()
-    undo = curator.client.app[APPLY_KEY].undo
     for job in reversed(edits):
-        if undo.folders(job):
-            await curator.undo(job)
+        await curator.undo(job)
+    async with asyncio.timeout(10):
+        while curator.client.app[APPLY_KEY].undo.seen() >= asked:
+            await asyncio.sleep(0.02)
     curator = await curator.again()
     await curator.write(2, at, album={"genre": "Blues"})
+    if stops > 1:
+        curator = await curator.again()
     there = snapshot(curator.music)
-    assert curator.client.app[APPLY_KEY].undo.seen() <= asked
     refused = await curator.asked(f"/api/jobs/{move}/undo", {"along": asked})
     assert (refused[0], refused[1]["message"]) == (409, apply.AGAIN_SINCE)
-    assert snapshot(curator.music) == there
+    assert snapshot(curator.music) == there and curator.client.app[APPLY_KEY].undo.seen() > asked
 
 
 async def test_what_went_along_counts_as_put_back(curator: Curator) -> None:

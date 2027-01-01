@@ -53,6 +53,10 @@ def _up_to(folder: str, tops: Collection[str]) -> list[str]:
     return each[: top + 1]
 
 
+# The setting that has the last number a question before an Undo named.
+TOLD = "undo_told"
+
+
 class UndoStore:
     def __init__(self, conn: sqlite3.Connection, images: Path) -> None:
         self.conn = conn
@@ -72,10 +76,10 @@ class UndoStore:
         # The last number given to a record: that of one that went is given to no other, as
         # whoever deletes some goes by numbers noted before.
         self._numbering = threading.Lock()
-        self._last = 0
-        # That holds for as long as the service runs: numbers of records forgotten before it was
-        # started may be given again. The last there was then.
-        self.at_start = self.seen()
+        # Over a restart, that holds up to the last number a question before an Undo named (told):
+        # what is written after it is never taken for what there was then.
+        row = self.conn.execute("SELECT value FROM settings WHERE key = ?", (TOLD,)).fetchone()
+        self._last = self._told = int(row[0]) if row else 0
         self.stopping = threading.Event()
         images.mkdir(mode=0o700, exist_ok=True)
 
@@ -113,6 +117,15 @@ class UndoStore:
         """The number of the last record that can be read now: of one being kept, which newest()
         may count already, a question asked now knows nothing."""
         return int(self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM undo").fetchone()[0])
+
+    def told(self, seen: int) -> None:
+        """A number is given out as the last there was: none after it is ever that one or less."""
+        with self._numbering:
+            if seen > self._told:
+                self.conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (TOLD, str(seen))
+                )
+                self._told = seen
 
     def _number(self) -> int:
         self.newest()
