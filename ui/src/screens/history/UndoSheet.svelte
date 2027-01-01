@@ -10,7 +10,7 @@
   import { whenSaid } from '../../lib/history.svelte.js';
 
   /**
-   * @typedef {{ how: string, albums: number, title?: string | null, files?: number | null, from?: string | null, what?: string[], when?: string,
+   * @typedef {{ how: string, albums: number, songs?: number, title?: string | null, files?: number | null, from?: string | null, what?: string[], typed?: boolean, when?: string,
    *   later?: { title: string, artist?: string, writes: { job: number, act: string, when: string }[] }[], more?: number,
    *   stays?: { title: string, why: string }[], seen?: number }} Question
    */
@@ -49,15 +49,15 @@
   /** @param {string[]} words */
   const listed = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
-  const one = $derived(!!q && q.albums === 1);
+  const one = $derived(!!q && q.albums === 1 && !(q.songs && q.songs > 1));
   /** The albums it is of: "Corner Shop", or "4 albums". */
-  const who = $derived(q ? (one ? (q.title ?? 'the album') : many(q.albums, 'album')) : '');
+  const who = $derived(q ? q.songs ? many(q.songs, 'single song') : (one ? (q.title ?? 'the album') : many(q.albums, 'album')) : '');
   /** What an Undo does, in a sentence. */
   const does = $derived.by(() => {
     if (!q) return '';
     const from = q.from ?? (one ? 'the folder it came from' : 'the folders they came from');
     const files = q.files ?? 0;
-    if (q.how === 'copy') return `The ${one ? 'copy' : 'copies'} of ${who} ${one ? 'is' : 'are'} deleted from the library: ${many(files, 'file')}. The ${one ? 'original stays' : 'originals stay'} in ${from}, unchanged.`;
+    if (q.how === 'copy') return `The ${one ? 'copy' : 'copies'} of ${who} ${one ? 'is' : 'are'} deleted from the library: ${many(files, 'file')}, and what was added to ${one ? 'it' : 'them'} since. The ${one ? 'original stays' : 'originals stay'} in ${from}, unchanged.${q.typed ? ` The tags you typed into ${one ? 'it' : 'them'} go too.` : ''}`;
     if (q.how === 'move') return `${who} ${one ? 'leaves' : 'leave'} the library and ${one ? 'goes' : 'go'} back to ${from}, with the tags and names ${one ? 'it' : 'they'} had there.`;
     if (q.how === 'sort') return `${many(files, 'file')} ${files === 1 ? 'goes' : 'go'} back to ${q.from ?? 'the folder they came out of'}, with the tags and names they had.`;
     if (q.how === 'aside') return `${files === 1 ? 'The copy' : 'The copies'} in quarantine ${files === 1 ? 'is' : 'are'} deleted: ${many(files, 'file')}. ${files === 1 ? 'The original stays' : 'The originals stay'} in ${q.from ?? 'the folder they came from'}.`;

@@ -57,16 +57,16 @@
 
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
 
-  /** What asks, and of what: a whole row or one of its albums. @type {{ job: number, title: string, path: string, key?: string } | null} */
+  /** What asks, and of what: a whole row or one of its albums. @type {{ job: number, title: string, path: string, key?: string, what: string } | null} */
   let asking = $state(null);
   /** @param {Action} a @param {Item} [item] */
   function ask(a, item) {
     const path = `/api/history/${a.id}/undo${item ? `?${new URLSearchParams({ key: item.key })}` : ''}`;
-    asking = { job: a.id, key: item?.key, path, title: item ? `Undo “${a.act}” for ${item.title}?` : `Undo “${a.title}”?` };
+    asking = { job: a.id, key: item?.key, path, what: item ? `${a.act}, for ${item.title}` : a.title, title: item ? `Undo “${a.act}” for ${item.title}?` : `Undo “${a.title}”?` };
   }
 
   /** Whether an Undo of this row is under way, or was pressed and isn't yet seen to be. @param {Action} a */
-  const busy = (a) => a.undoing !== null || history.pressed.includes(pressKey(a.id));
+  const busy = (a) => a.undoing.length > 0 || history.pressed.includes(pressKey(a.id));
   /** @param {Action} a @param {Item} item */
   const itemBusy = (a, item) => item.undoing || history.pressed.some((p) => p === pressKey(a.id) || p === pressKey(a.id, item.key));
 
@@ -114,8 +114,8 @@
                   <span class="hs-ic">{@html iconOf(a.icon)}</span>
                   <span>
                     <b>{a.title}</b>
-                    <small><span class="hs-at">{clockOf(a.at)} ·{' '}</span>{going ? (progress?.total ? `Undoing, ${n(progress.done)} of ${n(progress.total)}` : 'Undoing…') : a.line}</small>
-                    {#if going && progress?.total}<span class="hs-bar" aria-hidden="true"><i style="width: {(100 * progress.done) / progress.total}%;"></i></span>{/if}
+                    <small><span class="hs-at">{clockOf(a.at)} ·{' '}</span>{going ? (progress.total && progress.albums ? `Undoing, ${n(progress.done)} of ${n(progress.total)}` : 'Undoing…') : a.line}</small>
+                    {#if going && progress.total}<span class="hs-bar" aria-hidden="true"><i style="width: {(100 * progress.done) / progress.total}%;"></i></span>{/if}
                   </span>
                 {/snippet}
                 {#if a.opens}
@@ -139,7 +139,7 @@
                     {@const off = !!item.undone_at || (!item.can && !!item.why)}
                     <li>
                       <span class={off ? 'is-off' : ''}><Artwork src={item.cover} size="44px" radius="8px" note={null} lift={false} /></span>
-                      <span class={off ? 'is-off' : ''}><b>{item.title}</b>{#if item.artist}<small>{item.artist}</small>{/if}</span>
+                      <span class={off ? 'is-off' : ''}><b>{item.title}</b>{#if item.artist}<small>{item.artist}</small>{/if}{#if item.note}<small class="hs-note">Not undone: {item.note}</small>{/if}</span>
                       {#if item.can}
                         <button type="button" class="cq-btn cq-btn--quiet" aria-label="Undo for {item.title}" disabled={itemBusy(a, item)} onclick={() => ask(a, item)}>Undo</button>
                       {:else if item.undone_at}
@@ -173,7 +173,7 @@
 
 {#if asking}
   {@const a = asking}
-  <UndoSheet question={a.path} title={a.title} go={(along) => undoAction(a.job, a.key, along)} close={() => (asking = null)} />
+  <UndoSheet question={a.path} title={a.title} go={(along) => undoAction(a.job, a.key, along, a.what)} close={() => (asking = null)} />
 {/if}
 
 <style>
@@ -203,6 +203,7 @@
   .hs-in b { display: block; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
   .hs-in small { color: var(--ink-muted); font-size: 14px; overflow-wrap: anywhere; }
   .hs-in .is-off { opacity: 0.58; }
+  .hs-note { display: block; }
   .hs-more { padding: 0 16px 12px 118px; }
   @media (max-width: 600px) {
     .hs-sum { grid-template-columns: 38px minmax(0, 1fr) 14px; gap: 4px 12px; padding: 12px 0 12px 12px; }

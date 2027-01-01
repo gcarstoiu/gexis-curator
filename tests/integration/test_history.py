@@ -88,7 +88,7 @@ async def test_real_actions_are_rows_that_go_back(curator: Curator, asked: list[
         0,
         None,
         None,
-        None,
+        [],
     )
     clean = of_job(found, "Clean up 3 albums")
     assert (clean["icon"], clean["line"], clean["act"]) == ("clean", "Old tags removed", "Clean up")
@@ -133,7 +133,7 @@ async def test_real_actions_are_rows_that_go_back(curator: Curator, asked: list[
     assert curator.failures() == [] and len(nothing) <= 1
     for a in await rows(curator):
         if a["id"] in started.values() and a["id"] not in nothing:
-            assert (a["can"], a["why"], a["undoing"]) == (0, None, None), a
+            assert (a["can"], a["why"], a["undoing"]) == (0, None, []), a
             assert a["undone"] == 3 and a["undone_at"], a
     assert snapshot(curator.root) == before
 
@@ -171,9 +171,10 @@ async def test_an_undo_under_way_is_told_of_the_row_and_of_its_album(
         jobs.set_state(made["job"]["id"], "paused")
     now = await items(curator, job)
     assert [i["undoing"] for i in now] == [True, True]
-    assert of_job(await rows(curator), "Look up lyrics for 2 albums")["undoing"] == max(
-        first["job"]["id"], second["job"]["id"]
-    )
+    assert of_job(await rows(curator), "Look up lyrics for 2 albums")["undoing"] == [
+        first["job"]["id"],
+        second["job"]["id"],
+    ]
     jobs.set_state(first["job"]["id"], "cancelled")
     assert [i["undoing"] for i in await items(curator, job)] == [False, True]
     # The whole of it, under way: every album shows it.
@@ -518,7 +519,7 @@ async def test_a_unit_whose_result_is_broken_spoils_only_its_row(curator: Curato
     )
     put(curator, "undo", f"{lib}:you", {"of": good}, [("A", "done", "{nor this")], day(4))
     found = {a["id"]: a for a in await rows(curator, query="&limit=200")}
-    assert found[good]["line"] == "1 plays"
+    assert found[good]["line"] == "It plays"
     assert (found[bad]["line"], found[bad]["why"]) == ("", "Its record couldn’t be read")
     assert (found[bad]["can"], found[bad]["opens"]) == (0, False)
     for path in (f"/api/history/{bad}", f"/api/history/{bad}/undo"):
@@ -909,3 +910,64 @@ async def test_an_album_of_a_mixed_folder_is_followed_to_the_name_it_has(
     assert (one["can"], bool(one["undone_at"])) == (taken, not taken)
     assert other["can"] and not other["undone_at"]
     await server.close()
+
+
+async def test_an_undo_that_was_refused_says_why_on_its_album(curator: Curator) -> None:
+    """Its Undo stays, as what stood in the way may go; the reason is there without pressing."""
+    copy = next((a for a in await rows(curator) if a["icon"] == "move"), None)
+    if copy is None:
+        return  # in place, an Undo needs no original
+    one, other, *_ = await items(curator, copy["id"])
+    assert one["note"] is None
+    folders = {u["subject"] for u in curator.client.app[JOBS_KEY].results(copy["id"])}
+    path = f"/api/history/{copy['id']}/undo"
+    said = await curator.ask(f"{path}?library={curator.library}")
+    conn = curator.client.app[JOBS_KEY].conn
+    ((subject,),) = conn.execute(
+        "SELECT subject FROM units WHERE job_id = ? ORDER BY seq LIMIT 1", (copy["id"],)
+    ).fetchall()
+    assert subject in folders
+    source = Path((await curator.ask("/api/libraries"))["libraries"][0]["folder"]) / subject
+    kept = {p: p.read_bytes() for p in source.iterdir() if p.is_file()}
+    for file in kept:
+        file.unlink()  # the originals go after the question was asked
+    await curator.ask(path, {"along": said["seen"]})
+    await curator.idle()
+    found = {i["key"]: i for i in await items(curator, copy["id"])}
+    assert found[one["key"]]["can"] and "original" in found[one["key"]]["note"]
+    assert found[other["key"]]["undone_at"] and found[other["key"]]["note"] is None
+    for file, data in kept.items():
+        file.write_bytes(data)
+    said = await curator.ask(f"{path}?library={curator.library}")
+    await curator.ask(path, {"along": said["seen"]})
+    await curator.idle()
+    last = next(i for i in await items(curator, copy["id"]) if i["key"] == one["key"])
+    assert (last["can"], last["note"]) == (False, None) and last["undone_at"]
+
+
+async def test_health_says_all_it_played_and_a_deleted_duplicate_is_that(curator: Curator) -> None:
+    lib = curator.library
+    played = [("A", "plays"), ("B", "plays"), ("C", "hurt"), ("D", "broken"), ("E", "broken")]
+    units = [(name, "done", {"state": state}) for name, state in played]
+    health = put(curator, "health", f"{lib}:health", {"library": lib}, units, day(1))
+    one = put(curator, "health", f"{lib}:you", {"library": lib}, units[3:4], day(2))
+    written = {"state": "applied", "mode": "inplace", "to": "Gone", "written": 2, "what": "lyrics"}
+    lyrics = put(
+        curator,
+        "apply",
+        f"{lib}:you",
+        {"library": lib, "find": "lyrics", "what": ["lyrics"]},
+        [("Gone", "done", written)],
+        day(3),
+    )
+    conn = curator.client.app[JOBS_KEY].conn
+    gone = put(curator, "delete-copies", f"{lib}", {"library": lib}, [("Gone", "done", {})], day(4))
+    conn.execute(
+        "INSERT INTO deletions (job_id, library_id, folder, keep, phase, result, created)"
+        " VALUES (?, ?, 'Gone', 'Kept', 'done', ?, ?)",
+        (gone, lib, json.dumps({"state": "deleted"}), day(4)),
+    )
+    found = {a["id"]: a for a in await rows(curator, query="&limit=200")}
+    assert found[health]["line"] == "2 play, 1 is damaged, 2 don’t play"
+    assert found[one]["line"] == "It doesn’t play"
+    assert found[lyrics]["why"] == "Deleted since, as a duplicate"
