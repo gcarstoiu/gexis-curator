@@ -1249,6 +1249,11 @@ async def write_all(request: web.Request) -> web.Response:
     twins: list[Twin] = []
 
     def gather() -> dict[str, tuple[Folder, Any]]:
+        # The damage marks are read once for all the folders.
+        with service.book.one_pass():
+            return gathered()
+
+    def gathered() -> dict[str, tuple[Folder, Any]]:
         out: dict[str, tuple[Folder, Any]] = {}
         held = service.apply.marks(library["id"]).whole
         seen: dict[str, tuple[str, str]] = {}
