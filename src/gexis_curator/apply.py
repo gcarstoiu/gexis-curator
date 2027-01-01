@@ -728,6 +728,7 @@ class Before:
 
     write: Write
     part: Part | None = None
+    alone: bool = False  # whether it was to that album and no other (_Way._only_ours)
 
     @property
     def key(self) -> tuple[int, str]:
@@ -820,7 +821,9 @@ class _Way:
     def held(self, before: Before) -> list[tuple[str, str]]:
         """Every folder the Undo of a later write works in, by library."""
         write, theirs = before.write, self.job(before.write.job)
-        homes = self.after(theirs, write.folder, None).homes if theirs is not None else ()
+        homes = set[tuple[int, str]]()
+        if theirs is not None and not before.alone:
+            homes = self.after(theirs, write.folder, None).homes
         here = {(write.library, write.folder), *self.each.where(write), *homes}
         return [(str(library), folder) for library, folder in here]
 
@@ -901,7 +904,7 @@ class _Way:
                 alone = part is None and self._only_ours(last, after)
                 if theirs is not None and key not in under and not alone:
                     yield from self.first(theirs, last.folder, part, gone, (*under, key))
-                yield Before(last, part)
+                yield Before(last, part, alone)
                 so_far = gone.get(key, set())
                 whole_of_it = part is None or so_far is None
                 gone[key] = None if whole_of_it else {*(so_far or ()), *part.records}  # type: ignore[union-attr]
@@ -3866,6 +3869,7 @@ async def begin_undo(
                 began.append(job)
             if clean:
                 later.pop(f)
+                folders = [other for other in folders if other != f]  # its albums have theirs
     folders = [f for f in folders if f not in later]
     if not folders and began:
         return began[0], len(stays), stays

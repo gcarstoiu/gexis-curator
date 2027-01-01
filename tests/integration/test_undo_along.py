@@ -6,8 +6,10 @@ and nothing at all where the album itself can't go."""
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -26,9 +28,13 @@ from gexis_curator import apply
 from gexis_curator import jobs as jobs_module
 from gexis_curator.access import Scrypt
 from gexis_curator.app import create_app
-from gexis_curator.apply import APPLY_KEY
+from gexis_curator.apply import APPLY_KEY, ApplyService
 from gexis_curator.config import Config
+from gexis_curator.db import open_database, whole
 from gexis_curator.jobs import SCHEDULER_KEY
+from gexis_curator.library import Libraries
+from gexis_curator.proposals import Proposals
+from gexis_curator.undo import UndoStore
 
 AGAIN = "it was changed again after you were asked. Undo it once more."
 HOSTS = ("musicbrainz.org", "coverartarchive.org", "lrclib.net")
@@ -85,6 +91,15 @@ class Curator(Plain):
     async def add(self, mode: str = "inplace", old: str = "", new: str = "") -> None:
         await super().add(mode, old, new)
         await self.ask("/api/lyrics?profile=1", {"on": True})
+
+    async def write_only(self, library: int, folder: str, **body: Any) -> int:
+        """An edit written beside what else is under way; its job."""
+        was = self.last()
+        await self.ask(f"{library}/edit", {"folders": [folder], "write": True, **body})
+        async with asyncio.timeout(30):
+            while (job := self.last()) == was or self.jobs.live_one(job):
+                await asyncio.sleep(0.01)
+        return job
 
     async def lyrics(self, library: int, *folders: str) -> int:
         await self.ask(f"{library}/lyrics", {"folders": list(folders)})
@@ -1010,3 +1025,102 @@ async def test_what_went_along_counts_as_put_back(curator: Curator) -> None:
     assert curator.jobs.taken_back(edit) == {"Band/2001 - Tide"}
     assert curator.jobs.taken_back(move) == {"tide"}
     assert curator.client.app[APPLY_KEY].undo.folders(edit) == ["Band/2001 - Ebb"]
+
+
+async def test_a_write_that_grew_after_the_question_isnt_taken_along(curator: Curator) -> None:
+    """Named, but its job was still at it: what it wrote then wasn't there to be named."""
+    move, _ = await moved(curator, "tide")
+    edit = await curator.write(2, "Band/2001 - Tide", album={"genre": "Folk"})
+    said = await curator.question(move)
+    assert named(said) == {"Tide": [edit]}
+    conn = curator.jobs.conn
+    conn.execute(
+        "UPDATE undo SET id = (SELECT MAX(id) + 1 FROM undo) WHERE id ="
+        " (SELECT MAX(id) FROM undo WHERE job_id = ?)",
+        (edit,),
+    )
+    there = snapshot(curator.music)
+    status, answer = await curator.asked(f"/api/jobs/{move}/undo", {"along": said["seen"]})
+    assert (status, answer["message"]) == (409, AGAIN) and snapshot(curator.music) == there
+
+
+async def test_of_a_folder_taken_apart_the_album_written_to_again_stays(curator: Curator) -> None:
+    for name in ("a1", "a2", "b1", "b2"):
+        song(curator.music / "Mixed" / f"{name}.mp3", name, "Old")
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    use = await curator.use("Mixed")
+    rename = await curator.write(1, "Mixed", rename=True)
+    ayr, bute = "Band/2001 - Ayr", "Band/2001 - Bute"
+    edits = [await curator.write(1, at, album={"genre": "Folk"}) for at in (ayr, bute)]
+    said = await curator.question(rename)
+    assert named(said) == {"Ayr": [edits[0]], "Bute": [edits[1]]}
+    last = await curator.write(1, bute, album={"comments": "mine"})
+    answer = await curator.press(rename, said["seen"])
+    assert answer["stays"] == [{"folder": bute, "why": AGAIN}]
+    await curator.idle()
+    assert went(curator.came(answer["job"]["id"])["Mixed"]) == [edits[0]]
+    assert len([j for j in curator.jobs.all() if j["kind"] == "undo"]) == 1
+    assert {"Mixed/a1.mp3", "Mixed/a2.mp3"} <= set(snapshot(curator.music))
+    assert [c["job"] for c in await curator.changes(1, bute)] == [last, edits[1], rename, use]
+    _, came = await curator.all_undone(rename)
+    assert went(came["Mixed"]) == [last, edits[1]]
+    await curator.all_undone(use)
+    assert snapshot(curator.music) == before
+
+
+async def test_pressed_twice_it_is_one_undo_with_all_that_was_named(curator: Curator) -> None:
+    move, before = await moved(curator, "tide", "ebb")
+    curator = await curator.again(undo="slow_undo")
+    first = await curator.question(move)
+    # Behind another, so that it waits.
+    busy = curator.jobs.add("1:you", "undo", ["ebb"], {"library": 1, "of": move, "albums": 1})
+    one = await curator.press(move, first["seen"], "tide")
+    edit = await curator.write_only(2, "Band/2001 - Tide", album={"genre": "Folk"})
+    second = await curator.question(move, "tide")
+    two = await curator.press(move, second["seen"], "tide")
+    assert one["job"]["id"] == two["job"]["id"] != busy
+    await curator.idle()
+    [result] = curator.came(one["job"]["id"]).values()
+    assert went(result) == [edit] and without(result) == UNDONE
+    assert snapshot(curator.music) == before
+
+
+def test_two_thousand_albums_are_asked_about_in_seconds(tmp_path: Path) -> None:
+    """Each copied, and written to three times since."""
+    conn = open_database(tmp_path / "curator.db")
+    libraries, jobs, undo = Libraries(conn), jobs_module.Jobs(conn), UndoStore(conn, tmp_path / "i")
+    (tmp_path / "new").mkdir()
+    libraries.add(tmp_path / "new", "inplace", None, ["lyrion"])
+    libraries.add(tmp_path / "old", "copy", tmp_path / "new", ["lyrion"])
+    conn.execute("UPDATE libraries SET source_for = 1 WHERE id = 2")
+    service = ApplyService(Proposals(conn), libraries, jobs, undo)
+    folders = [f"Band/{n}" for n in range(2000)]
+    writes = []
+    with whole(conn):
+        for library, what in ((2, "copy"), (1, "edit"), (1, "lyrics"), (1, "covers")):
+            given = {"library": library, "what": [what]}
+            writes.append(number := jobs.add(str(library), "apply", folders, given))
+            mode = {"mode": "copy", "into": 1} if what == "copy" else {"mode": "inplace"}
+            result = {"state": "applied", **mode, "what": what, "wrote": [what]}
+            conn.executemany(
+                "UPDATE units SET state = 'done', result = ? WHERE job_id = ? AND subject = ?",
+                [(json.dumps({**result, "to": f}), number, f) for f in folders],
+            )
+            jobs.set_state(number, "finished")
+            for at, track in itertools.product(folders, range(4)):
+                here, old = f"{tmp_path}/new/{at}/{track}.flac", f"{tmp_path}/old/{at}/{track}.flac"
+                record = {"job": number, "library": library, "folder": at, "path_after": here}
+                if what == "copy":
+                    record |= {"action": "copy", "detail": {"of": old}}
+                else:
+                    record |= {"action": "tags", "path_before": here}
+                undo._added(record, "written")
+    of = jobs.get(writes[0])
+    assert of is not None
+    began = time.monotonic()
+    said = apply._question(service, of, None, None)
+    assert time.monotonic() - began < 15
+    assert (said["files"], len(said["later"]), said["more"]) == (8000, 200, 1800)
+    assert [w["job"] for w in said["later"][0]["writes"]] == writes[:0:-1]
