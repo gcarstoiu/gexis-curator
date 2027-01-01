@@ -10,6 +10,7 @@ import itertools
 import json
 import os
 import time
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,7 @@ from gexis_curator.app import create_app
 from gexis_curator.apply import APPLY_KEY, ApplyService
 from gexis_curator.config import Config
 from gexis_curator.db import open_database, whole
-from gexis_curator.jobs import SCHEDULER_KEY
+from gexis_curator.jobs import SCHEDULER_KEY, Step, Taken
 from gexis_curator.library import Libraries
 from gexis_curator.proposals import Proposals
 from gexis_curator.undo import UndoStore
@@ -1124,3 +1125,115 @@ def test_two_thousand_albums_are_asked_about_in_seconds(tmp_path: Path) -> None:
     assert time.monotonic() - began < 15
     assert (said["files"], len(said["later"]), said["more"]) == (8000, 200, 1800)
     assert [w["job"] for w in said["later"][0]["writes"]] == writes[:0:-1]
+
+
+async def test_what_was_not_named_at_its_turn_is_not_taken_along(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As above, with the other album there only once the Undo was asked for, and waited."""
+    album(curator.music / "tide", "Tide")
+    album(curator.music / "other", "Other")
+    await curator.up()
+    await curator.add()
+    at = "Band/2001 - Tide"
+    rename = await curator.write(1, "tide", rename=True)
+    edit = await curator.write(1, at, album={"genre": "Folk"})
+    said, real = await curator.question(rename), curator.jobs.add
+
+    def add(library: str, kind: str, *more: Any) -> int:
+        job = real(library, kind, *more)
+        if kind == "undo":
+            curator.jobs.set_state(job, "paused")
+        return job
+
+    monkeypatch.setattr(curator.jobs, "add", add)
+    began = (await curator.press(rename, said["seen"]))["job"]["id"]
+    (curator.music / "other").rename(curator.music / "tide")
+    await curator.ask("1/scan", {})
+    await curator.idle()
+    await curator.write(1, "tide", rename=True)
+    there = snapshot(curator.music)
+    await curator.ask(f"/api/jobs/{began}/resume", {})
+    await curator.idle()
+    assert curator.came(began) == {"tide": {"state": "not undone", "left": [AGAIN]}}
+    assert snapshot(curator.music) == there
+    assert [c["job"] for c in await curator.changes(1, at)] == [edit, rename]
+
+
+async def test_a_cover_alone_in_the_folder_an_album_had_goes_too(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """Saved beside the tracks, which had it already, so that no track says so; and the album
+    was renamed after it."""
+    away, before = await copied(aiohttp_client, tmp_path, "copy")
+    [entry] = await changes(away, ALBUMS["A"])
+
+    async def done(path: str, body: dict[str, Any]) -> int:
+        answer = await away.client.post(f"/api/libraries/{away.home}/{path}", json=body)
+        assert answer.status < 300, await answer.json()
+        await idle(away.client)
+        every = away.client.app[APPLY_KEY].jobs.all()
+        return max(int(j["id"]) for j in every if j["kind"] == "apply")
+
+    async def cover() -> int:
+        answer = await away.client.post(
+            "/api/uploads", data=picture(80, "red"), headers={"Content-Type": "image/jpeg"}
+        )
+        upload = (await answer.json())["upload"]
+        return await done("album/art/write", {"folder": ALBUMS["A"], "upload": upload})
+
+    first = await cover()
+    (away.new / ALBUMS["A"] / "cover.jpg").unlink()
+    alone = await cover()
+    given = {"folders": [ALBUMS["A"]], "album": {"album": "Whole Again"}, "write": True}
+    edit = await done("edit", given)
+    rename = await done("edit", {"folders": [ALBUMS["A"]], "album": {}, "rename": True})
+    said, result = await along(away, entry["job"], "Duo/2001 - Whole Again")
+    assert [w["job"] for w in said["later"][0]["writes"]] == [rename, edit, alone, first]
+    assert went(result) == [rename, edit, alone, first] and result["state"] == "undone"
+    assert not any(f.startswith("Duo/") for f in files(away))
+    _, result = await along(away, entry["job"])
+    assert away.on_disk() == before and files(away) == {}
+    assert away.client.app[APPLY_KEY].undo.space()["albums"] == 0
+
+
+async def test_an_album_another_job_has_isnt_waited_for_with_its_own_held(
+    curator: Curator,
+) -> None:
+    """Two that each held what the other waits for stood still for ever: the unit lets go of all
+    it holds, and is taken up again."""
+    await curator.up()
+    scheduler = curator.client.app[SCHEDULER_KEY]
+    job = {"id": 7, "library": "1:you", "kind": "undo", "params": {"of": 999, "library": 1}}
+    step = Step(job, "tide")
+    hooks = replace(scheduler.hooks["undo"], first=lambda *_: step)
+    scheduler.hooks = {**scheduler.hooks, "undo": hooks}
+    scheduler.on["1", "tide"] = 8
+    with pytest.raises(Taken):
+        async with asyncio.timeout(5):
+            await scheduler._first("1:you", 7, job, "ebb", scheduler._worker)
+    assert scheduler.on == {("1", "tide"): 8}
+
+
+def test_what_went_along_is_told_though_the_album_itself_failed(tmp_path: Path) -> None:
+    jobs = jobs_module.Jobs(open_database(tmp_path / "curator.db"))
+    undo = jobs.add("1:you", "undo", ["tide", "ebb"], {"library": 1, "of": 1, "along": 5})
+    jobs.may_go_first(undo, {"tide": [[2, "tide", None], [3, "tide", None]]}, 7)
+    assert jobs.along(undo) == 7 and jobs.goes_first(undo, 1) == {}
+    edit, lyrics = ({"job": n, "library": 1, "folder": "tide"} for n in (2, 3))
+    jobs.begins_first(undo, 0, lyrics)
+    assert jobs.undoing_first() == {3}
+    jobs.went_first(undo, 0, lyrics)
+    jobs.went_first(undo, 0, edit, ["“Edit” of 1 January: 1.flac stays."])
+    jobs.went_first(undo, 0, edit)  # once more, as after a stop
+    jobs.unit_finished(undo, 0, "failed", "The worker stopped.")
+    jobs.unit_finished(undo, 1, "done", {"state": "undone", "left": []})
+    first, second = jobs.results(undo)
+    assert (first["state"], first["error"]) == ("failed", "The worker stopped.")
+    assert first["result"] == {
+        "also": [lyrics, edit],
+        "said": ["“Edit” of 1 January: 1.flac stays."],
+    }
+    assert second["result"] == {"state": "undone", "left": []}
+    assert jobs.taken_back(3) == {"tide"} and jobs.taken_back(1) == {"ebb"}
+    assert (jobs.get(undo) or {})["also"] == 2 and jobs.undoing_first() == set()
