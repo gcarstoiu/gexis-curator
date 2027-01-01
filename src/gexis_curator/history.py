@@ -357,6 +357,21 @@ class Names:
         return name, None
 
 
+class _Named(NamedTuple):
+    """How an album was called as it came into a library, or the library and folder it was in."""
+
+    said: tuple[str, str | None] | None
+    home: tuple[int, str] | None = None
+
+
+# The albums that were written, each by its job and with its result.
+_WROTE = (
+    "FROM jobs j JOIN (SELECT job_id, subject, CASE WHEN json_valid(result) THEN result END"
+    " AS result FROM units WHERE state = 'done') u ON u.job_id = j.id"
+    " WHERE j.kind = 'apply' AND json_extract(u.result, '$.state') = 'applied'"
+)
+
+
 @dataclass
 class Context:
     """What a page is worked out from."""
@@ -367,37 +382,62 @@ class Context:
     trail: Trail
     undone: Undone
     removals: list[Removal]
-    after: int = 0  # the number of a job before all that are asked about
     _written: dict[int, set[tuple[str, str, str]]] = field(default_factory=dict)
     _went: dict[int, list[tuple[int, str, str]]] = field(default_factory=dict)
+    _came: dict[int, list[tuple[int, str, _Named]]] = field(default_factory=dict)
 
     @property
     def jobs(self) -> Jobs:
         return self.apply.jobs
 
-    def now(self, library: int, folder: str, job: int) -> str:
-        """The folder an album has by now that had this one after a job: through every new name
-        it was given since and that stands."""
+    def _renamed(self, library: int) -> list[tuple[int, str, str]]:
+        """Every new folder an album of a library was given where it is, in order: the job, the
+        folder it had and the one it got."""
         if library not in self._went:
             self._went[library] = [
                 (int(number), str(old), str(new))
                 for number, old, new in self.jobs.conn.execute(
-                    "SELECT j.id, u.subject, json_extract(u.result, '$.to') AS new FROM jobs j"
-                    " JOIN (SELECT job_id, subject, CASE WHEN json_valid(result) THEN result END"
-                    " AS result FROM units WHERE state = 'done') u ON u.job_id = j.id"
-                    " WHERE j.id > ? AND j.kind = 'apply'"
+                    f"SELECT j.id, u.subject, json_extract(u.result, '$.to') AS new {_WROTE}"
                     " AND json_extract(j.params, '$.library') = ?"
                     " AND json_extract(u.result, '$.mode') = 'inplace'"
-                    " AND json_extract(u.result, '$.state') = 'applied'"
                     " AND new IS NOT NULL AND new != u.subject ORDER BY j.id",
-                    (self.after, library),
+                    (library,),
                 )
-                if (str(old), None) not in self.undone.get(int(number), {})
             ]
-        for number, old, new in self._went[library]:
-            if number > job and old == folder:
+        return self._went[library]
+
+    def now(self, library: int, folder: str, job: int) -> str:
+        """The folder an album has by now that had this one after a job: through every new name
+        it was given since and that stands."""
+        for number, old, new in self._renamed(library):
+            back = (old, None) in self.undone.get(number, {})
+            if number > job and old == folder and not back:
                 folder = new
         return folder
+
+    def was(self, library: int, folder: str, job: int) -> _Named | None:
+        """An album that isn't in the library any more, such as a copy that was deleted: where it
+        came from, or what it was called as it came."""
+        for number, old, new in reversed(self._renamed(library)):
+            if number < job and new == folder:
+                folder = old
+        if library not in self._came:
+            self._came[library] = []
+            for number, own, subject, to, groups in self.jobs.conn.execute(
+                "SELECT j.id, json_extract(j.params, '$.library'), u.subject,"
+                f" json_extract(u.result, '$.to'), json_extract(u.result, '$.groups') {_WROTE}"
+                " AND json_extract(u.result, '$.into') = ? ORDER BY j.id",
+                (library,),
+            ):
+                for group in json.loads(groups) if groups else ():
+                    if group.get("to") and group.get("title"):
+                        said = (str(group["title"]), group.get("artist"))
+                        self._came[library].append((int(number), str(group["to"]), _Named(said)))
+                if to is not None and not groups:
+                    at = _Named(None, (int(own), str(subject)))
+                    self._came[library].append((int(number), str(to), at))
+        came = [named for n, to, named in self._came[library] if n <= job and to == folder]
+        return came[-1] if came else None
 
     def album_files(self, library: int) -> set[tuple[str, str, str]]:
         """The files the curator wrote into albums credited to several artists and that are
@@ -672,6 +712,11 @@ def _titled(ctx: Context, job: dict[str, Any], item: Item) -> tuple[str, str | N
                 item.artist or artist or None,
                 cover if place == item.home else None,
             )
+    if item.home is not None and (was := ctx.was(*item.home, int(job["id"]))) is not None:
+        if was.said is not None:
+            return was.said[0], was.said[1], None
+        if was.home is not None and (found := ctx.names.album(*was.home)) is not None:
+            return found[0], found[1] or None, None
     base = (item.home or (0, item.subject))[1]
     return item.title or base.rsplit("/", 1)[-1] or base, item.artist, None
 
@@ -1020,7 +1065,7 @@ def action_of(ctx: Context, row: tuple[Any, ...], undoing: Under) -> dict[str, A
 def _context(service: ApplyService, artists: ArtistService, after: int) -> Context:
     done, removals = _undone(service.jobs.conn, after)
     return Context(
-        service, artists, Names(service.libraries, artists), service.trail(), done, removals, after
+        service, artists, Names(service.libraries, artists), service.trail(), done, removals
     )
 
 
