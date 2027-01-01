@@ -196,7 +196,7 @@ async def test_a_copy_with_an_edit_lyrics_and_a_cover_on_it(curator: Curator) ->
         "Rename",
         "Write a cover",
         "Look up lyrics",
-        "Write edits",
+        "Edit",
     ]
     assert said["later"][0]["artist"] == "Band"
     [(folder, result)] = came.items()
@@ -402,7 +402,7 @@ async def test_a_mixed_folder_whole(aiohttp_client: ClientMaker, tmp_path: Path,
     assert (said["how"], said["albums"], said["files"]) == (how, 3, 5)
     assert said["from"] == ("Many" if mode == "inplace" else "old")
     titles = {a["title"]: [w["act"] for w in a["writes"]] for a in said["later"]}
-    each = ["Rename", "Write edits"]
+    each = ["Rename", "Edit"]
     assert titles == {"Whole Again": each, "Album 3": each}
     assert len(went(result)) == 4 and without(result)["state"] == "undone"
     assert source(away, mode) == before
@@ -944,10 +944,8 @@ async def test_a_file_the_user_changed_since_is_left_and_stops_nothing(curator: 
     result = came["tide"]
     assert went(result) == [edit, lyrics] and result["left"] == []
     # What of them couldn't go back is told with the album.
-    assert [("02 Song 2.flac changed since" in x, x[:14]) for x in result["said"]] == [
-        (True, "“Write edits” "),
-        (True, "“Look up lyric"),
-    ]
+    said = [("02 Song 2.flac changed since" in x, x.split("”")[0]) for x in result["said"]]
+    assert said == [(True, "“Edit"), (True, "“Look up lyrics")]
     now = snapshot(curator.music)
     assert now["old/tide/1.flac"] == before["old/tide/1.flac"]
     back = curator.music / "old" / "tide" / "2.flac"

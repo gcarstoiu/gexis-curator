@@ -161,21 +161,23 @@ PLACES, PLACE = 64, 64
 
 
 def _mostly(copy: Path, original: Path) -> bool:
-    """Whether most of what a file holds is its original's, wherever in it that begins: by some
-    places of that one. Silence says nothing, as it may be in any."""
-    size = original.stat().st_size
-    if not size or not copy.stat().st_size:
+    """Whether most of the music a file holds is its original's, wherever in it that begins: by
+    some places of that one's. Silence says nothing, as it may be in any."""
+    begins, ends = 0, original.stat().st_size
+    with contextlib.suppress(writing.Unsupported):
+        where = writing.layout(original)
+        begins, ends = where.start, where.end
+    if ends - begins < PLACE or not copy.stat().st_size:
         return False
     with original.open("rb") as f:
         samples = []
         for n in range(PLACES):
-            f.seek(size * n // PLACES)
-            samples.append(f.read(PLACE))
-    telling = [(n, s) for n, s in enumerate(samples) if len(set(s)) >= PLACE // 4]
+            at = (ends - begins - PLACE) * n // (PLACES - 1)
+            f.seek(begins + at)
+            samples.append((at + PLACE, f.read(PLACE)))
     with copy.open("rb") as g, mmap.mmap(g.fileno(), 0, access=mmap.ACCESS_READ) as held:
         # One that stops early has only the first of them.
-        ends = PLACES * len(held) / size
-        due = [s for n, s in telling if n < ends]
+        due = [s for at, s in samples if at <= len(held) and len(set(s)) >= PLACE // 4]
         return bool(due) and 2 * sum(held.find(s) >= 0 for s in due) > len(due)
 
 

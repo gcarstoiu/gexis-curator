@@ -230,8 +230,9 @@ def test_a_copy_that_was_damaged_since_goes_while_its_original_is_as_it_was(
     audio): its original is, as the copy's record has it, so it goes (F8 point 3)."""
     curator, of = copied
     before = snapshot(tmp_path / "old")
-    for name in ("1.flac", "2.mp3"):
-        damaged(tmp_path / "new" / "New" / name)
+    for name, less in (("1.flac", 300), ("2.mp3", 2500)):
+        bad = tmp_path / "new" / "New" / name
+        bad.write_bytes(bad.read_bytes()[:-less])
     assert undoing.only_copy(curator.store.records(1, "Old")[0], of) == ""
     done = curator.undo(1, "Old", copied=of, home_root=None, root=None)
     assert outcomes(done) == {"undone"}, done
