@@ -45,10 +45,12 @@ export async function applyAlbums(ids) {
 /**
  * Put back what an apply job wrote: every album, or the folder's. Of a folder that several albums
  * came out of, one album alone: its library and folder.
- * @param {number} job @param {string} [folder] @param {{ library: number, folder: string }} [album]
+ * along: what the question before it said it would take along (its `seen`).
+ * @param {number} job @param {string} [folder] @param {{ library: number, folder: string }} [album] @param {number} [along]
  */
-export async function undoJob(job, folder, album) {
-  const result = await api(`/api/jobs/${job}/undo`, folder === undefined ? {} : album ? { folder, album } : { folder });
+export async function undoJob(job, folder, album, along) {
+  const body = folder === undefined ? {} : album ? { folder, album } : { folder };
+  const result = await api(`/api/jobs/${job}/undo`, along === undefined ? body : { ...body, along });
   await Promise.all([loadUndo(), polled()]);
   // Some of its albums were written to since: that is undone first (decision 0092).
   const later = isOk(result.status) ? (result.data?.later ?? 0) : 0;
@@ -66,9 +68,10 @@ export async function undoJob(job, folder, album) {
  *  @returns {{ head: string, text: string }[]} */
 export function leftLines(units, name) {
   return units.flatMap((u) => {
-    const notes = u.state === 'failed' ? [u.error] : /** @type {string[]} */ (u.result?.left ?? []);
+    // An artist whose files couldn't be put back says why as its reason.
+    const notes = u.state === 'failed' ? [u.error] : u.result?.state === 'not done' ? [u.result.reason] : /** @type {string[]} */ (u.result?.left ?? []);
     const text = notes.filter(Boolean).join(' ');
-    const whole = u.result?.state === 'not undone';
+    const whole = ['not undone', 'not done'].includes(u.result?.state);
     const called = name ?? albumName(u.subject);
     // Put back whole, but for a few bytes of a file that was damaged before.
     const said = /** @type {string[]} */ (u.result?.said ?? []).join(' ');
@@ -83,15 +86,16 @@ export function leftLines(units, name) {
 export const laterLine = (later) => ({ head: `${later === 1 ? '1 album stays' : `${later} albums stay`} as ${later === 1 ? 'it is' : 'they are'}:`, text: `${later === 1 ? 'it was' : 'they were'} written to since. Undo that first, in each album’s Changes.` });
 
 /** What to say of the albums that stay, each by its name where the service named them.
- *  @param {number} later @param {{ folder: string, why: string }[]} [stays] */
-export const laterLines = (later, stays) => (stays?.length ? stays.map((s) => ({ head: `${albumName(s.folder)} stays as it is:`, text: s.why })) : [laterLine(later)]);
+ *  @param {number} later @param {{ folder?: string, title?: string, why: string }[]} [stays] */
+export const laterLines = (later, stays) => (stays?.length ? stays.map((s) => ({ head: `${s.title ?? albumName(s.folder ?? '')} stays as it is:`, text: s.why })) : [laterLine(later)]);
 
 /**
  * Once an undo ends, the files it left as they are, changed since they were written, are
  * named in a message that stays: Jobs no longer lists what finished (decision 0081).
- * @param {number} job
+ * Gives how many it named; null where its end wasn't seen.
+ * @param {number} job @returns {Promise<number | null>}
  */
-async function whatWasLeft(job) {
+export async function whatWasLeft(job) {
   for (let i = 0; i < 400; i++) {
     await new Promise((r) => setTimeout(r, 1500));
     const report = await jobReport(job);
@@ -102,8 +106,9 @@ async function whatWasLeft(job) {
     if (open && i < 3) continue;
     const lines = leftLines(units);
     if (lines.length) fail(lines);
-    return;
+    return open ? null : lines.length;
   }
+  return null;
 }
 
 export async function clearUndo() {

@@ -53,6 +53,10 @@ def _up_to(folder: str, tops: Collection[str]) -> list[str]:
     return each[: top + 1]
 
 
+# The setting that has the last number a question before an Undo named.
+TOLD = "undo_told"
+
+
 class UndoStore:
     def __init__(self, conn: sqlite3.Connection, images: Path) -> None:
         self.conn = conn
@@ -72,7 +76,10 @@ class UndoStore:
         # The last number given to a record: that of one that went is given to no other, as
         # whoever deletes some goes by numbers noted before.
         self._numbering = threading.Lock()
-        self._last = 0
+        # Over a restart, that holds up to the last number a question before an Undo named (told):
+        # what is written after it is never taken for what there was then.
+        row = self.conn.execute("SELECT value FROM settings WHERE key = ?", (TOLD,)).fetchone()
+        self._last = self._told = int(row[0]) if row else 0
         self.stopping = threading.Event()
         images.mkdir(mode=0o700, exist_ok=True)
 
@@ -105,6 +112,20 @@ class UndoStore:
             row = self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM undo").fetchone()
             self._last = max(self._last, int(row[0]))
             return self._last
+
+    def seen(self) -> int:
+        """The number of the last record that can be read now: of one being kept, which newest()
+        may count already, a question asked now knows nothing."""
+        return int(self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM undo").fetchone()[0])
+
+    def told(self, seen: int) -> None:
+        """A number is given out as the last there was: none after it is ever that one or less."""
+        with self._numbering:
+            if seen > self._told:
+                self.conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (TOLD, str(seen))
+                )
+                self._told = seen
 
     def _number(self) -> int:
         self.newest()
@@ -190,6 +211,21 @@ class UndoStore:
         """A file's old tags are about to be written into it (0106): a stop from here on may
         leave it half way, which is to be put right, not taken for someone else's change."""
         self.mark(record, "kept")
+
+    def making(self, given: dict[str, Any]) -> None:
+        """Where a worker is about to copy files of an album to, each with what it is of: kept
+        with the job's unit for as long as that isn't done (Jobs.kept_with). Until a file is there
+        whole it has a hidden name, and no record. first: those told of before are all there."""
+        whose = (given["job"], given["folder"])
+        row = self.conn.execute(
+            "SELECT result FROM units WHERE job_id = ? AND subject = ? AND state = 'pending'", whose
+        ).fetchone()
+        kept = json.loads(row[0]) if row and row[0] else {}
+        before = [] if given.get("first") else kept.get("making") or []
+        self.conn.execute(
+            "UPDATE units SET result = ? WHERE job_id = ? AND subject = ? AND state = 'pending'",
+            (json.dumps({**kept, "making": [*before, *given["files"]]}), *whose),
+        )
 
     def going(self, records: list[int]) -> None:
         """The files these say were made are about to be deleted, one after the other."""
@@ -436,6 +472,16 @@ class UndoStore:
                 )
         return handed
 
+    def stood(self, records: Collection[int]) -> bool:
+        """Whether each of these was made by an Undo, of what a later write would have done to a
+        file that is there again (_stands): that write itself wrote nothing more."""
+        found = self.conn.execute(
+            "SELECT COUNT(*) FROM undo WHERE id IN (SELECT value FROM json_each(?))"
+            " AND json_extract(detail, '$.stood')",
+            (json.dumps(sorted(records)),),
+        ).fetchone()
+        return int(found[0]) == len(records)
+
     def _stands(self, number: int, instead: int | None, detail: dict[str, Any]) -> None:
         """A later write's record of what is there again, as old as the rest of that write: in
         the place of another, which is done with, so that it stands before what came later."""
@@ -443,7 +489,7 @@ class UndoStore:
             "UPDATE undo SET state = 'written', detail = ?, created = COALESCE((SELECT"
             " MIN(o.created) FROM undo o WHERE o.job_id = undo.job_id AND"
             " o.folder = undo.folder AND o.id != undo.id), created) WHERE id = ?",
-            (json.dumps(detail), number),
+            (json.dumps({**detail, "stood": True}), number),
         )
         if instead is not None:
             self.conn.execute("DELETE FROM undo WHERE id = ?", (instead,))
@@ -566,6 +612,56 @@ class UndoStore:
         ).fetchall()
         keys = ("id", "action", "before", "after", "made", "artist")
         return [dict(zip(keys, row, strict=True)) for row in rows]
+
+    def bare(
+        self, job: int, folder: str, only: Collection[int] | None = None
+    ) -> list[dict[str, Any]]:
+        """An album's open records, newest first, without the bytes they keep: what an Undo is
+        looked at by before it begins. only: of these."""
+        rows = self.conn.execute(
+            "SELECT id, action, path_before, path_after, detail, state, job_id, folder FROM undo"
+            " WHERE job_id = ? AND folder = ? AND state IN ('kept', 'written') ORDER BY id DESC",
+            (job, folder),
+        ).fetchall()
+        keys = ("id", "action", "path_before", "path_after", "detail", "state", "job", "folder")
+        return [
+            {**dict(zip(keys, row, strict=True)), "detail": json.loads(row[4])}
+            for row in rows
+            if only is None or row[0] in only
+        ]
+
+    def wrote_into(self, paths: Iterable[str]) -> dict[str, list[tuple[str, str, str]]]:
+        """Of these files, those that whole files were written to, whatever became of that:
+        each time the audio's checksum before, and the file's before and after."""
+        out: dict[str, list[tuple[str, str, str]]] = {}
+        for path in paths:
+            # Either name: one that was renamed with it may have its old one back.
+            rows = self.conn.execute(
+                "SELECT detail FROM undo WHERE id IN ("
+                "SELECT id FROM undo WHERE COALESCE(path_before, path_after) = ?1 UNION "
+                "SELECT id FROM undo WHERE COALESCE(path_after, path_before) = ?1)"
+                " AND action = 'tags' ORDER BY id",
+                (path,),
+            ).fetchall()
+            found = [json.loads(row[0]) for row in rows]
+            keys = ("digest", "sha_before", "sha_after")
+            if each := [
+                (d[keys[0]], d[keys[1]], d[keys[2]]) for d in found if all(map(d.get, keys))
+            ]:
+                out[path] = each
+        return out
+
+    def goes_back(self, job: int) -> dict[str, int]:
+        """How many files an Undo gives back their place, of each album a job moved."""
+        return {
+            str(folder): int(n)
+            for folder, n in self.conn.execute(
+                "SELECT folder, COUNT(DISTINCT path_before) FROM undo WHERE job_id = ?"
+                " AND state IN ('kept', 'written') AND action IN ('tags', 'move')"
+                " AND json_extract(detail, '$.of_the_artist') IS NULL GROUP BY folder",
+                (job,),
+            ).fetchall()
+        }
 
     def sources(self, records: Collection[int]) -> list[tuple[str | None, str | None]]:
         """Where each of these records' files were (a copy's: its original), and where they went."""

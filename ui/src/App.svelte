@@ -25,6 +25,7 @@
   import Identify from './screens/Identify.svelte';
   import Library from './screens/Library.svelte';
   import Jobs from './screens/Jobs.svelte';
+  import History from './screens/History.svelte';
   import Settings from './screens/Settings.svelte';
   import Plugins from './screens/Plugins.svelte';
   import Start from './screens/Start.svelte';
@@ -173,7 +174,7 @@
 
   // The pages about the library shown: while it loads they say how far it is, and nothing
   // else; with no library, that there is none.
-  const ABOUT = ['home', 'health', 'identify', 'library'];
+  const ABOUT = ['home', 'health', 'identify', 'library', 'history'];
 
   /** @param {{ load: 'identify' | 'load', name: string, identifies: boolean }} added what first start added */
   async function startDone(added) {
@@ -289,6 +290,7 @@
         {:else if route.page === 'identify'}<Identify />
         {:else if route.page === 'library'}<Library />
         {:else if route.page === 'jobs'}<Jobs />
+        {:else if route.page === 'history'}<History />
         {:else if route.page === 'settings'}<Settings />
         {:else if route.page === 'plugins'}<Plugins />
         {/if}

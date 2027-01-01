@@ -253,6 +253,12 @@ def _undo(units: Sequence[Mapping[str, Any]], facts: Facts) -> tuple[str, str]:
         said.append(f"{_plural(len(left), 'album')} couldn’t be put back: {facts.names(left)}.")
     if partly or left:
         said.append("Open the curator to see why.")
+    # What was written to them later went first, also where the album itself then stayed.
+    later = sum(1 for u in units if isinstance(u["result"], dict) and u["result"].get("also"))
+    if later:
+        said.append(f"What was done to {_plural(later, 'album')} later was undone too.")
+    if not whats and later:
+        return "Later changes undone", " ".join(said)
     if not whats:
         return "Nothing undone", " ".join(said) or "There was nothing to undo."
     title += f", {len(partly):,} only partly" if partly else ""

@@ -127,6 +127,21 @@ def test_what_failed_is_in_the_title_and_the_body() -> None:
     )
 
 
+def test_what_went_with_an_undo_is_told_also_where_the_album_stayed() -> None:
+    known = facts(whats={a: ["copy"] for a in ALBUMS})
+    gone = units(("Copper Hills", "undone"), also=[{"job": 3}, {"job": 2}])
+    title, body = said("undo", gone, known)
+    assert title == "Copies removed · Music" and body.endswith(
+        "What was done to 1 album later was undone too."
+    )
+    stayed = units(("Salt Flats", "not undone"), also=[{"job": 3}])
+    assert said("undo", stayed, known) == (
+        "Later changes undone · Music",
+        "1 album couldn’t be put back: Salt Flats. Open the curator to see why. "
+        "What was done to 1 album later was undone too.",
+    )
+
+
 def test_two_actions_finds_written_together_are_both_named() -> None:
     """An album that waited with what Sound and Lyrics found is written once (0086)."""
     both = units(("Copper Hills", "applied"), what="sound", wrote=["sound", "lyrics"])

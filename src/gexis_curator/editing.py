@@ -1103,7 +1103,9 @@ async def edit_albums(request: web.Request) -> web.Response:
             folder=busy[0],
         )
     queue, on = f"{library['id']}:you", service.libraries.on
-    if going := service.jobs.renamed_by_undo(library["id"], queue, on).intersection(folders):
+    going = service.jobs.renamed_by_undo(library["id"], queue, on).intersection(folders)
+    # Or what was written to it, which an Undo of something earlier takes back too.
+    if going := going | service.jobs.undone_first(library["id"], queue, on, folders):
         # Its folder, or the names in it, would be others by the time it is edited.
         return refuse(
             "busy",

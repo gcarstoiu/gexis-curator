@@ -6,7 +6,7 @@
 // address, which would carry its name into logs: Back closes it, at the same place in the list.
 import { tick } from 'svelte';
 
-/** @typedef {'home' | 'identify' | 'library' | 'jobs' | 'health' | 'settings' | 'plugins' | 'start' | 'login'} Page */
+/** @typedef {'home' | 'identify' | 'library' | 'jobs' | 'history' | 'health' | 'settings' | 'plugins' | 'start' | 'login'} Page */
 
 /** @type {[Page, string, string][]} id, name in the menu, path */
 export const PAGES = [
@@ -16,6 +16,8 @@ export const PAGES = [
   // The albums identified (Phase 12, decision 0040; 0079).
   ['library', 'Library', '/library'],
   ['jobs', 'Jobs', '/jobs'],
+  // Every action taken, with its Undo.
+  ['history', 'History', '/history'],
   ['settings', 'Settings', '/settings'],
   ['plugins', 'Plugins', '/plugins'],
 ];

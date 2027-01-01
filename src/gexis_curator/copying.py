@@ -22,7 +22,7 @@ import os
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -41,6 +41,13 @@ PASSING = frozenset(
 WAITS = (2.0, 10.0)
 
 Edit = Callable[[Path], None]
+# The files about to be copied, each what it is of and its place; and whether all told of before
+# are there by now.
+Coming = Callable[[Sequence[tuple[Path, Path]], bool], None]
+
+
+def _untold(_files: Sequence[tuple[Path, Path]], _first: bool) -> None:
+    """No one is to know what a stop may leave."""
 
 
 class NotWhole(Exception):
@@ -88,10 +95,15 @@ def sha_of(path: Path) -> str:
 
 class Copier:
     """Copies files, several under way at once. keep is told of each just before it gets its
-    name: its place, and what an undo needs to know it by."""
+    name: its place, and what an undo needs to know it by. coming is told before any is begun: a
+    stop leaves it under a hidden name, which no undo record is of yet."""
 
-    def __init__(self, keep: Callable[[Path, dict[str, Any]], None]) -> None:
+    def __init__(
+        self, keep: Callable[[Path, dict[str, Any]], None], coming: Coming = _untold
+    ) -> None:
         self.keep = keep
+        self._coming = coming
+        self._told: set[Path] = set()
         # Two, so that one is read while the other's tags are written and checked.
         self._work = ThreadPoolExecutor(2, "copy")
         self._disk = ThreadPoolExecutor(1, "settle")
@@ -115,6 +127,13 @@ class Copier:
         there = set(os.listdir(folder)) if folder.is_dir() else set()
         return there | self._names.get(folder, set())
 
+    def expects(self, files: Sequence[tuple[Path, Path]]) -> None:
+        """These are to be copied, each what it is of and its place: told at once for many."""
+        new = [(source, dest) for source, dest in files if dest not in self._told]
+        if new:
+            self._coming(new, not self._told)
+            self._told.update(dest for _, dest in new)
+
     def add(
         self,
         source: Path,
@@ -124,6 +143,7 @@ class Copier:
     ) -> None:
         """Copy a file; edit changes the tags of the copy; more is for its undo record. Waits
         while many are under way."""
+        self.expects([(source, dest)])
         self._names.setdefault(dest.parent, set()).add(dest.name)
         self.coming[dest] = source
         self._room.acquire()

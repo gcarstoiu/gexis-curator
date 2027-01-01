@@ -3,6 +3,7 @@
 two albums and of an album with a track in another's folder."""
 
 import errno
+import os
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -10,12 +11,85 @@ from typing import Any
 
 from mediafile import MediaFile
 
-from gexis_curator import applying, writing
+from gexis_curator import applying, copying, writing
 from gexis_curator.slots import SlotClient
 
 
 def slow_undo(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     time.sleep(0.7)
+    return applying.undo_album(subject, params, slots)
+
+
+def lingering_undo(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """The files are back, and it has still to be told."""
+    came = applying.undo_album(subject, params, slots)
+    time.sleep(1.5)
+    return came
+
+
+def full_undo(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """Slow, and with no room on the disk as long as a file called full lies beside the
+    library's folder; or ended by the system, as long as one called dies does."""
+    time.sleep(0.4)
+    beside = Path(params["roots"][0][0])
+    if not params.get("look") and beside.with_name("full").exists():
+        raise OSError(errno.ENOSPC, "No space left on device")
+    if not params.get("look") and beside.with_name("dies").exists():
+        os._exit(1)
+    return applying.undo_album(subject, params, slots)
+
+
+# The file that says which albums a worker dies at, and after how many of their files: a folder's
+# last name and a number. What each worker was asked is noted beside it.
+DIES = "CURATOR_TEST_DIES"
+
+
+def _dies_at(subject: str) -> int | None:
+    path = Path(os.environ[DIES])
+    with path.with_name("asked").open("a") as asked:
+        asked.write(f"{subject}\n")
+    name, _, files = (path.read_text() if path.exists() else "").partition(" ")
+    return int(files) if name and Path(subject).name == name else None
+
+
+def _dying(real: Any, files: int) -> Any:
+    """The system stops the worker at one of its files, the others on their way."""
+    seen: list[int] = []
+
+    def step(*given: Any, **more: Any) -> Any:
+        seen.append(1)
+        if len(seen) > files:
+            time.sleep(0.3)
+            os._exit(1)
+        return real(*given, **more)
+
+    return step
+
+
+def dying_apply(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    if (files := _dies_at(subject)) is not None:
+        # As a copy is to get its name; as a file written whole has just been copied; or as one is
+        # to be moved.
+        copying.Copier._settle = _dying(copying.Copier._settle, files)  # type: ignore[method-assign]
+        writing.takes_its_place = _dying(writing.takes_its_place, files)
+        writing.move = _dying(writing.move, files)
+    return applying.apply_album(subject, params, slots)
+
+
+def dying_undo(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """Not where it only tells what is back, nor where a look is all."""
+    asked = not (params.get("stopped") or params.get("look") or params.get("cut_off"))
+    if asked and (files := _dies_at(subject)) == 0:
+        os._exit(1)
+    elif asked and files is not None:
+        applying._copy_gone = _dying(applying._copy_gone, files)
+        writing.settled = _dying(writing.settled, files)
+    return applying.undo_album(subject, params, slots)
+
+
+def much_later_undo(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """Ten minutes after whatever a stop left."""
+    applying.LEFT = -1.0
     return applying.undo_album(subject, params, slots)
 
 

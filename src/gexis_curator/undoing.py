@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import hashlib
+import mmap
 import os
 import stat
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -16,7 +17,7 @@ from typing import Any
 
 from mediafile import MediaFile
 
-from . import in_place, writing
+from . import in_place, plays, writing
 from .away import away, says
 from .listing import AUDIO, left_out
 
@@ -129,6 +130,72 @@ def _quickly(path: Path) -> tuple[Any, ...]:
         os.close(fd)
 
 
+def begun_of(hidden: Path, original: Path) -> bool:
+    """Whether a file that a stop left is a copy of this one, all of it or as far as it got."""
+    try:
+        if 0 < original.stat().st_size >= hidden.stat().st_size and _begins(hidden, original):
+            return True
+        if not is_music(original) or _quickly(hidden) != _quickly(original):
+            return False
+        read = Read()
+        return read.music(hidden) == read.music(original)
+    except OSError:
+        return False
+
+
+def went_bad(copy: Path, original: Path, read: Read) -> bool:
+    """Whether a copy whose music isn't its original's any more is shown to be damaged: it can't
+    be taken apart, or doesn't play from beginning to end, and what is left of it is that one's.
+    Any other is the user's, such as a better recording put in its place; a damaged one of the
+    user's own, too, may be the only one there is."""
+    wrong = plays.wrong_with(copy)
+    if wrong is not None and wrong["kind"] == "open":
+        read.music(copy)  # the disk's own errors are raised
+        return True  # nothing can be heard of it
+    apart = read.music(copy)[0] == "audio" or read.music(original)[0] != "audio"
+    return (wrong is not None or not apart) and _mostly(copy, original)
+
+
+# How many places of a file are looked for in another, and how much is read of each.
+PLACES, PLACE = 64, 64
+
+
+def _mostly(copy: Path, original: Path) -> bool:
+    """Whether most of the music a file holds is its original's, wherever in it that begins: by
+    some places of that one's. Silence says nothing, as it may be in any."""
+    begins, ends = 0, original.stat().st_size
+    with contextlib.suppress(writing.Unsupported):
+        where = writing.layout(original)
+        begins, ends = where.start, where.end
+    if ends - begins < PLACE or not copy.stat().st_size:
+        return False
+    with original.open("rb") as f:
+        samples = []
+        for n in range(PLACES):
+            at = (ends - begins - PLACE) * n // (PLACES - 1)
+            f.seek(begins + at)
+            samples.append((at + PLACE, f.read(PLACE)))
+    with copy.open("rb") as g, mmap.mmap(g.fileno(), 0, access=mmap.ACCESS_READ) as held:
+        # One that stops early has only the first of them.
+        due = [s for at, s in samples if at <= len(held) and len(set(s)) >= PLACE // 4]
+        return bool(due) and 2 * sum(held.find(s) >= 0 for s in due) > len(due)
+
+
+def _begins(one: Path, other: Path) -> bool:
+    """Whether a file is the beginning of another, or the same."""
+    with one.open("rb") as f, other.open("rb") as g:
+        while chunk := f.read(writing.CHUNK):
+            if chunk != g.read(len(chunk)):
+                return False
+    return True
+
+
+def mark_of(path: Path) -> tuple[int, ...]:
+    """What tells whether a file was written to meanwhile."""
+    there = path.stat()
+    return there.st_ino, there.st_size, there.st_mtime_ns, there.st_ctime_ns
+
+
 class Read:
     """The files read whole, so that none is read twice, as long as nobody writes to it."""
 
@@ -136,20 +203,15 @@ class Read:
         self._sums: dict[str, tuple[tuple[int, ...], str]] = {}
         self._music: dict[str, tuple[tuple[int, ...], tuple[str, str]]] = {}
 
-    @staticmethod
-    def _mark(path: Path) -> tuple[int, ...]:
-        there = path.stat()
-        return there.st_ino, there.st_size, there.st_mtime_ns, there.st_ctime_ns
-
     def sha(self, path: Path) -> str:
-        mark, kept = self._mark(path), self._sums.get(str(path))
+        mark, kept = mark_of(path), self._sums.get(str(path))
         if kept is None or kept[0] != mark:
             kept = self._sums[str(path)] = (mark, sha_of(path))
         return kept[1]
 
     def music(self, path: Path) -> tuple[str, str]:
         """All of a file's audio; or all of the file, where the curator can't tell its audio."""
-        mark, kept = self._mark(path), self._music.get(str(path))
+        mark, kept = mark_of(path), self._music.get(str(path))
         if kept is None or kept[0] != mark:
             kept = self._music[str(path)] = (mark, self._heard(path, mark))
         return kept[1]
@@ -387,22 +449,29 @@ def _kept_by_undo(records: Sequence[Record] | None) -> bool:
 
 
 def only_copy(
-    records: Sequence[Record], copied: Mapping[str, Any], read: Read | None = None
+    records: Sequence[Record],
+    copied: Mapping[str, Any],
+    read: Read | None = None,
+    again: Mapping[str, Sequence[Record]] | None = None,
 ) -> str:
     """Why the copies these records made stay, or '' (originals)."""
-    return originals(records, copied, read)[0]
+    return originals(records, copied, read, again)[0]
 
 
 def originals(
-    records: Sequence[Record], copied: Mapping[str, Any], read: Read | None = None
+    records: Sequence[Record],
+    copied: Mapping[str, Any],
+    read: Read | None = None,
+    again: Mapping[str, Sequence[Record]] | None = None,
 ) -> tuple[str, dict[str, Path]]:
     """Where the original of each copy these records made is; or why the copies stay, as one
     of them isn't there any more: all of them, so that no folder is left with a booklet that
     no album is listed for. copied: the library they came from (root, and whether it had
     albums), the album's folder in it, and the folders its files were in. read: reads the
     files whole, as before one is deleted; without it a few reads of each tell, as before a
-    click is answered."""
-    again = _rewritten(records)
+    click is answered. again: what was written since in place of a file they copied, by its
+    path, where later writes are to go first (replay.beneath); else by the same write."""
+    again = _rewritten(records) if again is None else again
     mine = [
         r
         for r in records
@@ -481,12 +550,14 @@ def in_the_way(
     stayed: Collection[str] | None,
     back: Collection[str] = (),
     now: Callable[[Record], str] = where_now,
+    leave: Collection[str] = (),
 ) -> Path | None:
     """A music file of another album in the folder this one goes back to, if there is one.
     home: that folder; stayed: the music files that were left in it, by their names from there,
     as those on no track of the album are; None where that wasn't kept, before the review of
     release candidate 31: then only a folder that was left empty can be told. back: files put
-    back there by an Undo that got only so far. now: where a record's file is."""
+    back there by an Undo that got only so far. now: where a record's file is. leave: files that
+    are gone from there by then."""
     moved = {str(r["path_before"]): (now(r), r) for r in records if goes_back(r)}
     emptied = {
         str(r["path_before"])
@@ -514,7 +585,7 @@ def in_the_way(
             continue
         for name in sorted(os.listdir(at)):
             path = at / name
-            if not is_music(path) or not path.is_file():
+            if str(path) in leave or not is_music(path) or not path.is_file():
                 continue
             if str(path) in moved:
                 mine, record = moved[str(path)]

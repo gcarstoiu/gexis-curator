@@ -35,7 +35,7 @@ import re
 import sqlite3
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -916,17 +916,18 @@ def curators_in(service: ArtistService, library: int, folder: str) -> list[dict[
     return out
 
 
-def curators_gone(service: ArtistService, library: int, folder: str) -> None:
+def curators_gone(service: ArtistService, library: int, folder: str, deleted: bool = False) -> None:
     """An Undo took an artist's folder away with its last album, and the curator's files with it:
     what a refresh brought of those files is gone too, so its changes no longer stand and can't
-    be undone (the files are written again with the album, as new)."""
+    be undone (the files are written again with the album, as new). deleted: the files went, and
+    aren't in a folder that got its old name back; it is noted when, for History."""
     for mbid, found in service.artists.all(library, texts=False).items():
         if folder and found["detail"].get("written_in") == folder:
             whole = service.artists.one(library, mbid)
-            if whole is not None and REFRESHED in whole["detail"]:
-                service.artists.set(
-                    whole["id"], whole["state"], _without(whole["detail"], REFRESHED)
-                )
+            if whole is not None and (REFRESHED in whole["detail"] or deleted):
+                now = {WENT: _now()} if deleted else {}
+                kept = {**_without(whole["detail"], REFRESHED), **now}
+                service.artists.set(whole["id"], whole["state"], kept)
 
 
 def own_files(here: Path, names: Sequence[str], earlier: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -1039,6 +1040,32 @@ def _aside(here: Path, names: Sequence[str]) -> Iterator[None]:
         raise
     for _, hidden in moved:
         hidden.unlink()
+
+
+def left_half_way(service: ArtistService, job: Mapping[str, Any], subject: str) -> None:
+    """What a write of an artist's files that was given up on half way left hidden in the folder:
+    a file half written goes; one of the user's own that had made room has its name again, unless
+    what it made room for is there, and it is kept for Put back (replaced)."""
+    from .writing import beside, gone
+
+    folder, given = subject, list[dict[str, Any]]()
+    if job["kind"] == "artist-files":
+        detail = (service.artists.get(int(subject)) or {}).get("detail") or {}
+        folder, given = str(detail.get("written_in") or ""), detail.get("replaced") or []
+    here = service.root(int(job["params"]["library"])) / folder
+    if not folder or not here.is_dir():
+        return
+    for name in FILES:
+        gone(beside(here / name))
+    for hidden in sorted(here.glob(".own-*.curator-new")):
+        name = hidden.name.removeprefix(".own-").removesuffix(".curator-new")
+        if not os.path.lexists(here / name):
+            hidden.rename(here / name)
+        elif any(
+            _same(hidden, str(f["sha256"])) and _same(service.staging / f["kept"], str(f["sha256"]))
+            for f in given
+        ):
+            gone(hidden)
 
 
 def _removed(here: Path, earlier: Sequence[Mapping[str, Any]]) -> tuple[list[str], list[str]]:
@@ -1163,6 +1190,8 @@ REFRESHED = "refreshed"
 PICKED = "bio_picked"
 # What each run of writing put into an artist's folder, and what it replaced there, by job.
 RUNS = "runs"
+# When the files the curator had written for an artist went with the artist's last album.
+WENT = "went"
 RUNS_KEPT = 10
 
 
@@ -2680,30 +2709,38 @@ async def put_back_artists(request: web.Request) -> web.Response:
     wanted = body.get("artists")
     if wanted is not None and not all(isinstance(i, int) for i in wanted):
         return refuse("artists", UNEXPECTED, 422)
+    ids = await asyncio.to_thread(to_put_back, service, library["id"], wanted, body.get("run"))
+    if not ids:
+        return refuse("nothing", NOTHING_LEFT, 409)
+    return _queue_files(request, library, ids, "remove", run=body.get("run"))
+
+
+NOTHING_LEFT = "nothing the curator wrote for those artists is left to put back."
+
+
+def to_put_back(
+    service: ArtistService, library: int, wanted: Collection[int] | None, run: int | None
+) -> list[int]:
+    """The artists of a library whose files the curator wrote and that can be put back now:
+    of those named, if any are; and, of a run, only those it wrote files for."""
     # Whatever the curator wrote, while something else may still wait (decision 0064), and
     # wherever the artist's albums are by now: the job looks where it was written.
-    albums = (await asyncio.to_thread(service.shown, library["id"])).values()
+    albums = service.shown(library).values()
     beside = {w.get("mbid") for album in albums for w in album["written"]}
     ids = [
         a["id"]
-        for mbid, a in service.artists.all(library["id"]).items()
+        for mbid, a in service.artists.all(library).items()
         if a["state"] != "writing"
         # Or one of the user's own is still to come back, where another had its name.
         and (a["detail"].get("written") or a["detail"].get("replaced") or mbid in beside)
         and (wanted is None or a["id"] in wanted)
     ]
-    if (run := body.get("run")) is not None:
+    if run is not None:
         # Only what that run wrote: artists with none of it left are not asked.
         ids = [
             i for i in ids if (found := service.artists.get(i)) and _of_run(service, found, run)[0]
         ]
-    if not ids:
-        return refuse(
-            "nothing",
-            "nothing the curator wrote for those artists is left to put back.",
-            409,
-        )
-    return _queue_files(request, library, ids, "remove", run=body.get("run"))
+    return ids
 
 
 def _library(request: web.Request) -> tuple[ArtistService, dict[str, Any] | None]:

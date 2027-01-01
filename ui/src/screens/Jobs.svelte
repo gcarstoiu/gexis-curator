@@ -507,7 +507,7 @@
   <div class="cq-pagehead">
     <div style="min-width: 0;">
       <h1 class="cq-h1">Jobs</h1>
-      <p class="cq-sub" style="margin: 4px 0 0;">What runs now, and what waits to run. What was written is in each album’s Changes, in Library, with Undo.</p>
+      <p class="cq-sub" style="margin: 4px 0 0;">What runs now, and what waits to run. What is done is in History, with Undo.</p>
     </div>
     {#if watching}
       <p class="jb-watch"><span class="jb-dot is-run"></span><span>Watching <span class="cq-path">{watching.folder}</span> {watching.every}</span></p>
@@ -520,7 +520,7 @@
   {#if lib.jobsLoaded && !sections.length}
     <section class="cq-card">
       <h2 class="cq-h2">Nothing runs now</h2>
-      <p class="cq-hint" style="margin: 0;">Checks, identifying, look-ups and writing show here while they run.{#if groups.done[0]}{' '}The last one, {groupTitle(groups.done[0])}, ended {endedSays(groups.done[0])}. What it wrote is in each album’s Changes, in Library.{/if}</p>
+      <p class="cq-hint" style="margin: 0;">Checks, identifying, look-ups and writing show here while they run.{#if groups.done[0]}{' '}The last one, {groupTitle(groups.done[0])}, ended {endedSays(groups.done[0])}.{/if} What was done is in History.</p>
     </section>
   {/if}
 
