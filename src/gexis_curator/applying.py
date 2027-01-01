@@ -3753,7 +3753,7 @@ def _stays(subject: str, params: Mapping[str, Any], roots: undoing.Roots) -> str
     then, and it can still be undone."""
     records = params["records"]
     now: Callable[[dict[str, Any]], str] = undoing.where_now
-    if params.get("later"):
+    if params.get("later") and (params.get("look") or params.get("home_root")):
         from . import replay
 
         now = replay.now_of(records, params["later"])
