@@ -5,8 +5,10 @@ and nothing at all where the album itself can't go."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,11 +16,13 @@ import pytest
 import world_for_tests
 from copies_for_tests import picture
 from loose_for_tests import Away, begun, idle, single
+from mediafile import MediaFile
 from test_every_action import OLD, left_behind
 from test_one_undo import ALBUMS, MODES, WHOLE, beside, changes, copied, files, folders, source
 from test_undo import UNDONE, ClientMaker, album, snapshot, song
 from test_undo import Curator as Plain
 
+from gexis_curator import apply
 from gexis_curator import jobs as jobs_module
 from gexis_curator.access import Scrypt
 from gexis_curator.app import create_app
@@ -404,3 +408,605 @@ async def test_only_the_album_of_a_song_goes_back_into_its_mixed_folder(
     assert beside(now, ALBUMS["A"], ALBUMS["C"]) == stand
     assert now["Many/3.mp3"] == before["Many/3.mp3"]
     assert {f for f in now if f.startswith("Many/")} == {"Many/3.mp3", "Many/5.mp3"}
+
+
+# ── A stop, a kill, a pause ──────────────────────────────────────────────────────
+
+Scene = tuple[int, int, dict[str, str]]  # the write undone, how many came later, all before it
+
+
+async def a_copy(c: Curator) -> Scene:
+    album(c.music / "old" / "tide", "Tide")
+    await c.up()
+    await c.add("copy", "old", "new")
+    before = snapshot(c.music)
+    job = await c.write(1, "tide", album={"genre": "Folk"})
+    await c.write(2, *c.index(2), album={"comments": "mine"})
+    await c.write(2, *c.index(2), rename=True)
+    await c.cover(2, *c.index(2))
+    return job, 3, before
+
+
+async def a_move(c: Curator) -> Scene:
+    move, before = await moved(c, "tide")
+    await c.write(2, *c.index(2), album={"album": "High Tide"})
+    await c.write(2, *c.index(2), rename=True)
+    await c.lyrics(2, *c.index(2))
+    return move, 3, before
+
+
+async def a_use(c: Curator) -> Scene:
+    for name in ("a1", "a2", "b1", "b2"):
+        song(c.music / "Mixed" / f"{name}.mp3", name, "Old")
+    await c.up()
+    await c.add()
+    before = snapshot(c.music)
+    job = await c.use("Mixed")
+    await c.write(1, "Mixed", rename=True)
+    await c.write(1, "Band/2001 - Bute", album={"genre": "Folk"})
+    await c.write(1, "Band/2001 - Ayr", album={"album": "Ayr II"})
+    return job, 3, before
+
+
+SCENES = pytest.mark.parametrize("scene", [a_copy, a_move, a_use], ids=lambda s: s.__name__)
+
+
+def kept(c: Curator, job: int) -> dict[str, Any]:
+    """What an Undo's only unit has kept with it until it is done."""
+    return c.jobs.goes_first(job, 0)
+
+
+async def until(c: Curator, job: int, n: int) -> None:
+    """Until so many later writes are undone, and the next is under way."""
+    async with asyncio.timeout(60):
+        while len(kept(c, job).get("also") or ()) < n or "now" not in kept(c, job):
+            await asyncio.sleep(0.005)
+
+
+def all_back(c: Curator, began: int, said: dict[str, Any], scene: Scene) -> None:
+    """Everything as before the write, all that came later told once, and nothing left over."""
+    [result] = c.came(began).values()
+    asked = {w["job"] for a in said["later"] for w in a["writes"]}
+    assert set(went(result)) == asked and len(went(result)) == scene[1]
+    assert without(result) == UNDONE
+    assert snapshot(c.music) == scene[2]
+    assert c.client.app[APPLY_KEY].undo.space()["albums"] == 0
+
+
+@SCENES
+@pytest.mark.parametrize("after", [0, 1, 2])
+async def test_stopped_between_the_steps_it_goes_on_where_it_was(
+    curator: Curator, scene: Any, after: int
+) -> None:
+    given = await scene(curator)
+    curator = await curator.again(undo="slow_undo")
+    said = await curator.question(given[0])
+    began = (await curator.press(given[0], said["seen"]))["job"]["id"]
+    await until(curator, began, after)
+    told = kept(curator, began).get("also") or []
+    curator = await curator.again()
+    await curator.idle()
+    all_back(curator, began, said, given)
+    [result] = curator.came(began).values()
+    assert result["also"][:after] == told  # in the order they went
+
+
+@SCENES
+async def test_a_stop_between_the_files_and_what_is_kept_of_them(
+    curator: Curator, scene: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The files of a later write were back, and its records said so, when the service stopped;
+    what follows from that, such as the album's place in the index, wasn't kept yet."""
+    given = await scene(curator)
+    said = await curator.question(given[0])
+    service, real = curator.client.app[APPLY_KEY], apply._put_back
+    stopped = asyncio.Event()
+
+    def cut_off(service: Any, job: Any, folder: str, detail: dict[str, Any]) -> Any:
+        # The records as the worker told them, and no more: the power goes here.
+        service.undo.marked(detail["results"])
+        conn = service.proposals.conn
+        conn.execute("COMMIT")
+        conn.execute("BEGIN")
+        stopped.set()
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(apply, "_put_back", cut_off)
+    began = (await curator.press(given[0], said["seen"]))["job"]["id"]
+    async with asyncio.timeout(30):
+        await stopped.wait()
+    now = kept(curator, began)["now"]
+    assert not service.undo.can(now["job"], now["folder"])
+    monkeypatch.setattr(apply, "_put_back", real)
+    # A tidying meanwhile leaves the records it needs.
+    service.undo.prune(service.undoing())
+    curator = await curator.again()
+    await curator.idle()
+    all_back(curator, began, said, given)
+
+
+@SCENES
+async def test_workers_killed_under_it(curator: Curator, scene: Any) -> None:
+    given = await scene(curator)
+    curator = await curator.again(undo="slow_undo")
+    said = await curator.question(given[0])
+    began = (await curator.press(given[0], said["seen"]))["job"]["id"]
+    for after in (0, 2):
+        await until(curator, began, after)
+        for worker in list(curator.client.app[SCHEDULER_KEY].workers.values()):
+            worker.process.kill()
+    await curator.idle()
+    all_back(curator, began, said, given)
+
+
+@pytest.mark.parametrize("press", ["pause", "cancel"])
+async def test_paused_or_cancelled_the_album_it_is_on_is_finished(
+    curator: Curator, press: str
+) -> None:
+    """As of any job: and the next isn't begun, and asked again it does the rest."""
+    move, before = await moved(curator, "tide", "ebb")
+    for name in ("Tide", "Ebb"):
+        await curator.write(2, f"Band/2001 - {name}", album={"genre": "Folk"})
+        await curator.write(2, f"Band/2001 - {name}", rename=True)
+    for name in ("Tide", "Ebb"):
+        await curator.write(2, f"Band/2001 - {name}", album={"album": f"{name} II"})
+    curator = await curator.again(undo="slow_undo")
+    said = await curator.question(move)
+    began = (await curator.press(move, said["seen"]))["job"]["id"]
+    await until(curator, began, 1)
+    await curator.ask(f"/api/jobs/{began}/{press}", {})
+    async with asyncio.timeout(30):
+        while curator.client.app[SCHEDULER_KEY].under_way:
+            await asyncio.sleep(0.02)
+    units = curator.jobs.results(began)
+    assert [u["state"] for u in units] == ["done", "pending"]
+    assert without(units[0]["result"]) == UNDONE and len(went(units[0]["result"])) == 2
+    left = units[1]["subject"]
+    assert len(await curator.changes(2, f"Band/2001 - {left.title()}")) == 3
+    if press == "pause":
+        await curator.ask(f"/api/jobs/{began}/resume", {})
+        await curator.idle()
+    else:
+        _, came = await curator.all_undone(move)
+        assert list(came) == [left]
+    assert snapshot(curator.music) == before
+
+
+# ── Nothing goes where the album itself can't ────────────────────────────────────
+
+
+async def two_copies(c: Curator) -> tuple[int, Path, Path]:
+    """Two albums copied, the first edited and renamed since, and given a cover."""
+    old, new = c.music / "old", c.music / "new"
+    for name in ("tide", "ebb"):
+        album(old / name, name.title())
+        (old / name / "booklet.pdf").write_bytes(b"%PDF made up")
+    await c.up()
+    await c.add("copy", "old", "new")
+    job = await c.write(1, "tide", "ebb", album={"genre": "Folk"})
+    await c.write(2, "tide", album={"comments": "mine"})
+    await c.write(2, "tide", rename=True)
+    await c.cover(2, "Band/2001 - Tide")
+    return job, old, new
+
+
+def gone(old: Path) -> str:
+    (old / "tide").rename(old.parent.parent / "aside")
+    return f"its original isn’t in {old / 'tide'} any more, so this copy is the only one. It stays."
+
+
+def another(old: Path) -> str:
+    """The same names and tags, and as much music, but not the same."""
+    for path in (old / "tide").glob("*.flac"):
+        data = bytearray(path.read_bytes())
+        data[-40:-20] = bytes(20)
+        path.write_bytes(data)
+    return f"its original isn’t in {old / 'tide'} any more, so this copy is the only one. It stays."
+
+
+def no_booklet(old: Path) -> str:
+    (old / "tide" / "booklet.pdf").unlink()
+    return "booklet.pdf is no longer in"
+
+
+@pytest.mark.parametrize("lose", [gone, no_booklet])
+async def test_a_copy_that_is_the_only_one_keeps_what_came_later(
+    curator: Curator, lose: Any
+) -> None:
+    job, old, new = await two_copies(curator)
+    there, why = snapshot(new), lose(old)
+    answer = await curator.client.get(f"/api/jobs/{job}/undo", params={"folder": "tide"})
+    refused = await answer.json()
+    assert (answer.status, refused["error"]) == (409, "original") and why in refused["message"]
+    seen = curator.client.app[APPLY_KEY].undo.seen()
+    status, answer = await curator.asked(f"/api/jobs/{job}/undo", {"folder": "tide", "along": seen})
+    assert (status, answer["error"]) == (409, "original") and why in answer["message"]
+    # Of both: the question names it, and what came later to it isn't said to go.
+    said = await curator.question(job)
+    assert [s["title"] for s in said["stays"]] == ["Tide"] and why in said["stays"][0]["why"]
+    assert (said["albums"], said["title"], said["later"]) == (1, "Ebb", [])
+    began = (await curator.press(job, said["seen"]))["job"]["id"]
+    await curator.idle()
+    came = curator.came(began)
+    assert came["ebb"] == UNDONE
+    assert came["tide"]["state"] == "not undone" and "also" not in came["tide"]
+    assert why in came["tide"]["left"][0]
+    assert snapshot(new) == {f: s for f, s in there.items() if "Tide" in f}
+    assert len(await curator.changes(2, "Band/2001 - Tide")) == 4
+
+
+@pytest.mark.parametrize("lose", [gone, another, no_booklet])
+async def test_what_is_lost_after_the_press_is_found_before_anything_is_undone(
+    curator: Curator, lose: Any
+) -> None:
+    job, old, new = await two_copies(curator)
+    curator = await curator.again(undo="slow_undo")
+    said = await curator.question(job, "tide")
+    began = (await curator.press(job, said["seen"], "tide"))["job"]["id"]
+    there, why = snapshot(new), lose(old)
+    await curator.idle()
+    [result] = curator.came(began).values()
+    assert result["state"] == "not undone" and why in result["left"][0]
+    assert "also" not in result and snapshot(new) == there
+    assert len(await curator.changes(2, "Band/2001 - Tide")) == 4
+
+
+async def test_an_old_folder_that_is_another_albums_keeps_what_came_later(
+    curator: Curator,
+) -> None:
+    move, _ = await moved(curator, "tide")
+    at = "Band/2001 - Tide"
+    await curator.write(2, at, album={"genre": "Folk"})
+    await curator.write(2, at, album={"album": "High Tide"})
+    await curator.write(2, at, rename=True)
+    album(curator.music / "old" / "tide", "Neap")
+    there = snapshot(curator.music)
+    said = await curator.question(move, "tide")
+    assert (said["albums"], said["title"], said["later"]) == (0, "High Tide", [])
+    [stays] = said["stays"]
+    assert stays["title"] == "High Tide" and "holds another album now: “Neap”" in stays["why"]
+    began = (await curator.press(move, said["seen"], "tide"))["job"]["id"]
+    await curator.idle()
+    [result] = curator.came(began).values()
+    assert result == {"state": "not undone", "left": [stays["why"]]}
+    assert snapshot(curator.music) == there
+
+
+# ── Nothing goes that wasn't named ───────────────────────────────────────────────
+
+
+async def test_what_is_written_after_the_question_isnt_taken_along(curator: Curator) -> None:
+    move, before = await moved(curator, "tide", "ebb")
+    at = "Band/2001 - Tide"
+    await curator.write(2, at, album={"genre": "Folk"})
+    said = await curator.question(move, "tide")
+    later = await curator.write(2, at, album={"comments": "mine"})
+    there = snapshot(curator.music)
+    status, answer = await curator.asked(
+        f"/api/jobs/{move}/undo", {"folder": "tide", "along": said["seen"]}
+    )
+    assert (status, answer["error"], answer["message"]) == (409, "later", AGAIN)
+    # Of both: that one stays, named, and the other goes.
+    whole = await curator.press(move, said["seen"])
+    assert whole["stays"] == [{"folder": "tide", "why": AGAIN}] and whole["later"] == 1
+    await curator.idle()
+    assert curator.came(whole["job"]["id"]) == {"ebb": UNDONE}
+    now = snapshot(curator.music)
+    assert {f: s for f, s in now.items() if "Tide" in f} == {
+        f: s for f, s in there.items() if "Tide" in f
+    }
+    # Asked once more, it is named, and goes.
+    said, came = await curator.all_undone(move, "tide")
+    assert said["later"][0]["writes"][0]["job"] == later and len(went(came["tide"])) == 2
+    assert snapshot(curator.music) == before
+
+
+async def test_what_is_written_before_its_turn_comes_isnt_taken_along(curator: Curator) -> None:
+    move, before = await moved(curator, "tide", "ebb")
+    for name in ("Tide", "Ebb"):
+        await curator.write(2, f"Band/2001 - {name}", album={"genre": "Folk"})
+    curator = await curator.again(undo="slow_undo")
+    said = await curator.question(move)
+    began = (await curator.press(move, said["seen"]))["job"]["id"]
+    _, last = [u["subject"] for u in curator.jobs.results(began)]
+    await until(curator, began, 0)
+    at = f"Band/2001 - {last.title()}"
+    given = {"folders": [at], "album": {"comments": "mine"}, "write": True}
+    await curator.ask("2/edit", given)
+    await curator.idle()
+    there = snapshot(curator.music / "new")
+    result = curator.came(began)[last]
+    assert result == {"state": "not undone", "left": [AGAIN]}
+    assert len(await curator.changes(2, at)) == 3 and len(there) == 2
+    _, came = await curator.all_undone(move)
+    assert len(went(came[last])) == 2 and snapshot(curator.music) == before
+
+
+async def test_an_older_write_that_was_not_named_is_not_taken_along(curator: Curator) -> None:
+    """A Rename could go from under the edit after it, which was said to stay. Another album has
+    come to the old folder and left it since, and now it couldn't: the edit is older than the
+    question, and still wasn't named."""
+    album(curator.music / "tide", "Tide")
+    album(curator.music / "other", "Other")
+    await curator.up()
+    await curator.add()
+    at = "Band/2001 - Tide"
+    rename = await curator.write(1, "tide", rename=True)
+    edit = await curator.write(1, at, album={"genre": "Folk"})
+    said = await curator.question(rename)
+    assert said["later"] == []
+    (curator.music / "other").rename(curator.music / "tide")
+    await curator.ask("1/scan", {})
+    await curator.idle()
+    await curator.write(1, "tide", rename=True)
+    there = snapshot(curator.music)
+    status, answer = await curator.asked(f"/api/jobs/{rename}/undo", {"along": said["seen"]})
+    assert (status, answer.get("message")) == (409, AGAIN)
+    assert snapshot(curator.music) == there
+    assert [c["job"] for c in await curator.changes(1, at)] == [edit, rename]
+    # Asked again it is named, and goes.
+    said, came = await curator.all_undone(rename)
+    assert named(said) == {"Tide": [edit]} and went(came["tide"]) == [edit]
+    assert {"tide/1.flac", "tide/2.flac"} <= set(snapshot(curator.music))
+
+
+# ── One that doesn't go ──────────────────────────────────────────────────────────
+
+
+async def test_a_later_write_that_cant_go_ends_it_and_is_named(curator: Curator) -> None:
+    """The Rename's old folder is another album's now: what came after it is undone and told,
+    the copy and what came before the Rename stay."""
+    job, old, new = await two_copies(curator)
+    lyrics = await curator.lyrics(2, "Band/2001 - Tide")
+    album(new / "tide", "Neap")
+    await curator.ask("2/scan", {})
+    await curator.idle()
+    changes = await curator.changes(2, "Band/2001 - Tide")
+    assert [c["what"] for c in changes] == ["lyrics", "covers", "rename", "edit", "copy"]
+    said = await curator.question(job, "tide")
+    began = (await curator.press(job, said["seen"], "tide"))["job"]["id"]
+    await curator.idle()
+    [result] = curator.came(began).values()
+    assert result["state"] == "not undone" and went(result) == [lyrics, changes[1]["job"]]
+    [why] = result["left"]
+    today = datetime.now().astimezone()
+    day = f"{today.day} {today:%B}"
+    assert why.startswith(f"“Rename” of {day} couldn’t be undone: its old folder, tide, holds")
+    left = await curator.changes(2, "Band/2001 - Tide")
+    assert [c["what"] for c in left] == ["rename", "edit", "copy"]
+    # The library is checked after it, though its album stayed.
+    checks = [j for j in curator.jobs.all() if j["kind"] == "scan" and j["id"] > began]
+    assert checks and curator.jobs.get(began)["also"] == 2  # type: ignore[index]
+    # Once that album is elsewhere, the rest goes.
+    (new / "tide").rename(new / "elsewhere")
+    await curator.ask("2/scan", {})
+    await curator.idle()
+    said, came = await curator.all_undone(job, "tide")
+    assert len(went(came["tide"])) == 2 and without(came["tide"]) == UNDONE
+    assert {f.split("/")[0] for f in snapshot(new)} == {"ebb", "elsewhere"}
+    assert snapshot(old) and curator.index(2) == ["ebb", "elsewhere"]
+
+
+async def test_a_file_the_user_changed_since_is_left_and_stops_nothing(curator: Curator) -> None:
+    """The later write's record of it is given up, so nothing of that write is in the way."""
+    move, before = await moved(curator, "tide")
+    at = "Band/2001 - Tide"
+    lyrics = await curator.lyrics(2, at)
+    edit = await curator.write(2, at, album={"genre": "Folk"})
+    path = curator.music / "new" / at / "02 Song 2.flac"
+    media = MediaFile(str(path))
+    media.comments = "by another program"
+    media.save()
+    await curator.ask("2/scan", {})
+    await curator.idle()
+    _, came = await curator.all_undone(move)
+    result = came["tide"]
+    assert went(result) == [edit, lyrics] and result["left"] == []
+    # What of them couldn't go back is told with the album.
+    assert [("02 Song 2.flac changed since" in x, x[:14]) for x in result["said"]] == [
+        (True, "“Write edits” "),
+        (True, "“Look up lyric"),
+    ]
+    now = snapshot(curator.music)
+    assert now["old/tide/1.flac"] == before["old/tide/1.flac"]
+    back = curator.music / "old" / "tide" / "2.flac"
+    assert MediaFile(str(back)).comments == "by another program"
+
+
+async def test_a_write_that_isnt_done_with_the_album_yet(curator: Curator) -> None:
+    """Paused half way through it, its job would write the album again once it goes on."""
+    move, _ = await moved(curator, "tide")
+    at = "Band/2001 - Tide"
+    edit = await curator.write(2, at, album={"genre": "Folk"})
+    conn = curator.jobs.conn
+    conn.execute("UPDATE units SET state = 'pending', result = NULL WHERE job_id = ?", (edit,))
+    curator.jobs.set_state(edit, "paused")
+    said = await curator.question(move)
+    assert said["albums"] == 0 and "isn’t done with it yet" in said["stays"][0]["why"]
+    there = snapshot(curator.music)
+    began = (await curator.press(move, said["seen"]))["job"]["id"]
+    async with asyncio.timeout(30):
+        while curator.jobs.state(began) != "finished":
+            await asyncio.sleep(0.02)
+    assert curator.came(began)["tide"] == {
+        "state": "not undone",
+        "left": [said["stays"][0]["why"]],
+    }
+    assert snapshot(curator.music) == there
+
+
+# ── Others on the same album ─────────────────────────────────────────────────────
+
+
+async def test_no_other_job_comes_to_the_album_between_the_steps(curator: Curator) -> None:
+    """In none of the folders it goes back through; and one asked for meanwhile finds it there, or
+    says it is gone."""
+    move, before = await moved(curator, "tide")
+    at, then = "Band/2001 - Tide", "Band/2001 - High Tide"
+    await curator.write(2, at, album={"album": "High Tide"})
+    await curator.write(2, at, rename=True)
+    await curator.write(2, then, album={"genre": "Folk"})
+    curator = await curator.again(undo="slow_undo")
+    said = await curator.question(move)
+    began = (await curator.press(move, said["seen"]))["job"]["id"]
+    await until(curator, began, 0)
+    scheduler = curator.client.app[SCHEDULER_KEY]
+    places = {("2", at), ("2", then), ("1", "tide")}
+    # An edit by hand of it is refused: the album will have another folder.
+    typed = {"folders": [then], "album": {"comments": "mine"}, "write": True}
+    status, answer = await curator.asked("2/edit", typed)
+    assert status == 409 and "an Undo of this album is under way" in answer["message"], answer
+    cover = await curator.client.post(
+        "/api/uploads", data=picture(80, "red"), headers={"Content-Type": "image/jpeg"}
+    )
+    upload = (await cover.json())["upload"]
+    await curator.ask("2/album/art/write", {"folder": then, "upload": upload})
+    while curator.jobs.live_one(began):
+        assert not scheduler.on or {p for p in places if scheduler.on.get(p) == began} == places
+        await asyncio.sleep(0.01)
+    await curator.idle()
+    [result] = curator.came(began).values()
+    assert without(result) == UNDONE and snapshot(curator.music) == before
+
+
+async def test_two_undos_that_want_each_others_album_both_end(curator: Curator) -> None:
+    """Each has an album with a track in the other's folder."""
+    for n in (1, 2):
+        song(curator.music / "Lacks" / f"{n}.mp3", f"l{n}", "Lacks", n)
+    song(curator.music / "Guest" / "y own.mp3", "own", "Guest", mb_albumid="rel-Guest")
+    song(curator.music / "Guest" / "z.mp3", "l3", "Lacks", 3, mb_albumid="rel-Guest")
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    first = await curator.use("Guest")
+    use = await curator.use("Lacks")
+    edit = await curator.write(1, "Guest", "Lacks", album={"comments": "mine"})
+    curator = await curator.again(undo="slow_undo")
+    asked = [(use, await curator.question(use)), (first, await curator.question(first))]
+    jobs = [(await curator.press(job, said["seen"]))["job"]["id"] for job, said in asked]
+    # Side by side, as on two queues: of one library they come one after the other.
+    curator.jobs.conn.execute("UPDATE jobs SET library = '1:other' WHERE id = ?", (jobs[1],))
+    await curator.idle()
+    told = [curator.came(job) for job in jobs]
+    assert all(r["state"] in ("undone", "not undone") for came in told for r in came.values())
+    for job in (edit, use, first):
+        if curator.client.app[APPLY_KEY].undo.folders(job):
+            await curator.all_undone(job)
+    assert snapshot(curator.music) == before
+
+
+async def test_a_folder_that_goes_away_between_the_steps_is_waited_for(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The write undone is in the folder music came from, what came later in the library, whose
+    folder isn't there."""
+    monkeypatch.setattr(jobs_module, "LOOK_AGAIN", 0.2)
+    album(curator.music / "old" / "tide", "Tide")
+    await curator.up()
+    await curator.add("move", "old", "new")
+    before = snapshot(curator.music)
+    there = await curator.write(1, "tide", album={"comments": "mine"})
+    await curator.ask("1/move", {})
+    await curator.idle()
+    move = curator.last()
+    [at] = curator.index(2)
+    edit = await curator.write(2, at, album={"genre": "Folk"})
+    said = await curator.question(there)
+    assert [w["job"] for w in said["later"][0]["writes"]] == [edit, move]
+    (curator.music / "new").rename(curator.base / "away")
+    began = (await curator.press(there, said["seen"]))["job"]["id"]
+    scheduler = curator.client.app[SCHEDULER_KEY]
+    async with asyncio.timeout(30):
+        while began not in scheduler.away:
+            await asyncio.sleep(0.02)
+            assert curator.jobs.live_one(began), curator.came(began)
+    assert "isn’t there" in scheduler.away[began]
+    await asyncio.sleep(0.5)
+    assert curator.jobs.state(began) == "running" and "also" not in kept(curator, began)
+    (curator.base / "away").rename(curator.music / "new")
+    await curator.idle()
+    assert went(curator.came(began)["tide"]) == [edit, move]
+    assert snapshot(curator.music) == before
+
+
+# ── What is asked, and who is told ───────────────────────────────────────────────
+
+
+async def test_an_undo_asked_for_while_the_job_runs_takes_later_writes_along(
+    curator: Curator,
+) -> None:
+    """It is kept for the job with what the question named, and begun once the job has stopped."""
+    for name in ("tide", "ebb"):
+        album(curator.music / name, name.title())
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    use = await curator.use("Tide" if (curator.music / "Tide").exists() else "tide", "ebb")
+    edit = await curator.write(1, "tide", album={"genre": "Folk"})
+    # As if it had more to do.
+    conn = curator.jobs.conn
+    conn.execute(
+        "INSERT INTO units (job_id, seq, subject, state) VALUES (?, 9, 'not there', 'pending')",
+        (use,),
+    )
+    curator.jobs.set_state(use, "paused")
+    said = await curator.question(use)
+    assert said["albums"] == 2 and named(said) == {"tide": [edit]}
+    answer = await curator.press(use, said["seen"])
+    assert answer["job"]["id"] == use and "along" not in json.dumps(answer["job"]["undoing"])
+    async with asyncio.timeout(30):
+        while not [j for j in curator.jobs.all() if j["kind"] == "undo"]:
+            await asyncio.sleep(0.02)
+    await curator.idle()
+    came = curator.came(curator.last("undo"))
+    assert went(came["tide"]) == [edit] and without(came["tide"]) == UNDONE
+    assert came["ebb"] == UNDONE and snapshot(curator.music) == before
+
+
+async def test_what_is_asked_badly_or_of_nothing(curator: Curator) -> None:
+    move, _ = await moved(curator, "tide")
+
+    async def asked(job: int, **params: str) -> tuple[int, dict[str, Any]]:
+        answer = await curator.client.get(f"/api/jobs/{job}/undo", params=params)
+        return answer.status, dict(await answer.json())
+
+    assert (await asked(999))[0] == 404
+    scan = next(j["id"] for j in curator.jobs.all() if j["kind"] == "scan")
+    assert (await asked(scan))[0] == 404
+    for bad in (
+        {"library": "2", "album": "tide"},
+        {"folder": "tide", "album": "tide"},
+        {"folder": "tide", "library": "two", "album": "tide"},
+        {"folder": "tide", "library": "2"},
+    ):
+        assert (await asked(move, **bad))[0] == 422, bad
+    status, answer = await asked(move, folder="not there")
+    assert (status, answer["error"]) == (409, "nothing")
+    for along in (-1, True):
+        status, answer = await curator.asked(f"/api/jobs/{move}/undo", {"along": along})
+        assert (status, answer["error"]) == (422, "along")
+    await curator.all_undone(move)
+    status, answer = await asked(move)
+    assert (status, answer["error"]) == (409, "nothing")
+    refused = await curator.asked(f"/api/jobs/{move}/undo", {"along": 1})
+    assert refused == (409, answer)
+
+
+async def test_a_number_from_the_future_lets_nothing_later_through(curator: Curator) -> None:
+    move, _ = await moved(curator, "tide", "ebb")
+    at = "Band/2001 - Tide"
+    await curator.write(2, at, album={"genre": "Folk"})
+    curator = await curator.again(undo="slow_undo")
+    began = (await curator.press(move, 10**12))["job"]["id"]
+    assert curator.jobs.along(began) == curator.client.app[APPLY_KEY].undo.seen()
+    await curator.idle()
+
+
+async def test_what_went_along_counts_as_put_back(curator: Curator) -> None:
+    move, _ = await moved(curator, "tide", "ebb")
+    edit = await curator.write(2, "Band/2001 - Tide", "Band/2001 - Ebb", album={"genre": "Folk"})
+    assert curator.jobs.taken_back(edit) == set()
+    await curator.all_undone(move, "tide")
+    assert curator.jobs.taken_back(edit) == {"Band/2001 - Tide"}
+    assert curator.jobs.taken_back(move) == {"tide"}
+    assert curator.client.app[APPLY_KEY].undo.folders(edit) == ["Band/2001 - Ebb"]

@@ -52,7 +52,11 @@ def missing(
 ) -> str | None:
     """Why nothing can be done in a job's library now: a folder that its next album (or this
     one, folder; or the one it says itself, as the Undo of a later write does) needs isn't
-    there. A watched folder is empty whenever its albums went. Asks the disk."""
+    there, or one that what follows needs (after). A watched folder is empty whenever its albums
+    went. Asks the disk."""
+    for other in job.get("after") or ():
+        if why := missing(jobs, libraries, other):
+            return why
     folder = job.get("subject") if folder is None else folder
     if folder is None and job["kind"] in ("apply", "undo"):
         unit = jobs.next_unit(job["id"])

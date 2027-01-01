@@ -314,8 +314,10 @@ class Jobs:
         # every job each time one moves on.
         self._ended: dict[int, dict[str, Any]] = {}
         # Which albums an Undo that undoes later writes too comes to before a job added to a
-        # queue now (ApplyService.under_an_undo); set by that.
-        self.undone_first: Callable[[int, str, Collection[str]], set[str]] = lambda *_: set()
+        # queue now, or is on (ApplyService.under_an_undo); set by that.
+        self.undone_first: Callable[
+            [int, str, Mapping[tuple[str, str], int], Collection[str]], set[str]
+        ] = lambda *_: set()
         # Each library's first check, once it finished, and how many jobs ever ended (facts).
         self._loaded: dict[str, dict[str, Any]] = {}
         self._counted: dict[str, int] | None = None
@@ -840,10 +842,13 @@ class Jobs:
         if isinstance(detail, dict) and outcome != "done":
             detail = detail.get("reason") or "no reason given"
         result, error = (json.dumps(detail), None) if outcome == "done" else (None, str(detail))
-        if also := self.goes_first(job, seq).get("also"):
-            # What was undone with an album stays told, whatever came of the album itself.
-            said = detail if outcome == "done" and isinstance(detail, dict) else {}
-            result = json.dumps({**said, "also": also})
+        if also := (first := self.goes_first(job, seq)).get("also"):
+            # What was undone with an album stays told, whatever came of the album itself; and
+            # what of that couldn't go back.
+            told = dict(detail) if outcome == "done" and isinstance(detail, dict) else {}
+            if notes := first.get("notes"):
+                told["said"] = [*notes, *(told.get("said") or ())]
+            result = json.dumps({**told, "also": also})
         self.conn.execute(
             "UPDATE units SET state = ?, result = ?, error = ?, finished = ?"
             " WHERE job_id = ? AND seq = ? AND state = 'pending'",
@@ -853,8 +858,8 @@ class Jobs:
 
     def goes_first(self, job: int, seq: int) -> dict[str, Any]:
         """What is kept with an Undo's unit for as long as it isn't done: which later writes may
-        be undone with its album (named), which were (also), and the one being undone (now). It
-        holds over a stop."""
+        be undone with its album (named), which were (also), what of those couldn't go back
+        (notes), and the one being undone (now). It holds over a stop."""
         row = self.conn.execute(
             "SELECT result FROM units WHERE job_id = ? AND seq = ? AND state = 'pending'"
             " AND result IS NOT NULL",
@@ -872,12 +877,16 @@ class Jobs:
         """A later write is about to be undone for a unit."""
         self._keep_first(job, seq, {**self.goes_first(job, seq), "now": dict(write)})
 
-    def went_first(self, job: int, seq: int, write: Mapping[str, Any]) -> None:
+    def went_first(
+        self, job: int, seq: int, write: Mapping[str, Any], notes: Iterable[str] = ()
+    ) -> None:
         """A later write was undone for a unit, all of it or in part: told once."""
         kept = self.goes_first(job, seq)
         kept.pop("now", None)
-        also = kept.get("also") or []
-        self._keep_first(job, seq, {**kept, "also": [*(w for w in also if w != write), write]})
+        kept["also"] = [*(w for w in kept.get("also") or [] if w != write), write]
+        if notes:
+            kept["notes"] = list(dict.fromkeys([*(kept.get("notes") or []), *notes]))
+        self._keep_first(job, seq, kept)
 
     def may_go_first(self, job: int, named: Mapping[str, Sequence[Any]], along: int) -> None:
         """Which later writes may be undone with each album of an Undo that waits, by its folder,
