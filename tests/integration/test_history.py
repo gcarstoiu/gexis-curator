@@ -646,12 +646,18 @@ async def test_artists_written_by_a_run_and_by_a_refresh_go_back(of_setup: Setup
     # A refresh of the same artist, undone by its own job.
     of.has(BAND, OLD, picture=drawn(400), background=drawn(500))
     await of.looked_up(BAND)
-    of.has(BAND, NEW, picture=drawn(410), background=drawn(510))
+    of.has(BAND, NEW, picture=drawn(900), background=drawn(950))
     refresh = await of.refresh(BAND)
     found = (await hist(of, "/api/history?library=1"))["actions"]
     row = next(a for a in found if a["id"] == refresh)
     assert row["icon"] == "artists" and row["can"] == 1 and row["title"].startswith("Refresh")
     assert row["title"].endswith("of Band")
+    # One part of it undone where the refresh is shown: the rest can go back still.
+    first, *rest = of.stands(BAND, refresh)
+    assert rest and await of.undo(BAND, refresh, first)
+    found = (await hist(of, "/api/history?library=1"))["actions"]
+    row = next(a for a in found if a["id"] == refresh)
+    assert (row["can"], row["undone"], row["why"]) == (1, 0, None)
     item = (await hist(of, f"/api/history/{refresh}?library=1"))["items"][0]
     made = await hist(of, f"/api/history/{refresh}/undo", {"key": item["key"]})
     assert made["job"]["kind"] == "artist-files" and made["job"]["params"]["action"] == "undo"

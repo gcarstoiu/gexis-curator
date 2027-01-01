@@ -691,12 +691,12 @@ def _artist_items(ctx: Context, job: dict[str, Any], units: list[Unit]) -> list[
             else:
                 with_library = {**found, "library": library, "mbid": mbid}
                 can = bool(artists_module._of_run(ctx.artists, with_library, number)[0])
-        when = None
-        if found and (back := put.get((f"#{found['id']}", None))) is not None:
-            when = back.when
+        # Part of what a refresh brought may be undone, and the rest stand still (can).
+        back = put.get((f"#{found['id']}", None)) if found else None
+        gone = None
         # With the artist's last album, as that was undone.
         if found and str(went := found["detail"].get(artists_module.WENT) or "") >= finished:
-            when = max(when or "", str(went)) or None
+            gone = str(went) or None
         for event in ctx.removals:
             if (
                 found is not None
@@ -706,14 +706,14 @@ def _artist_items(ctx: Context, job: dict[str, Any], units: list[Unit]) -> list[
                 and event.run in (None, number)
                 and event.when >= finished
             ):
-                when = max(when or "", event.when)
+                gone = max(gone or "", event.when)
         items.append(
             Item(
                 key=_key(m=mbid),
                 subject=unit.subject,
                 state=state,
-                can=can and when is None,
-                undone_at=when,
+                can=can and gone is None,
+                undone_at=gone or (back.when if back is not None and not can else None),
                 why=_reason(unit) if state != "written" else None,
                 title=str(names.get(str(mbid)) or "") or None,
                 kind="artist",
