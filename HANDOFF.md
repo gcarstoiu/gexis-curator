@@ -1,6 +1,6 @@
 # Handoff
 
-As of 31 December 2026.
+As of 1 January 2027.
 
 ## Where we are
 
@@ -251,7 +251,8 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
   - `db.once_over`: marks in memory of what changed (`Libraries.stamps`, `Proposals.changes`, `found_rev`) are set again as the transaction ends, as other threads read by connections of their own and see a change only then.
   - `SlotServer.settled`: after a worker has ended, all it had asked for is done before its unit is given to another (`Scheduler._put_away`). A library's listing is tried again as a unit is, twice at most.
   - `LettingGo.ended`: a moment after any job ends, an album that is being looked up, edited or written and that no job has is free again; before, only a start did that. An edit is refused where an Undo gives its album another folder or other names before its turn comes (`Jobs.renamed_by_undo`); any other is taken, also while a long Undo goes through the rest.
-  - Known and left: with hundreds of mixed folders, Copy all answers only once every one of them was worked out (8 seconds with 252 of real size; the button says so meanwhile).
+  - Known and left: with hundreds of mixed folders, Copy all answers only once every one of them was worked out (7 seconds for the albums and 10 for the songs of 252 of real size; the button says so meanwhile).
+- Release candidate 40 is tagged on 1 January 2027 on 190e673 at George’s word, with #212: a draft release with its two source archives, and the image 0.1.0-rc.40 on ghcr. The image was started with an empty `/config` and no network; and over data of release candidate 38, killed there while it copied: all lists were read and everything was copied, 39 opened it and undid the songs, 38 read it, and 40 copied them again, with no error in any log.
 - The probes are on the branch `probe/marked-files` (`tools/marked_files.py`, `damaged_flac.py`, `damaged_bits.py`, `damaged_where.py`), not in main: delete it once they are of no more use.
 - Open: how likely damage is heard is a judgement, not tried with listeners.
 

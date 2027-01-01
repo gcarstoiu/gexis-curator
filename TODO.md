@@ -33,7 +33,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Say when release candidate 38 is tagged: his findings on 37, and what the thorough check found: tagged at George’s word, 31 December 2026.
 - [x] Say when release candidate 39 is tagged, with the one mended line that brings Identify’s list back: tagged at George’s word, 31 December 2026 (#211).
 - [ ] Say whether release candidate 39 brought the list back.
-- [ ] Say when release candidate 40 is tagged: what the check for faults of the same kind found.
+- [x] Say when release candidate 40 is tagged: what the check for faults of the same kind found: tagged at George’s word, 1 January 2027 (#212).
 - [ ] Review Claude's calls in [0137](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0137-one-folder-never-takes-the-others), listed on its page.
 - [ ] Copy the albums of a real mixed folder with it, and say whether a file is on a wrong track, whether what is said of each album is true, and whether Undo takes back what he expects.
 - [ ] Review Claude's calls in [0132](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0132-names-count-and-every-album-is-told), [0133](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0133-refresh-finds-what-find-a-cover-finds), [0135](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0135-each-album-a-folder-of-its-own) and [0136](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0136-the-curator-waits-and-says-so), listed on their pages.
@@ -145,7 +145,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Stop on a refresh, or on identifying, ends the wait for a busy service at once: a request says for which job it is since 0136 (`Limiter.slot`), so its wait can be ended.
 - [ ] An Undo of a Rename, after several others in random order, once said that two files weren't there any more, though none was lost (trial of 31 December 2026); not seen again in 26 tries. Look for it in the next trial.
 - [ ] Hold the trial (0134) with whatever is new before each release candidate; add a journey for each new screen.
-- [ ] Copy all over hundreds of mixed folders: answer at once, and work the folders out in the job or from what is kept of each, with what can't go said by the job (8 seconds for 252 folders of real size now).
+- [ ] Copy all over hundreds of mixed folders: answer at once, and work the folders out in the job or from what is kept of each, with what can't go said by the job (7 seconds for the albums and 10 for the songs of 252 folders of real size now).
+- [ ] Say in words that the disk of the containers is full: the curator can’t make its passing folder there (`slots.py`), doesn’t start, and only the log says why.
 - [ ] Say on a folder's row which of its files couldn't be read as it was identified, and why: kept with the match (`unreadable`), and shown nowhere.
 - [ ] `GET /move` answers 500 where what is held back can't be read as a whole (`moving.held`); the sheet says that it couldn't be read.
 - [ ] Clean up's list of old tags reads every file of the albums chosen: 7.4 seconds in George's log of 25 December 2026, with a copy running. The index has their names already; only an example of each needs a file.
