@@ -680,12 +680,11 @@ async def test_a_copy_that_is_the_only_one_keeps_what_came_later(
     said = await curator.question(job)
     assert [s["title"] for s in said["stays"]] == ["Tide"] and why in said["stays"][0]["why"]
     assert (said["albums"], said["title"], said["later"]) == (1, "Ebb", [])
-    began = (await curator.press(job, said["seen"]))["job"]["id"]
+    # And so it does, also where its original is there again by then: none was named.
+    began = await curator.press(job, said["seen"])
+    assert began["stays"] == [{"folder": "tide", "why": said["stays"][0]["why"]}]
     await curator.idle()
-    came = curator.came(began)
-    assert came["ebb"] == UNDONE
-    assert came["tide"]["state"] == "not undone" and "also" not in came["tide"]
-    assert why in came["tide"]["left"][0]
+    assert curator.came(began["job"]["id"]) == {"ebb": UNDONE}
     assert snapshot(new) == {f: s for f, s in there.items() if "Tide" in f}
     assert len(await curator.changes(2, "Band/2001 - Tide")) == 4
 
@@ -720,6 +719,11 @@ async def test_an_old_folder_that_is_another_albums_keeps_what_came_later(
     assert (said["albums"], said["title"], said["later"]) == (0, "High Tide", [])
     [stays] = said["stays"]
     assert stays["title"] == "High Tide" and "holds another album now: “Neap”" in stays["why"]
+    body = {"folder": "tide", "along": said["seen"]}
+    status, answer = await curator.asked(f"/api/jobs/{move}/undo", body)
+    assert (status, answer["message"]) == (409, stays["why"])
+    # Not remembered, as after a restart, it is found as its turn comes, and before anything goes.
+    curator.client.app[APPLY_KEY].told.clear()
     began = (await curator.press(move, said["seen"], "tide"))["job"]["id"]
     await curator.idle()
     [result] = curator.came(began).values()
@@ -879,6 +883,7 @@ async def test_a_write_that_isnt_done_with_the_album_yet(curator: Curator) -> No
     said = await curator.question(move)
     assert said["albums"] == 0 and "isn’t done with it yet" in said["stays"][0]["why"]
     there = snapshot(curator.music)
+    curator.client.app[APPLY_KEY].told.clear()
     began = (await curator.press(move, said["seen"]))["job"]["id"]
     async with asyncio.timeout(30):
         while curator.jobs.state(began) != "finished":

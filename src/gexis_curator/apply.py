@@ -105,7 +105,7 @@ def _limits(_library: int) -> Limits:
 # The later writes a question named, of each folder asked about (Before.name).
 Names = Mapping[str, Sequence[Sequence[Any]]]
 # How many questions are remembered.
-ASKED = 50
+ASKED = 20
 
 
 @dataclass
@@ -136,9 +136,9 @@ class ApplyService:
     listed: Callable[[int, str], bool] = field(default=lambda _l, _n: True)
     # One at a time begins the Undos that were kept for a job (undo_asked).
     asking: asyncio.Lock = field(default_factory=asyncio.Lock)
-    # What the last questions before an Undo named, by what was asked and the last record there
+    # What the last questions before an Undo said, by what was asked and the last record there
     # was then (question): nothing else is undone with it.
-    named: OrderedDict[tuple[Any, ...], Names] = field(default_factory=OrderedDict)
+    told: OrderedDict[tuple[Any, ...], Along] = field(default_factory=OrderedDict)
 
     def __post_init__(self) -> None:
         self.jobs.undone_first = self.under_an_undo
@@ -764,21 +764,24 @@ class Before:
 @dataclass(frozen=True)
 class Along:
     """What the user was told would be undone with an album, as an Undo was asked about: the last
-    undo record there was then, and the later writes named, by the folder asked about."""
+    undo record there was then, and the later writes named, by the folder asked about; and which
+    albums were said to stay, with why: of those, no later write was named."""
 
     seen: int
     named: Names
+    stays: Mapping[str, str] = field(default_factory=dict)
 
     def allows(self, folder: str, before: Before) -> bool:
         """Whether a later write may go with the album: named, and not written to again since."""
         return before.newest <= self.seen and before.is_in(self.named.get(folder) or ())
 
     def kept(self) -> dict[str, Any]:
-        return {"seen": self.seen, "named": {k: list(v) for k, v in self.named.items()}}
+        named = {k: list(v) for k, v in self.named.items()}
+        return {"seen": self.seen, "named": named, "stays": dict(self.stays)}
 
     @classmethod
     def of(cls, kept: Mapping[str, Any]) -> Along:
-        return cls(int(kept["seen"]), dict(kept["named"]))
+        return cls(int(kept["seen"]), dict(kept["named"]), dict(kept["stays"]))
 
 
 class _Way:
@@ -3479,8 +3482,8 @@ def _asked_then(
 ) -> Along:
     """What the question before an Undo named, by the last record there was then. Of one that is
     not remembered, as after a restart: what stands in the way now and was written by then."""
-    if (named := service.named.get(_question_key(of, folder, album, seen))) is not None:
-        return Along(seen, named)
+    if (told := service.told.get(_question_key(of, folder, album, seen))) is not None:
+        return told
     with at_once(service.proposals.conn):
         now = service.undo.seen()
         way = _Way.of(service, MANY + 1 if folder is None else 1)
@@ -3520,16 +3523,16 @@ def _question(
         way = _Way.of(service, MANY + 1 if folder is None else 1)
         folders, part = _asked_for(service, of, folder, album, way)
         first = {f: list(way.first(of, f, part)) for f in folders}
-    named = {f: [b.name for b in before] for f, before in first.items() if before}
-    service.named[_question_key(of, folder, album, seen)] = named
-    while len(service.named) > ASKED:
-        with contextlib.suppress(KeyError):  # another question made room meanwhile
-            service.named.popitem(last=False)
     if folder is not None and folders and (why := _only_copy(service, of, folders[0], part)):
         raise CantUndo("original", why)
     stays = {f: why for f in folders if (why := _still_writing(service, first[f]))}
     stays |= _staying(service, of, [f for f in folders if f not in stays], part)
     goes = [f for f in folders if f not in stays]
+    named = {f: [b.name for b in first[f]] for f in goes if first[f]}
+    service.told[_question_key(of, folder, album, seen)] = Along(seen, named, stays)
+    while len(service.told) > ASKED:
+        with contextlib.suppress(KeyError):  # another question made room meanwhile
+            service.told.popitem(last=False)
     results = {u["subject"]: u["result"] or {} for u in service.jobs.results(int(of["id"]))}
     how = _how(of, [results.get(f) or {} for f in goes or folders])
     albums = (1 if part is not None else _albums_in(service, of, goes)) if goes else 0
@@ -3853,7 +3856,9 @@ async def begin_undo(
             with at_once(service.proposals.conn):
                 way = _Way.of(service, len(folders))
                 for f in folders:
-                    if not all(along.allows(f, b) for b in way.first(of, f, part)):
+                    if f in along.stays:
+                        later[f] = named[f] = along.stays[f]
+                    elif not all(along.allows(f, b) for b in way.first(of, f, part)):
                         later[f] = named[f] = AGAIN_SINCE
         elif since_then:
             after = since(service, of, folders, part)
