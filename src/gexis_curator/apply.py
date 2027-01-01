@@ -3596,9 +3596,10 @@ def _asked_then(
     seen: int,
 ) -> Along:
     """What a question before an Undo named that isn't remembered, as after a restart: what stands
-    in the way now and was written by then (seen)."""
+    in the way now and was written by then (seen). Nothing that was written since the service was
+    started, as its number may have been another's before (UndoStore.at_start)."""
     with at_once(service.proposals.conn):
-        now = service.undo.seen()
+        now = min(service.undo.seen(), service.undo.at_start)
         folders, part, way = _asked_for(service, of, folder, album)
         each = {f: [b.name for b in way.first(of, f, part)] for f in folders}
     return Along(min(seen, now), {f: names for f, names in each.items() if names})

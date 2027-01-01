@@ -1169,6 +1169,30 @@ async def test_a_number_from_the_future_lets_nothing_later_through(curator: Cura
     await curator.idle()
 
 
+async def test_a_number_given_again_after_a_restart_lets_nothing_later_through(
+    curator: Curator,
+) -> None:
+    """The records there were as the question was asked are forgotten since, and an edit of after
+    the restart has their numbers: it was undone, and was never named."""
+    move, _ = await moved(curator, "tide")
+    at = "Band/2001 - Tide"
+    edits = [await curator.write(2, at, album={"genre": g}) for g in ("Folk", "Jazz")]
+    asked = (await curator.question(move))["seen"]
+    await curator.all_undone(edits[0])
+    curator = await curator.again()
+    undo = curator.client.app[APPLY_KEY].undo
+    for job in reversed(edits):
+        if undo.folders(job):
+            await curator.undo(job)
+    curator = await curator.again()
+    await curator.write(2, at, album={"genre": "Blues"})
+    there = snapshot(curator.music)
+    assert curator.client.app[APPLY_KEY].undo.seen() <= asked
+    refused = await curator.asked(f"/api/jobs/{move}/undo", {"along": asked})
+    assert (refused[0], refused[1]["message"]) == (409, apply.AGAIN_SINCE)
+    assert snapshot(curator.music) == there
+
+
 async def test_what_went_along_counts_as_put_back(curator: Curator) -> None:
     move, _ = await moved(curator, "tide", "ebb")
     edit = await curator.write(2, "Band/2001 - Tide", "Band/2001 - Ebb", album={"genre": "Folk"})

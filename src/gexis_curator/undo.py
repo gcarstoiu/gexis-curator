@@ -73,6 +73,9 @@ class UndoStore:
         # whoever deletes some goes by numbers noted before.
         self._numbering = threading.Lock()
         self._last = 0
+        # That holds for as long as the service runs: numbers of records forgotten before it was
+        # started may be given again. The last there was then.
+        self.at_start = self.seen()
         self.stopping = threading.Event()
         images.mkdir(mode=0o700, exist_ok=True)
 
