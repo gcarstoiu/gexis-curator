@@ -149,6 +149,10 @@ def found_again(
         )
 
 
+# What is kept of a mixed folder that its rows are made of, beside what was found for it.
+ROWS_OF = ("says", "done", "after", "went_as", "faults", "fault_songs", "twins", "came")
+_ROWS_OF = ", ".join(f"'{k}', json_extract(detail, '$.{k}')" for k in ROWS_OF)
+
 # What the Preview page holds and applies: what Library's actions found (decision 0079).
 PREVIEWED = ("edited",)
 # The states whose release Use writes (decision 0079).
@@ -504,10 +508,17 @@ class Proposals:
         return dict(json.loads(row[0])) if row and row[0] else None
 
     def keep_found(self, proposal: int, found: Mapping[str, Any]) -> None:
-        """What was found for each track, with more of it now (decision 0128)."""
-        self.conn.execute(
-            "UPDATE proposal_parts SET sorted = ? WHERE id = ?", (json.dumps(found), proposal)
-        )
+        """What was found for each track, with more of it now (decision 0128). How often is kept
+        with it (rev): a folder's rows say which they were worked out from, as the service may be
+        stopped before they are worked out again."""
+        with whole(self.conn):
+            row = self.conn.execute(
+                "SELECT json_extract(sorted, '$.rev') FROM proposal_parts WHERE id = ?", (proposal,)
+            ).fetchone()
+            more = {**found, "rev": int(row[0] or 0) + 1 if row else 1}
+            self.conn.execute(
+                "UPDATE proposal_parts SET sorted = ? WHERE id = ?", (json.dumps(more), proposal)
+            )
         self.found_rev[proposal] = self.found_rev.get(proposal, 0) + 1
 
     def choose(self, proposal: int, chosen: Mapping[str, Any]) -> None:
@@ -680,8 +691,8 @@ class Proposals:
 
     def loose(self, library: int) -> list[dict[str, Any]]:
         """The folders of loose tracks still in Identify: each one's number and folder, when it
-        changed last, what its rows say, and the jobs asked to write some of it
-        (loose_rows.py)."""
+        changed last, what its rows say, the jobs asked to write some of it, and what else is
+        kept of it that its rows are made of (ROWS_OF, loose_rows.py)."""
         return [
             {
                 "id": int(number),
@@ -689,12 +700,13 @@ class Proposals:
                 "updated": str(updated),
                 "loose": json.loads(loose),
                 "asked": json.loads(asked) if asked else {},
+                "of": json.loads(of),
                 # Some of it was copied, and no job is on it: it can be done with.
                 "over": bool(over),
             }
-            for number, folder, updated, loose, asked, over in self.conn.execute(
-                "SELECT id, folder, updated, json_extract(detail, '$.loose'),"
-                " json_extract(detail, '$.asked'), state = 'review'"
+            for number, folder, updated, loose, asked, of, over in self.conn.execute(
+                "SELECT id, folder, updated, json_extract(detail, '$.loose'),"  # noqa: S608
+                f" json_extract(detail, '$.asked'), json_object({_ROWS_OF}), state = 'review'"
                 " AND json_extract(detail, '$.went_to') IS NOT NULL"
                 " FROM proposals WHERE library_id = ?"
                 " AND state IN ('review', 'applying') AND json_extract(detail, '$.loose')"

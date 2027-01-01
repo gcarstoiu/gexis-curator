@@ -780,3 +780,49 @@ async def test_an_album_in_library_that_lacks_tracks_changes_the_rows_of_a_folde
     assert was is not None and now is not None and was["detail"]["loose"] == now["detail"]["loose"]
     lacking.clear()
     assert await told() == SUMMARY
+
+
+async def test_a_row_that_was_not_worked_out_as_the_curator_stopped_is_after_it_starts(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """What is said of a folder, and the versions read of an album, are kept first and its rows
+    worked out after: stopped in between, the curator started with rows as they were before, and
+    nothing told it so."""
+    away = await begun(aiohttp_client, tmp_path)
+    book = away.client.app[SORT_KEY].book
+    number = (await away.row())["proposal"]
+    library = book.libraries.found(away.source)
+    assert library is not None
+
+    def kept() -> Any:
+        found = book.proposals.get(number)
+        assert found is not None
+        return found["detail"]["loose"], book.summed(found, fresh=True)
+
+    def begins() -> None:
+        """What a start leaves: nothing that was only in memory."""
+        book._heard.clear()
+        book._folders.clear()
+        book._shelves.clear()
+        book.keep_up(library)
+
+    assert book.stale(library) == []
+    with monkeypatch.context() as stopped:
+        stopped.setattr(LooseBook, "refresh", lambda *_, **__: {})
+        await away.ask("/say", files=["4.mp3"], to="stay")
+        assert (await away.ask("/say", row="Whole", **{"as": "left"}))[0] == 200
+        row, now = kept()
+        assert (row["left"], now["left"]) == (0, 3) and book.stale(library) == [number]
+    begins()
+    row, now = kept()
+    assert row == now and row["left"] == 3 and book.stale(library) == []
+    with monkeypatch.context() as stopped:
+        stopped.setattr(LooseBook, "refresh", lambda *_, **__: {})
+        each = book.proposals.found(number)
+        assert each is not None
+        book.proposals.keep_found(number, {**each, "versions": {}})
+        book._heard.clear()
+        assert book.stale(library) == [number]
+    begins()
+    row, now = kept()
+    assert row == now and book.stale(library) == []

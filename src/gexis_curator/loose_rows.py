@@ -48,7 +48,7 @@ from .loose import Limits
 from .named import Names, Own
 from .one_go import HELD_BY
 from .piles import Piles, Shelf, piled, rows_of, summed
-from .proposals import Proposals
+from .proposals import ROWS_OF, Proposals
 from .twice import Track
 
 # The row of a folder's single songs, among those of its albums.
@@ -87,13 +87,22 @@ def _sum(text: str) -> int:
     return zlib.crc32(text.encode())
 
 
+def _sum_of(detail: Mapping[str, Any], asked: Collection[str]) -> int:
+    """What is kept of a folder that its rows are made of, and the jobs on it, as one number: the
+    same for what is at hand and for what was read, where each key is a text."""
+    some = json.loads(json.dumps({k: v for k in ROWS_OF if (v := detail.get(k))}))
+    return _sum(json.dumps([some, sorted(asked)], sort_keys=True))
+
+
 @dataclass(frozen=True)
 class _Heard:
     """What a folder's songs were recognised as, as far as its rows go by what the library has:
-    their recordings; and the releases of their albums, as numbers, as there are thousands."""
+    their recordings; and the releases of their albums, as numbers, as there are thousands. rev:
+    how often more was kept with it (Proposals.keep_found)."""
 
     recordings: frozenset[str]
     releases: Sequence[int]
+    rev: int
 
 
 def _heard_in(each: Mapping[str, Any]) -> _Heard:
@@ -101,6 +110,7 @@ def _heard_in(each: Mapping[str, Any]) -> _Heard:
     return _Heard(
         frozenset(str(r) for song in files.values() for r in song["recordings"]),
         array("I", sorted({_sum(str(r)) for a in albums.values() for r in a["releases"]})),
+        int(each.get("rev") or 0),
     )
 
 
@@ -536,7 +546,14 @@ class LooseBook:
             if found["state"] == "applied"
             else self._going(self.asked(detail), str(found["folder"])),
             "came": came.listed(detail),
-            "by": self._by(library, str(found["folder"]), heard, fresh, home),
+            "by": self._by(
+                library,
+                str(found["folder"]),
+                heard,
+                _sum_of(detail, self.asked(detail)),
+                fresh,
+                home,
+            ),
         }
 
     def kept(self, found: dict[str, Any], detail: Mapping[str, Any]) -> dict[str, Any]:
@@ -581,20 +598,22 @@ class LooseBook:
         library: Mapping[str, Any],
         folder: str,
         heard: _Heard,
+        of: int,
         fresh: bool,
         home: _Library | None = None,
     ) -> list[Any]:
-        """What the rows were worked out by, beside the folder itself: which of its recordings
-        the library has, with their albums, the albums there that lack tracks and concern it,
-        which of its files are damaged and stay, and which are there, as one number each; the
-        profile's limits; and how they are said."""
+        """All the rows were worked out by: which of its recordings the library has, with their
+        albums, the albums there that lack tracks and concern it, which of its files are damaged
+        and stay, and which are there, as one number each; what is kept of it (_sum_of), and how
+        often more was found for it; the profile's limits; and how they are said. What is missing
+        here is missed for good where the curator is stopped before a row is worked out again."""
         home = home or self._there(library, fresh)
         have = sorted((r, *sorted(home.shelf[r])) for r in home.shelf.keys() & heard.recordings)
         miss = home.concern(heard)
         hurt = sorted(self._marks(int(library["id"])).of(folder))
         here = self.libraries.signature(int(library["id"]), folder)
         marks = [zlib.crc32(repr(each).encode()) for each in (have, miss, hurt, here)]
-        return [FORM, *marks, *self.limits(int(library["id"]))]
+        return [FORM, *marks, of, heard.rev, *self.limits(int(library["id"]))]
 
     def refresh(
         self, number: int, fresh: bool = False, home: _Library | None = None
@@ -727,7 +746,8 @@ class LooseBook:
             return True
         heard = self._of(number, one["updated"])
         twinned = loose.get("twinned") or {}
-        if self._by(library, one["folder"], heard, True, home) != loose.get("by"):
+        of = _sum_of(one["of"], self.asked({"asked": asked}))
+        if self._by(library, one["folder"], heard, of, True, home) != loose.get("by"):
             return True
         return bool(twinned) and self._twinned(int(library["id"]), twinned) != set(twinned)
 
