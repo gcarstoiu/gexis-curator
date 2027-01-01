@@ -209,7 +209,8 @@ async def test_a_folder_that_goes_away_before_it_is_back_is_waited_for(
     before = snapshot(curator.music)
     dies.write_text("tide 1")
     scheduler, new = curator.client.app[SCHEDULER_KEY], curator.music / "new"
-    real, tries = scheduler.give_up, []
+    real = scheduler.give_up
+    tries: list[str] = []
 
     async def goes(job: Any, subject: str) -> Any:
         if not tries:

@@ -957,6 +957,20 @@ def today() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def wrong_with(path: Path) -> dict[str, Any] | None:
+    """What is wrong with a file by what it says of itself, played from beginning to end, or
+    nothing. An error of the disk is raised."""
+    try:
+        opened = mutagen.File(str(path))
+        length = float(getattr(getattr(opened, "info", None), "length", None) or 0)
+        how = mended(opened)
+    except OSError:
+        raise
+    except Exception:  # a header that can't be read: it may play all the same
+        length, how = 0.0, None
+    return whole(path, length, how)
+
+
 def play_album(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """A unit of the health check: an album's files played from beginning to end. What is wrong
     with each; those gone or renamed since are left out, and are played another time."""

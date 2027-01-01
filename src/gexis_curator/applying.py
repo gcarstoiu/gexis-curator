@@ -3227,6 +3227,7 @@ def undo_records(
     curators: Mapping[str, Sequence[Mapping[str, str]]] | None = None,
     took: Collection[int] = (),
     went: list[str] | None = None,
+    weigh: Callable[[Path, Path], str] | None = None,
 ) -> list[dict[str, Any]]:
     """Put back what records say was changed, newest first. Folders the change made go
     once they are empty. A record is given up ("left") only where its file really is another
@@ -3237,11 +3238,13 @@ def undo_records(
     record before its file goes to another disk, where a stop may leave it in both places.
     originals: of each copy, where it was looked for (undoing.originals). going: told of the
     records whose files are deleted, before the first is: one that a stop leaves without is gone
-    by this, and not by the user. curators: the curator's own files in the folders the change
-    made, by folder (the artist's picture and biography): they go with the folder where nothing
-    else is in it, each only while it is as written. took: the records of files the curator took
-    away itself since, which are no loss: they count as put back. went: given the folders whose
-    files of an artist's were deleted."""
+    by this, and not by the user. weigh: why a copy whose music is no longer its original's (the
+    second) stays, '' where it may go; without it, every one does. What was copied beside music
+    that stays, such as its cover, stays with it. curators: the curator's own files in the folders
+    the change made, by folder (the artist's picture and biography): they go with the folder where
+    nothing else is in it, each only while it is as written. took: the records of files the curator
+    took away itself since, which are no loss: they count as put back. went: given the folders
+    whose files of an artist's were deleted."""
     roots = roots or undoing.Roots()
     for record in records:
         _out_of_hiding(record)
@@ -3254,6 +3257,8 @@ def undo_records(
     # The files something kept from being put back for now: what was done to one before that
     # waits too, or the next try would look for it where it no longer is.
     stuck: set[str] = set()
+    music = {str(r["path_after"]) for r in undoing.copies(records)}
+    stays: set[str] = set()  # the copies of music that aren't as they were written
 
     def back(record: dict[str, Any]) -> dict[str, Any]:
         if record["detail"].get("done") or (
@@ -3266,12 +3271,16 @@ def undo_records(
         if record["action"] == "file" and str(after) in copied and not after.exists():
             # A list the user took out of the copy: it isn't put back for the copy to go.
             return {"id": record["id"], "outcome": "undone", "note": not_there(after, record)}
+        if str(after) not in music and _goes(record) and _stays_beside(after, music, stays):
+            return {"id": record["id"], "outcome": "left", "note": ""}
         if any(p in stuck for p in _with_above(_paths(record))):
             stuck.update(_paths(record))
             return {"id": record["id"], "outcome": AGAIN, "note": ""}
         try:
             told = partial(across, record["id"])
-            outcome, note = _undo(record, images, starting, roots, sha, told, originals, beside)
+            outcome, note = _undo(
+                record, images, starting, roots, sha, told, originals, beside, weigh
+            )
         except writing.AudioChanged:
             name = Path(record["path_after"] or record["path_before"]).name
             outcome, note = "left", f"{name} changed since it was written, so it was left as it is."
@@ -3279,6 +3288,8 @@ def undo_records(
             outcome, note = AGAIN, _why_again(error)
         if outcome == AGAIN:
             stuck.update(_paths(record))
+        elif outcome == "left" and str(after) in music:
+            stays.add(str(after))
         result = {"id": record["id"], "outcome": outcome, "note": note}
         if outcome == AGAIN:
             result["file"] = after.name  # so that what couldn't be put back is named
@@ -3302,11 +3313,19 @@ def undo_records(
     apart = _only_tags(records)
     results = _side_by_side(back, apart)
     rest = [r for r in records if not any(r is one for one in apart)]
+
     # The folders it had left first, with the rights they had: also one that an earlier write
-    # had left, undone from under this one. The artist's files come last: they stay while another
-    # album of the artist's is there.
-    order = {id(r): left_empty(r) - bool(r["detail"].get("of_the_artist")) for r in rest}
-    for record in _in_turn(sorted(rest, key=lambda r: -order[id(r)])):
+    # had left, undone from under this one. What was copied beside music comes after it, as it
+    # stays with one that does; and last the artist's files: they stay while another album of the
+    # artist's is there.
+    def order(record: dict[str, Any]) -> int:
+        if left_empty(record):
+            return 0
+        if record["detail"].get("of_the_artist"):
+            return 3
+        return 1 if not music or str(record["path_after"]) in music else 2
+
+    for record in _in_turn(sorted(rest, key=order)):
         if record["action"] == "folder" and record["detail"].get("made") and record["path_after"]:
             made.append(record)
         else:
@@ -3322,6 +3341,16 @@ def undo_records(
         results.append(_folder_gone(record, whole))
         whole = whole and results[-1]["outcome"] != AGAIN  # nor is the one it lies in empty
     return results
+
+
+def _stays_beside(path: Path, music: Collection[str], stays: Collection[str]) -> bool:
+    """Whether a file copied beside music stays with one that does (undo_records); not the lyrics
+    of one that went, which has its name."""
+    of = [m for m in music if os.path.dirname(m) == str(path.parent)]
+    if not any(m in stays for m in of):
+        return False
+    named = [m for m in of if path.name.startswith(f"{Path(m).stem}.")]
+    return not named or any(m in stays for m in named)
 
 
 def _as_far(
@@ -3527,6 +3556,7 @@ def _undo(
     across: Callable[[], None],
     originals: Mapping[str, Path] | None = None,
     beside: bool = False,
+    weigh: Callable[[Path, Path], str] | None = None,
 ) -> tuple[str, str]:
     action, detail, state = record["action"], record["detail"], record["state"]
     before = Path(record["path_before"]) if record["path_before"] else None
@@ -3542,7 +3572,7 @@ def _undo(
     if action == "tags" and before:
         return _undo_tags(record, before, after, images, starting, roots, across)
     if action == "copy" and after:
-        return _copy_gone(after, detail, roots, sha, originals, beside)
+        return _copy_gone(after, detail, roots, sha, originals, beside, weigh)
     if action == "move" and before and after:
         return _moved_back(before, after, state, detail, roots, across)
     if action in ("cover", "file") and after:
@@ -3621,9 +3651,10 @@ def _copy_gone(
     sha: Callable[[Path], str],
     originals: Mapping[str, Path] | None,
     beside: bool,
+    weigh: Callable[[Path, Path], str] | None = None,
 ) -> tuple[str, str]:
     """A copy deleted. beside: it is the artist's picture, copied with another album, and this
-    one was no copy."""
+    one was no copy. weigh: as undo_records has it."""
     if not after.exists():
         why = roots.away(after)
         return (
@@ -3641,26 +3672,38 @@ def _copy_gone(
         return AGAIN, f"the original of {after.name} isn’t there, so the copy stays"
     kept = detail.get("sha_after")
     ours = sha(after) == kept if kept else writing.examine(after).digest == detail.get("digest")
-    if not ours and not _damaged_beside(after, Path(of) if of and originals is not None else None):
-        return "left", f"{after.name} changed since it was written, so it was left as it is."
+    if not ours:
+        since = f"{after.name} changed since it was written, so it was left as it is."
+        if weigh is None or not of or not undoing.is_music(after):
+            return "left", since
+        mark = undoing.mark_of(after)
+        if why := weigh(after, Path(of)):
+            return "left", why
+        if undoing.mark_of(after) != mark:
+            return "left", since  # while it was looked at
     after.unlink()
     return "undone", ""
 
 
-def _damaged_beside(copy: Path, original: Path | None) -> bool:
-    """Whether a copy's music is no longer its original's, which was found to be what it was as
-    it was copied (undoing.originals): the copy went bad, or a write changed its audio. Where
-    only its tags are other ones, it is the user's, and stays."""
-    if original is None or not undoing.is_music(copy):
-        return False
-    try:
-        mine = writing.examine(copy).digest
-    except Exception:  # a copy that can't be taken apart is no better than a damaged one
-        return True
-    try:
-        return mine != writing.examine(original).digest
-    except Exception:
-        return False
+def _weighed(
+    read: undoing.Read, wrote: Mapping[str, Sequence[Sequence[Any]]], copy: Path, original: Path
+) -> str:
+    """Why a copy that isn't as it was written stays, where its original is found to be what it
+    was as it was copied (undoing.originals). It is the user's where only its tags are other
+    ones; and where its music is, such as a better recording put in its place, which may be
+    nowhere else: unless it went bad, or a write of the curator's changed it, as an earlier
+    version could. wrote: of each file, what was written to it since, oldest first: its audio
+    before, and the whole file's checksum before and after."""
+    theirs = read.music(original)
+    if read.music(copy) == theirs:
+        return f"{copy.name} changed since it was written, so it was left as it is."
+    curators: set[str] = set()
+    for audio, before, after in wrote.get(str(copy)) or ():
+        if ("audio", audio) == theirs or before in curators:
+            curators.add(after)
+    if read.sha(copy) in curators or undoing.went_bad(copy, original, read):
+        return ""
+    return f"{copy.name} is other music than its original in {original.parent}, so it stays."
 
 
 def _moved_back(
@@ -4001,6 +4044,7 @@ def _undone(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
             params.get("curators"),
             params.get("took") or (),
             deleted,
+            partial(_weighed, read, params.get("wrote") or {}) if originals is not None else None,
         )
     out: dict[str, Any] = {
         "results": results,

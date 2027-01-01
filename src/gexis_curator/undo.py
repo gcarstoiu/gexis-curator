@@ -604,6 +604,27 @@ class UndoStore:
             if only is None or row[0] in only
         ]
 
+    def wrote_into(self, paths: Iterable[str]) -> dict[str, list[tuple[str, str, str]]]:
+        """Of these files, those that whole files were written to, whatever became of that:
+        each time the audio's checksum before, and the file's before and after."""
+        out: dict[str, list[tuple[str, str, str]]] = {}
+        for path in paths:
+            # Either name: one that was renamed with it may have its old one back.
+            rows = self.conn.execute(
+                "SELECT detail FROM undo WHERE id IN ("
+                "SELECT id FROM undo WHERE COALESCE(path_before, path_after) = ?1 UNION "
+                "SELECT id FROM undo WHERE COALESCE(path_after, path_before) = ?1)"
+                " AND action = 'tags' ORDER BY id",
+                (path,),
+            ).fetchall()
+            found = [json.loads(row[0]) for row in rows]
+            keys = ("digest", "sha_before", "sha_after")
+            if each := [
+                (d[keys[0]], d[keys[1]], d[keys[2]]) for d in found if all(map(d.get, keys))
+            ]:
+                out[path] = each
+        return out
+
     def goes_back(self, job: int) -> dict[str, int]:
         """How many files an Undo gives back their place, of each album a job moved."""
         return {

@@ -19,8 +19,8 @@ from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from functools import partial
-from itertools import islice
+from functools import cache, partial
+from itertools import islice, takewhile
 from pathlib import Path
 from typing import Any
 
@@ -2093,9 +2093,31 @@ _GONE = re.compile(
 )
 
 
+# And of one in the place of a copy that is the user's own (applying._weighed).
+_OTHER = re.compile(r"^(.+?) is other music than its original in (.+), so it stays\.$", re.DOTALL)
+
+
+def _others_together(notes: Sequence[str]) -> list[str]:
+    """Notes of files that are other music than their originals, said once for each folder."""
+    found: dict[str, list[str]] = {}
+    for name, where in (m.groups() for m in map(_OTHER.match, notes) if m):
+        found.setdefault(where, []).append(name)
+    out = [n for n in notes if not _OTHER.match(n)]
+    for where, names in found.items():
+        many = len(names) > 1
+        files = _listed_names(sorted(names)) if len(names) <= 3 else f"{len(names)} files"
+        are, theirs, they = ("are", "their originals", "they stay") if many else _ONE_OTHER
+        out.append(f"{files} {are} other music than {theirs} in {where}, so {they}.")
+    return out
+
+
+_ONE_OTHER = ("is", "its original", "it stays")
+
+
 def _together(notes: Sequence[str]) -> list[str]:
     """Notes of files that are gone, said once with their number where there are several: a
-    copy deleted by hand is one sentence, not one for each file."""
+    copy deleted by hand is one sentence, not one for each file. So are those of other music."""
+    notes = _others_together(notes)
     gone = [n for n in notes if _GONE.match(n)]
     if len(gone) < 2:
         return list(notes)
@@ -2324,6 +2346,9 @@ def undo_hooks(service: ApplyService) -> Hooks:
         if library is not None and any(r["action"] == "copy" for r in records):
             # Also where it only has a picture of the artist's to take away, copied with another.
             given["copied"] = copied_from(service, library, job["params"]["of"], folder)
+            given["wrote"] = service.undo.wrote_into(
+                str(r["path_after"]) for r in undoing.copies(records)
+            )
         if library is not None and not copied and not applied.get("loose"):
             # The folder it goes back to may be another album's now.
             given.update(
@@ -3646,12 +3671,43 @@ def _staying(
     service: ApplyService, of: Mapping[str, Any], folders: Sequence[str], part: Part | None
 ) -> dict[str, str]:
     """Which of these albums can't go back at all, and why, as far as that shows in a moment: a
-    copy whose original is gone, or an old folder that is another album's now."""
+    copy whose original is gone, or an old folder that is another album's now; not where that
+    album goes back by the same Undo, before it (in this order)."""
+    from . import replay
+
     out: dict[str, str] = {}
     library = service.libraries.found(int(of["params"]["library"]))
     if library is None:
         return out
     root, until = Path(library["folder"]), time.monotonic() + LOOKS
+    written_since = service.undo.written_since(int(of["id"]))
+    before: dict[str, list[dict[str, Any]]] = {}  # the records of those that go back before
+
+    def now_of(folder: str, records: list[dict[str, Any]]) -> Callable[[dict[str, Any]], str]:
+        if not written_since:
+            return undoing.where_now
+        writes = since(service, of, [folder], part, along=True)[folder].later
+        theirs = [r for job, at in writes for r in service.undo.bare(job, at)]
+        return replay.now_of(records, theirs) if writes else undoing.where_now
+
+    @cache
+    def leaves(folder: str) -> set[str]:
+        """Where the music is that goes back with an album."""
+        records = before[folder]
+        now = now_of(folder, records)
+        return {now(r) for r in records if undoing.goes_back(r)}
+
+    def in_the_way(folder: str, records: list[dict[str, Any]]) -> Path | None:
+        back, leave = service.undo.back(int(of["id"]), folder), set[str]()
+        stayed = (service.jobs.result(int(of["id"]), folder) or {}).get("stayed")
+        given = records, root / folder, stayed, back, now_of(folder, records)
+        while (way := undoing.in_the_way(*given, leave)) is not None:
+            looked = takewhile(lambda _: time.monotonic() < until, reversed(before))
+            others = (f for f in looked if str(way) in leaves(f))
+            if (goes := next(others, None)) is None:
+                return way
+            leave |= leaves(goes)
+        return None
 
     def look(folder: str) -> str:
         ids = part.records if part is not None else None
@@ -3660,19 +3716,11 @@ def _staying(
             known = [str(r["detail"].get("of") or "") for r in records if r["action"] == "copy"]
             there = all(os.path.isfile(path) for path in known)
             return "" if there else _only_copy(service, of, folder, part)
-        applied = service.jobs.result(int(of["id"]), folder) or {}
-        if applied.get("loose") or not (root / folder).is_dir():
-            return ""
-        from . import replay
-
-        now: Callable[[dict[str, Any]], str] = undoing.where_now
-        if writes := since(service, of, [folder], part, along=True)[folder].later:
-            theirs = [r for job, at in writes for r in service.undo.bare(job, at)]
-            now = replay.now_of(records, theirs)
-        back = service.undo.back(int(of["id"]), folder)
-        stayed = applied.get("stayed")
-        way = undoing.in_the_way(records, root / folder, stayed, back, now)
-        return undoing.taken(way, folder) if way is not None else ""
+        loose = (service.jobs.result(int(of["id"]), folder) or {}).get("loose")
+        if not loose and (root / folder).is_dir() and (way := in_the_way(folder, records)):
+            return undoing.taken(way, folder)
+        before[folder] = records
+        return ""
 
     for folder in folders:
         if len(folders) > 1 and time.monotonic() > until:
@@ -3899,13 +3947,15 @@ async def begin_undo(
         later: dict[str, str] = {}
         # Of one album alone, another of the same run may have been written on top of it.
         since_then = folder is not None or service.undo.written_since(of["id"])
+        if along is not None:
+            # Said to stay, it does, whatever became possible since; and why is as it was said.
+            later = {f: along.stays[f] for f in folders if f in along.stays}
+            named.update(later)
         if along is not None and since_then:
             with at_once(service.proposals.conn):
                 way = _Way.of(service, len(folders))
-                for f in folders:
-                    if f in along.stays:
-                        later[f] = named[f] = along.stays[f]
-                    elif not all(along.allows(f, b) for b in way.first(of, f, part)):
+                for f in (f for f in folders if f not in later):
+                    if not all(along.allows(f, b) for b in way.first(of, f, part)):
                         later[f] = named[f] = AGAIN_SINCE
         elif since_then:
             after = since(service, of, folders, part)
