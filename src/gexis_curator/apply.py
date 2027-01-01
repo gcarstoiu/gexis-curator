@@ -3589,6 +3589,8 @@ def _question(
         "files": _files_of(service, of, goes, part, how),
         "from": came_from or None if how != "back" else None,
         "what": _wrote_to(service, of, goes or folders),
+        # Whether tags were typed for it, which go with a copy.
+        "typed": "edit" in (of["params"].get("what") or []),
         "when": when or of.get("started") or of["created"],
         "later": later,
         "more": more,
