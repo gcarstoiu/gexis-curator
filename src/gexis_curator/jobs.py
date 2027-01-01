@@ -867,7 +867,8 @@ class Jobs:
     def kept_with(self, job: int, seq: int) -> dict[str, Any]:
         """What is kept with a unit for as long as it isn't done, which holds over a stop. An
         Undo's: which later writes may be undone with its album (named), which were (also), what
-        of those couldn't go back (notes), and the one being undone (now). Another's: the files
+        of those couldn't go back (notes), the one being undone (now), and whether the album's own
+        turn came (began). Another's: the files
         being copied (making), and whether it was given up on and is being put back (given_up)."""
         row = self.conn.execute(
             "SELECT result FROM units WHERE job_id = ? AND seq = ? AND state = 'pending'"
@@ -885,6 +886,13 @@ class Jobs:
     def gives_up(self, job: int, seq: int) -> None:
         """An album isn't to be written any more: what was of it is being put back."""
         self._keep_with(job, seq, {**self.kept_with(job, seq), "given_up": True})
+
+    def begins(self, job: int, seq: int, whether: bool = True) -> None:
+        """A unit is about to do what it is for; or it only waits again."""
+        kept = self.kept_with(job, seq)
+        if bool(kept.get("began")) != whether:
+            rest = {k: v for k, v in kept.items() if k != "began"}
+            self._keep_with(job, seq, {**rest, "began": True} if whether else rest)
 
     def making(self, job: int, folder: str) -> list[list[str]] | None:
         """The files of an album that a job hasn't ended with were being copied, each its place
@@ -968,15 +976,70 @@ class Jobs:
             " AND json_extract(params, '$.library') = ? AND id != ?)",
             (new, old, library, by),
         )
+        # And the Undo of one album of a job's several, which names it by its folder.
+        self.conn.execute(
+            "UPDATE jobs SET params = json_set(params, '$.album.folder', ?) WHERE kind = 'undo'"
+            " AND state IN ('queued', 'running', 'paused') AND id != ?"
+            " AND json_extract(params, '$.album.library') = ?"
+            " AND json_extract(params, '$.album.folder') = ?",
+            (new, by, library, old),
+        )
 
     def rehoused(self, job: int, old: str, new: str, to: str) -> None:
         """A finished job's album is known by another folder now, as a rename before it was
-        taken back."""
+        taken back; and so it is to the Undos asked for of it that wait. By its old one (was) it
+        is still found where that was named before."""
         self.conn.execute(
-            "UPDATE units SET subject = ?, result = json_set(result, '$.from', ?, '$.to', ?)"
+            "UPDATE units SET subject = ?, result = json_insert(json_insert(json_set(result,"
+            " '$.from', ?, '$.to', ?), '$.was', json('[]')), '$.was[#]', ?)"
             " WHERE job_id = ? AND subject = ? AND json_type(result) = 'object'",
-            (new, new, to, job, old),
+            (new, new, to, old, job, old),
         )
+        self.conn.execute(
+            "UPDATE units SET subject = ? WHERE subject = ? AND state = 'pending' AND job_id IN"
+            " (SELECT id FROM jobs WHERE kind = 'undo' AND state IN ('queued', 'running',"
+            " 'paused') AND json_extract(params, '$.of') = ?)",
+            (new, old, job),
+        )
+        asked = self.undo_asked(job)
+        if items := [i for i in asked.get("items") or [] if i["folder"] == old]:
+            for item in items:
+                item["folder"] = new
+            self.keep_undo(job, asked)
+
+    def units_named(self, job: int, folders: Collection[str]) -> dict[str, int]:
+        """The units of these albums of a job's, which stay theirs whatever folder they get."""
+        return {
+            str(subject): int(seq)
+            for subject, seq in self.conn.execute(
+                "SELECT subject, seq FROM units WHERE job_id = ? AND subject IN"
+                " (SELECT value FROM json_each(?))",
+                (job, json.dumps(list(folders))),
+            ).fetchall()
+        }
+
+    def now_called(self, job: int, units: Mapping[str, int]) -> dict[str, str]:
+        """Those of a job's albums that have another folder than they were asked about by (by
+        that: units_named), and which."""
+        now = {
+            int(seq): str(subject)
+            for seq, subject in self.conn.execute(
+                "SELECT seq, subject FROM units WHERE job_id = ? AND seq IN"
+                " (SELECT value FROM json_each(?))",
+                (job, json.dumps(list(units.values()))),
+            ).fetchall()
+        }
+        return {f: now[n] for f, n in units.items() if now.get(n, f) != f}
+
+    def called_since(self, job: int, folder: str) -> str:
+        """The folder a job's album has now that had this one; or this one."""
+        row = self.conn.execute(
+            "SELECT subject FROM units WHERE job_id = ? AND json_type(result) = 'object' AND"
+            " EXISTS (SELECT 1 FROM json_each(result, '$.was') w WHERE w.value = ?)"
+            " ORDER BY seq LIMIT 1",
+            (job, folder),
+        ).fetchone()
+        return str(row[0]) if row else folder
 
     def reopen(self, job: int, seq: int) -> None:
         """A unit that finished with its result kept for later is to be taken up again."""
@@ -1874,6 +1937,7 @@ class Scheduler:
                 await self._let_go_of()
                 continue
             except Away:
+                self.jobs.begins(number, seq, False)
                 continue
             finally:
                 self.current[number] = []  # it may wait for hours now, and is on none

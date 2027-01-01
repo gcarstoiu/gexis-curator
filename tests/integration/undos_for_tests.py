@@ -20,6 +20,13 @@ def slow_undo(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dic
     return applying.undo_album(subject, params, slots)
 
 
+def lingering_undo(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """The files are back, and it has still to be told."""
+    came = applying.undo_album(subject, params, slots)
+    time.sleep(1.5)
+    return came
+
+
 def full_undo(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """Slow, and with no room on the disk as long as a file called full lies beside the
     library's folder; or ended by the system, as long as one called dies does."""

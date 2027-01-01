@@ -164,7 +164,8 @@ async def test_one_album_of_a_mixed_folder(
     away = await begun(aiohttp_client, tmp_path, "copy")
     job = await away.went(albums=WHOLE, singles=single("albums", 3, 4))
     there = files(away)
-    path = away.new / ALBUMS["A"] / "01 - Song 0.mp3"
+    first, second, _ = sorted(name for name in there if name.startswith(ALBUMS["A"]))
+    path = away.new / first
     if bad:
         path.write_bytes(b"")
     else:
@@ -175,7 +176,7 @@ async def test_one_album_of_a_mixed_folder(
         path.write_bytes(bytes(data))
     mine = path.read_bytes()
     if later:
-        other = {"02 - Song 1.mp3": {"lyrics": "mine"}}
+        other = {Path(second).name: {"lyrics": "mine"}}
         given = {"folders": [ALBUMS["A"]], "album": {}, "tracks": other, "write": True}
         answer = await away.client.post(f"/api/libraries/{away.home}/edit", json=given)
         assert answer.status == 202, await answer.json()
@@ -183,7 +184,7 @@ async def test_one_album_of_a_mixed_folder(
     _, result = await along(away, job, ALBUMS["A"])
     left = {name: data for name, data in there.items() if not name.startswith(ALBUMS["A"])}
     if not bad:
-        left[f"{ALBUMS['A']}/{path.name}"] = mine
+        left[first] = mine
         assert result["left"] == [f"{path.name} {OTHER.format(away.old / 'Many')}"]
     assert files(away) == left
 

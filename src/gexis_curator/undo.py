@@ -456,6 +456,16 @@ class UndoStore:
                 )
         return handed
 
+    def stood(self, records: Collection[int]) -> bool:
+        """Whether each of these was made by an Undo, of what a later write would have done to a
+        file that is there again (_stands): that write itself wrote nothing more."""
+        found = self.conn.execute(
+            "SELECT COUNT(*) FROM undo WHERE id IN (SELECT value FROM json_each(?))"
+            " AND json_extract(detail, '$.stood')",
+            (json.dumps(sorted(records)),),
+        ).fetchone()
+        return int(found[0]) == len(records)
+
     def _stands(self, number: int, instead: int | None, detail: dict[str, Any]) -> None:
         """A later write's record of what is there again, as old as the rest of that write: in
         the place of another, which is done with, so that it stands before what came later."""
@@ -463,7 +473,7 @@ class UndoStore:
             "UPDATE undo SET state = 'written', detail = ?, created = COALESCE((SELECT"
             " MIN(o.created) FROM undo o WHERE o.job_id = undo.job_id AND"
             " o.folder = undo.folder AND o.id != undo.id), created) WHERE id = ?",
-            (json.dumps(detail), number),
+            (json.dumps({**detail, "stood": True}), number),
         )
         if instead is not None:
             self.conn.execute("DELETE FROM undo WHERE id = ?", (instead,))

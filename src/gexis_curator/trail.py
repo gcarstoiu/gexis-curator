@@ -117,6 +117,13 @@ class Write:
         return bool(self.copies or other or self.result.get("state") != "applied")
 
     @property
+    def renames(self) -> bool:
+        """Whether it gave its album another folder, by what it came to: its records say so no
+        more while it is being undone (UndoStore.came)."""
+        to = self.result.get("to")
+        return self.result.get("mode") == "inplace" and to not in (None, self.folder)
+
+    @property
     def several(self) -> bool:
         """Whether it took several albums out of its folder, or may have."""
         return any(self.result.get(k) for k in ("loose", "split", "groups"))
@@ -400,7 +407,7 @@ class Trail:
             seen.add(nearest.write)
             out.writes.append(write)
             look(touched)
-            if write.own and any(r.carries and r.moves for r in write.rows):
+            if write.own and (write.renames or any(r.carries and r.moves for r in write.rows)):
                 if not write.stays:
                     for home in [h for h in homes if self._part_of(h, write)]:
                         homes.pop(home)
