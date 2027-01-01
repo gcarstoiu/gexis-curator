@@ -157,12 +157,18 @@ class ApplyService:
             " OR json_type(params, '$.undo_asked') IS NOT NULL) AND kind IN ('apply', 'undo')"
         ).fetchall():
             needed.add(int(number))
-            of = self.jobs.get(int(json.loads(params)["of"])) if kind == "undo" else None
+            given = json.loads(params)
+            asked = given.get("undo_asked") or {}
+            for one in (asked, *(asked.get("items") or ())):
+                # An Undo kept for it: what was named then is to go with it.
+                for named in ((one.get("along") or {}).get("named") or {}).values():
+                    needed.update(int(job) for job, *_ in named)
+            of = self.jobs.get(int(given["of"])) if kind == "undo" else None
             if of is None:
                 continue
             left = [folder for _, folder in self.jobs.left_to_do(int(number))]
             needed.add(int(of["id"]))
-            only, along = part_of(json.loads(params)), json.loads(params).get("along")
+            only, along = part_of(given), given.get("along")
             with at_once(self.proposals.conn):
                 way = _Way.of(self, len(left))
                 for folder in left:

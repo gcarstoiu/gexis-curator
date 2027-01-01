@@ -1114,6 +1114,13 @@ async def test_an_undo_asked_for_while_the_job_runs_takes_later_writes_along(
     curator.jobs.set_state(use, "paused")
     said = await curator.question(use)
     assert said["albums"] == 2 and named(said) == {"tide": [edit]}
+    service = curator.client.app[APPLY_KEY]
+    asked = service.told[use, None, None, said["seen"]].kept()
+    for kept in ({"all": True, "along": asked}, {"items": [{"folder": "tide", "along": asked}]}):
+        curator.jobs.keep_undo(use, kept)
+        assert edit in service.busy()
+    curator.jobs.keep_undo(use, None)
+    assert edit not in service.busy()
     answer = await curator.press(use, said["seen"])
     assert answer["job"]["id"] == use and "along" not in json.dumps(answer["job"]["undoing"])
     async with asyncio.timeout(30):
