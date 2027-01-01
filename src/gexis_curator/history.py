@@ -45,6 +45,7 @@ CLEARED = "Its undo records were cleared"
 NOTHING = "No files changed"
 DELETED = "Deleted for good"
 UNREAD = "Its record couldn’t be read"
+ONLY_WHOLE = "Goes back only with the whole action"
 
 # The jobs of a library that are actions, one row each. Those that put back are no rows: they
 # mark the rows they put back. Checks that follow a write are not the user's.
@@ -257,7 +258,16 @@ class Removal(NamedTuple):
     when: str
 
 
-Undone = dict[int, dict[tuple[str, str | None], str]]
+class Back(NamedTuple):
+    """When something was put back, and by which job."""
+
+    when: str
+    by: int
+
+
+# By job: each album put back, by its folder and, of one of several that came out of that folder,
+# where it was as it went back.
+Undone = dict[int, dict[tuple[str, str | None], Back]]
 
 
 def _undone(conn: sqlite3.Connection, after: int) -> tuple[Undone, list[Removal]]:
@@ -268,7 +278,8 @@ def _undone(conn: sqlite3.Connection, after: int) -> tuple[Undone, list[Removal]
     done: Undone = defaultdict(dict)
     removals: list[Removal] = []
     rows = conn.execute(
-        "SELECT j.kind, j.library, json_extract(j.params, '$.of'), json_extract(j.params, '$.run'),"
+        "SELECT j.id, j.kind, j.library, json_extract(j.params, '$.of'),"
+        " json_extract(j.params, '$.run'),"
         " json_extract(j.params, '$.action'), json_extract(j.params, '$.album'), u.subject,"
         " COALESCE(u.finished, j.finished, j.started, j.created), u.state,"
         " json_extract(u.result, '$.state'), json_extract(u.result, '$.also'),"
@@ -281,19 +292,21 @@ def _undone(conn: sqlite3.Connection, after: int) -> tuple[Undone, list[Removal]
         " AND (u.state = 'done' OR json_extract(u.result, '$.also') IS NOT NULL)",
         (after,),
     ).fetchall()
-    for kind, queue, of, run, action, album, subject, when, ended, state, also, removed in rows:
+    for by, kind, queue, of, run, action, album, subject, *came in rows:
+        when, ended, state, also, removed = came
+        back = Back(str(when), int(by))
         head = str(queue).split(":")[0]
         library = int(head) if head.isdigit() else 0
         if kind == "undo" and of is not None:
             if ended == "done" and state in ("undone", "partly undone"):
                 one = json.loads(album) if album else None
-                done[int(of)][(str(subject), _home_key(one))] = str(when)
+                done[int(of)][(str(subject), _home_key(one))] = back
             for other in json.loads(also) if also else []:
                 there = (str(other["folder"]), _home_key(other.get("album")))
-                done[int(other["job"])][there] = str(when)
+                done[int(other["job"])][there] = back
         elif kind == "artist-files" and action == "undo" and of is not None:
             if state == "undone":
-                done[int(of)][(f"#{subject}", None)] = str(when)
+                done[int(of)][(f"#{subject}", None)] = back
         elif (
             kind in ("artist-files", "album-artist")
             and action == "remove"
@@ -406,14 +419,28 @@ class Context:
             ]
         return self._went[library]
 
-    def now(self, library: int, folder: str, job: int) -> str:
-        """The folder an album has by now that had this one after a job: through every new name
-        it was given since and that stands."""
+    def now(self, library: int, folder: str, job: int, by: int | None = None) -> str:
+        """The folder an album has now that had this one after a job, or had as another job was
+        made (by): through every new name it was given since and that stands, or stood then."""
         for number, old, new in self._renamed(library):
-            back = (old, None) in self.undone.get(number, {})
-            if number > job and old == folder and not back:
+            back = self.undone.get(number, {}).get((old, None))
+            stood = back is None or (by is not None and back.by >= by)
+            if number > job and (by is None or number < by) and old == folder and stood:
                 folder = new
         return folder
+
+    def back(self, job: int, subject: str, home: tuple[int, str] | None) -> str | None:
+        """When an album of a job was put back, if it was: with its folder whole, or by itself,
+        by the folder it had then. home: where the job left it, if several came out of one."""
+        put = self.undone.get(job, {})
+        if (whole := put.get((subject, None))) is not None:
+            return whole.when
+        for (folder, at), back in put.items():
+            if folder == subject and at is not None and home is not None:
+                then = (home[0], self.now(*home, job, back.by))
+                if at in (_home_key(_album(then)), _home_key(_album(home))):
+                    return back.when
+        return None
 
     def was(self, library: int, folder: str, job: int) -> _Named | None:
         """An album that isn't in the library any more, such as a copy that was deleted: where it
@@ -476,26 +503,19 @@ def _reason(unit: Unit) -> str | None:
     return said[0].upper() + said[1:] if said else None
 
 
-def _when(put: Mapping[tuple[str, str | None], str], subject: str, home: str | None) -> str | None:
-    """When an album of a job was put back, if it was: by itself, or with its folder whole."""
-    return put.get((subject, home)) or put.get((subject, None))
-
-
 def _apply_items(ctx: Context, job: dict[str, Any], units: list[Unit]) -> list[Item]:
     number, own = int(job["id"]), int(job["params"]["library"])
     source_for = (ctx.apply.libraries.found(own) or {}).get("source_for")
     open_ = set(ctx.apply.undo.folders(number))
     put = ctx.undone.get(number, {})
+    whens = {subject: back.when for (subject, _), back in put.items()}
     items: list[Item] = []
     for unit in units:
         state, folder = _state(unit), unit.subject
         if unit.groups == "array" or unit.loose == "object":
-            items += _mixed_items(ctx, job, unit, own, source_for, open_, put)
+            items += _mixed_items(ctx, job, unit, own, source_for, open_)
             continue
         went = _went(own, source_for, {"into": unit.into, "mode": unit.mode})
-        when = _when(put, folder, None) or next(
-            (w for (s, _), w in put.items() if s == folder), None
-        )
         items.append(
             Item(
                 key=_key(f=folder),
@@ -504,7 +524,7 @@ def _apply_items(ctx: Context, job: dict[str, Any], units: list[Unit]) -> list[I
                 original=(own, folder),
                 state=state,
                 can=folder in open_,
-                undone_at=when,
+                undone_at=whens.get(folder),
                 why=_reason(unit) if state != "written" else None,
             )
         )
@@ -518,7 +538,6 @@ def _mixed_items(
     own: int,
     source_for: int | None,
     open_: set[str],
-    put: Mapping[tuple[str, str | None], str],
 ) -> list[Item]:
     """What a mixed folder came to: each album of it, and its single songs as one, as they were
     asked for; where that wasn't kept, each place its songs went to."""
@@ -534,15 +553,24 @@ def _mixed_items(
             count = went or int(group.get("asked") or 0)
             state = "written" if went else "failed" if group.get("why") else "nothing"
             title = f"{count} single {'song' if count == 1 else 'songs'}" if songs else None
+            # Songs that went to several folders are told apart from the others of their folder
+            # only where there are no others.
+            alone = home is None and len(result["groups"]) == 1
             out.append(
                 Item(
-                    key=_key(f=folder, a=_album(home), g=None if home else group.get("key")),
+                    key=_key(
+                        f=folder,
+                        a=_album(home),
+                        g=None if home or alone else group.get("key"),
+                    ),
                     subject=folder,
                     home=home,
                     state=state,
-                    can=bool(home and lies(home)),
-                    undone_at=_when(put, folder, _home_key(_album(home))),
-                    why=None if state == "written" else (group.get("why") or _reason(unit)),
+                    can=folder in open_ if alone and went else bool(home and lies(home)),
+                    undone_at=ctx.back(number, folder, home),
+                    why=(ONLY_WHOLE if home is None and not alone and folder in open_ else None)
+                    if state == "written"
+                    else (group.get("why") or _reason(unit)),
                     title=title or group.get("title") or None,
                     artist=None if songs else group.get("artist"),
                     kind="songs" if songs else "album",
@@ -559,7 +587,7 @@ def _mixed_items(
                 subject=folder,
                 home=home,
                 can=lies(home),
-                undone_at=_when(put, folder, _home_key(_album(home))),
+                undone_at=ctx.back(number, folder, home),
             )
         )
     return out
@@ -598,7 +626,9 @@ def _artist_items(ctx: Context, job: dict[str, Any], units: list[Unit]) -> list[
             else:
                 with_library = {**found, "library": library, "mbid": mbid}
                 can = bool(artists_module._of_run(ctx.artists, with_library, number)[0])
-        when = put.get((f"#{found['id']}", None)) if found else None
+        when = None
+        if found and (back := put.get((f"#{found['id']}", None))) is not None:
+            when = back.when
         # With the artist's last album, as that was undone.
         if found and str(went := found["detail"].get(artists_module.WENT) or "") >= finished:
             when = max(when or "", str(went)) or None
@@ -703,19 +733,18 @@ def _titled(ctx: Context, job: dict[str, Any], item: Item) -> tuple[str, str | N
             name, picture = ctx.names.artist(int(job["params"]["library"]), item.mbid, item.title)
             return name, None, picture
         return str(item.title), item.artist, None
+    number = int(job["id"])
     for place in (item.home, item.original):
-        found = ctx.names.album(*place) if place else None
-        if found is None and place is not None:  # renamed since
-            there = (place[0], ctx.now(*place, int(job["id"])))
-            found = ctx.names.album(*there) if there != place else None
-        if found:
+        if place is None:
+            continue
+        # By the folder it has now: another album may have the one it was left in.
+        found = ctx.names.album(place[0], ctx.now(*place, number))
+        if found is not None:
             title, artist, cover = found
-            return (
-                item.title or title,
-                item.artist or artist or None,
-                cover if place == item.home else None,
-            )
-    if item.home is not None and (was := ctx.was(*item.home, int(job["id"]))) is not None:
+            return title, artist or item.artist, cover if place == item.home else None
+    if item.title:
+        return item.title, item.artist, None
+    if item.home is not None and (was := ctx.was(*item.home, number)) is not None:
         if was.said is not None:
             return was.said[0], was.said[1], None
         if was.home is not None and (found := ctx.names.album(*was.home)) is not None:
@@ -942,15 +971,20 @@ def _undoing(conn: sqlite3.Connection) -> Under:
     return Under(dict(by_job), dict(folders))
 
 
-def _mark_undoing(job: Mapping[str, Any], items: Sequence[Item], under: Under) -> None:
+def _mark_undoing(
+    ctx: Context, job: Mapping[str, Any], items: Sequence[Item], under: Under
+) -> None:
     """Which items an Undo is under way of, alone or with the whole action."""
     library = int(job["params"].get("library") or 0)
     for item in items:
         named = (
             item.number if item.kind == "artist" and job["kind"] == "artist-files" else item.subject
         )
-        for _, subjects, one in under.by_job.get(int(job["id"]), []):
-            if named in subjects and (one is None or one == _home_key(_album(item.home))):
+        for by, subjects, one in under.by_job.get(int(job["id"]), []):
+            if named in subjects and one is not None and item.home is not None:
+                then = (item.home[0], ctx.now(*item.home, int(job["id"]), by))
+                item.undoing |= one == _home_key(_album(then))
+            elif named in subjects and one is None:
                 item.undoing = True
         if job["kind"] == "album-artist" and item.subject in under.folders.get(library, ()):
             item.undoing = True
@@ -977,7 +1011,7 @@ def action_of(ctx: Context, row: tuple[Any, ...], undoing: Under) -> dict[str, A
         units = _units(ctx.jobs.conn, number)
         undoable = job["kind"] in _UNDOABLE
         items = items_of(ctx, job, units) if undoable else []
-        _mark_undoing(job, items, undoing)
+        _mark_undoing(ctx, job, items, undoing)
         icon = _icon(ctx, job)
         can = sum(1 for i in items if i.can)
         undone = [i for i in items if i.undone_at and not i.can]
@@ -1176,7 +1210,7 @@ async def show_action(request: web.Request) -> web.Response:
         job, _ = found
         ctx = _context(service, artists, int(job["id"]) - 1)
         items = items_of(ctx, job, _units(service.jobs.conn, int(job["id"])))
-        _mark_undoing(job, items, _undoing(service.jobs.conn))
+        _mark_undoing(ctx, job, items, _undoing(service.jobs.conn))
         shown = []
         for item in items[start : start + most]:
             title, artist, cover = _titled(ctx, job, item)
@@ -1270,6 +1304,18 @@ async def _work_out(
     return found
 
 
+def _album_now(
+    service: ApplyService, job: dict[str, Any], parts: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """One of the albums a job took out of a folder, by the folder it has now: another may have
+    the one it was left in."""
+    album = parts.get("a")
+    if album is None:
+        return None
+    at = (int(album["library"]), str(album["folder"]))
+    return _album(apply_module.album_now(service, job, str(parts["f"]), at))
+
+
 async def ask_undo(request: web.Request) -> web.Response:
     """What an Undo of an action, or of one album or artist of it, would do."""
     service = request.app[APPLY_KEY]
@@ -1291,7 +1337,8 @@ async def ask_undo(request: web.Request) -> web.Response:
             return refuse("nothing", artists_module.NOTHING_LEFT, 409)
         return web.json_response(_answer_for_artists(job, here, title))
     try:
-        answer = await apply_module.question(service, job, parts.get("f"), parts.get("a"))
+        album = await asyncio.to_thread(_album_now, service, job, parts)
+        answer = await apply_module.question(service, job, parts.get("f"), album)
     except CantUndo as cant:
         return refuse(cant.error, str(cant), cant.status)
     return web.json_response({**answer, "title": title or answer.get("title")})
@@ -1314,7 +1361,8 @@ async def undo_action(request: web.Request) -> web.Response:
     library = int(job["params"]["library"])
     if job["kind"] == "apply":
         kept = {"along": body["along"]} if "along" in body else {}
-        response = await apply_module.put_back(request, job, parts.get("f"), parts.get("a"), **kept)
+        album = await asyncio.to_thread(_album_now, service, job, parts)
+        response = await apply_module.put_back(request, job, parts.get("f"), album, **kept)
         if response.status == 202 and isinstance(response.body, bytes):
             made = json.loads(response.body)
             return web.json_response(
