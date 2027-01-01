@@ -61,7 +61,7 @@
     if (q.how === 'move') return `${who} ${one ? 'leaves' : 'leave'} the library and ${one ? 'goes' : 'go'} back to ${from}, with the tags and names ${one ? 'it' : 'they'} had there.`;
     if (q.how === 'sort') return `${many(files, 'file')} ${files === 1 ? 'goes' : 'go'} back to ${q.from ?? 'the folder they came out of'}, with the tags and names they had.`;
     if (q.how === 'aside') return `${files === 1 ? 'The copy' : 'The copies'} in quarantine ${files === 1 ? 'is' : 'are'} deleted: ${many(files, 'file')}. ${files === 1 ? 'The original stays' : 'The originals stay'} in ${q.from ?? 'the folder they came from'}.`;
-    if (q.how === 'artists') return `The pictures and biographies written for ${many(q.albums, 'artist')} are removed, and what was there before comes back.`;
+    if (q.how === 'artists') return `The pictures and biographies written for ${one ? (q.title ?? 'the artist') : many(q.albums, 'artist')} are removed, and what was there before comes back.`;
     const words = listed((q.what ?? []).map((w) => WORDS[w] ?? 'changes').filter((w, i, all) => all.indexOf(w) === i));
     // One album has one cover; all else is many.
     const cover = one && words === 'covers';
