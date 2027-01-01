@@ -51,7 +51,6 @@ def test_a_pass_within_a_pass_is_the_same_pass() -> None:
             one._marks(1)
         one._marks(1)
     assert len(reads) == 1
-    _ = _Library
 
 
 def test_keep_up_reads_the_marks_once_for_all_its_folders(monkeypatch: Any) -> None:

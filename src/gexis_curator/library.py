@@ -1395,9 +1395,10 @@ class Libraries:
 
     def landing(self, library: dict[str, Any]) -> dict[str, Any]:
         """The library whose settings written files follow (0023): its own, or for a watched
-        folder's albums, and for a folder a library's music comes from, that library's."""
+        folder's albums, and for a folder a library's music comes from, that library's: without
+        its counts, as it is asked for with every album written."""
         home = library.get("source_for") or library.get("watched_for")
-        return (self.get(int(home)) if home else None) or library
+        return (self.found(int(home)) if home else None) or library
 
     def inside(self, library: Mapping[str, Any], to: str) -> str:
         """A folder an album was moved or copied to, as the library it lands in names it: the

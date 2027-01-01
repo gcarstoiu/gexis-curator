@@ -252,10 +252,11 @@ class SortService:
     def ask(
         self,
         library: Mapping[str, Any],
-        specs: Mapping[str, tuple[Folder, Any]],
+        specs: Mapping[str, tuple[int, Any]],
         twins: Sequence[Twin] = (),
     ) -> int:
-        """A job that writes them, by their folders; each is on its way from here. Not a folder
+        """A job that writes them, by their folders, each with its proposal and what becomes of
+        its files (spec); each is on its way from here. Not a folder
         something came to since it was read, which has these on their way already or is no more
         to be sorted out; 0 where that is all of them. twins: why some groups stay, told with
         the rest: a folder's faults and its asked files are kept in one write, and the lists of
@@ -269,7 +270,7 @@ class SortService:
     def _ask(
         self,
         library: Mapping[str, Any],
-        specs: Mapping[str, tuple[Folder, Any]],
+        specs: Mapping[str, tuple[int, Any]],
         twins: Sequence[Twin],
     ) -> tuple[int, set[int]]:
         """ask, and the folders (by proposal) whose twins were told with what was asked."""
@@ -306,7 +307,7 @@ class SortService:
         }
         store = self.matches.proposals
         with whole(store.conn):
-            now = {folder: store.get(of.found["id"]) for folder, (of, _) in specs.items()}
+            now = {folder: store.get(number) for folder, (number, _) in specs.items()}
             specs = {f: s for f, s in specs.items() if self._still(now[f], going[f])}
             if not specs:
                 return 0, told
@@ -327,8 +328,8 @@ class SortService:
                 detail = {**found["detail"], "asked": asked, "faults": faults or None}
                 detail["after"] = {j: fs for j, fs in after.items() if fs} or None
                 store.set_state(found["id"], found["state"], _with_twins(detail, its))
-        for of, _ in specs.values():
-            self.book.refresh(of.found["id"])
+        for number, _ in specs.values():
+            self.book.refresh(number)
         return job, told
 
     def firsts(
@@ -1141,15 +1142,22 @@ async def show(request: web.Request) -> web.Response:
 
 
 def _asked(
-    service: SortService,
-    library: Mapping[str, Any],
-    specs: Mapping[str, tuple[Folder, Any]],
-    twins: Sequence[Twin] = (),
-) -> tuple[int, dict[str, Any]]:
-    """Folders' groups asked for, in a thread: the job, and what each folder's row says now."""
-    job = service.ask(library, specs, twins)
+    service: SortService, library: Mapping[str, Any], folder: str, number: int, spec: Any
+) -> tuple[int, Any]:
+    """A folder's groups asked for, in a thread: the job, and what the folder's row says now."""
+    job = service.ask(library, {folder: (number, spec)})
     known = service.matches.proposals.known
-    return job, {f: known(int(library["id"]), f).get("loose") for f in specs} if job else {}
+    return job, known(int(library["id"]), folder).get("loose") if job else None
+
+
+def _may_have(loose: Mapping[str, Any], what: str) -> bool:
+    """Whether a folder has something for a press over all of them, by its rows, which the press
+    was counted from; one whose rows don't say is looked at."""
+    if "piles" not in loose:
+        return True
+    if what == "albums":
+        return any(pile.get("whole", True) for pile in loose["piles"])
+    return bool((loose["loose"] or {}).get("ready"))
 
 
 def _with_twins(detail: Mapping[str, Any], twins: Sequence[Twin]) -> dict[str, Any]:
@@ -1229,8 +1237,10 @@ async def write(request: web.Request) -> web.Response:
         if now is None:
             return refuse("choice", OTHER, 409)
         return web.json_response({"job": None, "left": 0, "loose": now, "kept": kept})
-    job, loose = await asyncio.to_thread(_asked, service, library, {folder: (of, spec)})
-    return _started(request, job, 0, loose.get(folder), kept)
+    job, loose = await asyncio.to_thread(
+        _asked, service, library, folder, int(of.found["id"]), spec
+    )
+    return _started(request, job, 0, loose, kept)
 
 
 async def write_all(request: web.Request) -> web.Response:
@@ -1248,16 +1258,13 @@ async def write_all(request: web.Request) -> web.Response:
     left: list[str] = []
     twins: list[Twin] = []
 
-    def gather() -> dict[str, tuple[Folder, Any]]:
-        # The damage marks are read once for all the folders.
-        with service.book.one_pass():
-            return gathered()
-
-    def gathered() -> dict[str, tuple[Folder, Any]]:
-        out: dict[str, tuple[Folder, Any]] = {}
+    def gather() -> dict[str, tuple[int, Any]]:
+        out: dict[str, tuple[int, Any]] = {}
         held = service.apply.marks(library["id"]).whole
         seen: dict[str, tuple[str, str]] = {}
         for one in service.matches.proposals.loose(library["id"]):
+            if not _may_have(one["loose"], body["what"]):
+                continue
             found = service.matches.proposals.get(one["id"])
             if found is None or found["folder"] in held or not service.matches.is_loose(found):
                 continue
@@ -1271,18 +1278,25 @@ async def write_all(request: web.Request) -> web.Response:
             its = body.get("way") or says.get("way") or way
             spec = service.spec(library, of, rows, songs, its) if rows or songs else ""
             if isinstance(spec, dict):
-                out[str(found["folder"])] = (of, spec)
+                # Not the folder as it was worked out: hundreds of them are much to hold.
+                out[str(found["folder"])] = (int(found["id"]), spec)
             elif spec:
                 left.append(spec)
         return out
 
-    specs = await asyncio.to_thread(gather)
-    if not specs:
-        if twins:
-            await asyncio.to_thread(service.told_twins, twins)
+    def ask() -> int | None:
+        """The job; None where nothing goes."""
+        # What holds for all the folders is read once.
+        with service.book.one_pass():
+            if specs := gather():
+                return service.ask(library, specs, twins)
+            service.told_twins(twins)
+            return None
+
+    job = await asyncio.to_thread(ask)
+    if job is None:
         why = left[0] if left else "nothing there can go now. Reload the page."
         return refuse("edition" if left else "nothing", why, 409)
-    job, _ = await asyncio.to_thread(_asked, service, library, specs, twins)
     return _started(request, job, len(left), same=len(twins))
 
 
