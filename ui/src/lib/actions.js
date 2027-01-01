@@ -18,11 +18,12 @@ export const PATHS = {
   health: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/><path d="M7 12.6h2.6l1.4-2.4 2 4 1.3-1.6H17"/>',
   move: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M8 13.2h7.5M12.7 10.4l2.8 2.8-2.8 2.8"/>',
   apply: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
+  edit: '<path d="M4 20l1-4.2L16.2 4.6a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19z"/><path d="M14.3 6.6l3.1 3.1"/>',
   dupes: '<rect x="8" y="8" width="12.5" height="12.5" rx="2.5"/><path d="M16 8V5.5a2 2 0 0 0-2-2H5.5a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2H8"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.3-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4l1.7-2"/><path d="M20 20v-5h-5"/>',
 };
 /** @type {Record<string, string>} */
-export const COLOR = { check: '#8fc4d8', identify: '#7ed6bc', rename: '#c8a2d8', covers: '#f2a48f', artists: '#e8a0b4', lyrics: '#9fb4e8', sound: '#8fd9a8', clean: '#e0a758', health: '#8fd6b0', move: '#8fc4d8', apply: '#7ed6bc', dupes: '#a9d4e8', refresh: '#b5d18a' };
+export const COLOR = { check: '#8fc4d8', identify: '#7ed6bc', rename: '#c8a2d8', covers: '#f2a48f', artists: '#e8a0b4', lyrics: '#9fb4e8', sound: '#8fd9a8', clean: '#e0a758', health: '#8fd6b0', move: '#8fc4d8', apply: '#7ed6bc', dupes: '#a9d4e8', edit: '#7ed6bc', refresh: '#b5d18a' };
 
 /** id, name, what an album that could use it lacks. */
 export const ACTIONS = /** @type {const} */ ([
