@@ -520,7 +520,7 @@
   {#if lib.jobsLoaded && !sections.length}
     <section class="cq-card">
       <h2 class="cq-h2">Nothing runs now</h2>
-      <p class="cq-hint" style="margin: 0;">Checks, identifying, look-ups and writing show here while they run.{#if groups.done[0]}{' '}The last one, {groupTitle(groups.done[0])}, ended {endedSays(groups.done[0])}. It is in History.{/if}</p>
+      <p class="cq-hint" style="margin: 0;">Checks, identifying, look-ups and writing show here while they run.{#if groups.done[0]}{' '}The last one, {groupTitle(groups.done[0])}, ended {endedSays(groups.done[0])}.{/if} What was done is in History.</p>
     </section>
   {/if}
 
