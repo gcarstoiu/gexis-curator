@@ -239,10 +239,10 @@ class DamageService:
     def albums(self, library: int) -> dict[str, Damaged]:
         """The albums with damaged files, by folder; worked out again only once something of it
         changed, and the files looked at again only once they did."""
-        stamp = self.stamp(library)
+        read = self._read(library)
+        stamp = f"{read}#{self._said}"
         kept = self._kept.get(library)
         if kept is None or kept[0] != stamp:
-            read = self._read(library)
             files = self._files.get(library)
             if files is None or files[0] != read:
                 files = self._files[library] = (read, self._found(library))

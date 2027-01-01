@@ -22,6 +22,7 @@ put back by an Undo was in it still, and was never shown again."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -29,7 +30,7 @@ import os
 import threading
 import time
 import zlib
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -121,6 +122,31 @@ class LooseBook:
     # Held for a change of _plans or _folders and never while a folder is worked out: the list,
     # a folder's screen and a job each ask from a thread of their own.
     _kept: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    # While a pass over many folders goes on in a thread, the damage marks as they were read at
+    # its start, by library: read once, not once for each of the folders.
+    _pass: threading.local = field(default_factory=threading.local, repr=False)
+
+    @contextlib.contextmanager
+    def one_pass(self) -> Iterator[None]:
+        """Within it, the damage marks and what a library has are read once, for every folder this
+        thread works out (keep_up, and what asks for all the folders at once)."""
+        outer = getattr(self._pass, "marks", None)
+        if outer is None:
+            self._pass.marks, self._pass.there = {}, {}
+        try:
+            yield
+        finally:
+            if outer is None:
+                self._pass.marks = self._pass.there = None
+
+    def _marks(self, library: int) -> Marks:
+        """The damage marks of a library, as read when this thread's pass began, if one goes on."""
+        kept: dict[int, Marks] | None = getattr(self._pass, "marks", None)
+        if kept is None:
+            return self.marks(library)
+        if library not in kept:
+            kept[library] = self.marks(library)
+        return kept[library]
 
     # What the library has ------------------------------------------------------------------
 
@@ -133,6 +159,18 @@ class LooseBook:
         kept = self._shelves.get(number)
         if not fresh:
             return kept or _Library("", {}, [])
+        # Within a pass what the library has is looked at once (its mark is read for it).
+        once: dict[int, _Library] | None = getattr(self._pass, "there", None)
+        if once is not None and number in once:
+            return once[number]
+        found = self._read_there(library, home, number, kept)
+        if once is not None:
+            once[number] = found
+        return found
+
+    def _read_there(
+        self, library: Mapping[str, Any], home: int, number: int, kept: _Library | None
+    ) -> _Library:
         mark = f"{self.libraries.summed(home)}|{self.proposals.counts(home)[1]}"
         began = time.monotonic()
         if kept is not None and (kept.mark == mark or self._soon(kept, began)):
@@ -320,7 +358,7 @@ class LooseBook:
         if library is None:
             return None
         home = home or self._there(library, fresh)
-        marked = self.marks(number).of(name)
+        marked = self._marks(number).of(name)
         made = self._made_of(found, detail, library, home, marked)
         with self._kept:
             kept = self._folders.get(int(found["id"]))
@@ -507,7 +545,7 @@ class LooseBook:
         home = home or self._there(library, fresh)
         have = sorted((r, *sorted(home.shelf[r])) for r in home.shelf.keys() & heard)
         miss = sorted(home.missing.intersection(heard))
-        hurt = sorted(self.marks(int(library["id"])).of(folder))
+        hurt = sorted(self._marks(int(library["id"])).of(folder))
         here = self.libraries.signature(int(library["id"]), folder)
         marks = [zlib.crc32(repr(each).encode()) for each in (have, miss, hurt, here)]
         return [FORM, *marks, *self.limits(int(library["id"]))]
@@ -653,7 +691,7 @@ class LooseBook:
         """Every folder's rows as they are to be now, told once when all are done."""
         # What the library has is read once for all the folders, not after each that is put right.
         home = self._there(library, True)
-        with self.proposals.together():
+        with self.one_pass(), self.proposals.together():
             for number in self.stale(library, home):
                 self.refresh(number, fresh=True, home=home)
 
