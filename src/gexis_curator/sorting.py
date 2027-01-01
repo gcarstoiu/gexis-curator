@@ -1000,7 +1000,11 @@ def _opened(service: SortService, library: dict[str, Any], of: Folder, pile: Pil
         return {**out, "chosen": HOME, "own": None, "folder": home["folder"], "tracks": listed}
     out["own"] = their_own(of.each, pile)
     if pile.kind == OWN:
-        songs = [{**_goes(of, n, key), "asis": False} for n, key in pile.own.items()]
+        # With the second files of each, which stay.
+        songs = [
+            {**_goes(of, n, key), "asis": False, "twice": _seconds(pile, n)}
+            for n, key in pile.own.items()
+        ]
         songs.sort(key=lambda s: natural(s["file"]))
         go = [s["file"] for s in songs if s["to"] != STAY]
         out["mark"] = marked_songs(of, go, ALBUMS)

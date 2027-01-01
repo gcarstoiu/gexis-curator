@@ -23,7 +23,7 @@ import { laterLines, leftLines } from './applying.svelte.js';
 /** What became of a group a job was to write: why is said where not all of it went.
  * @typedef {{ job: number, key: string, kind: string, title: string | null, artist: string | null, asked: number, went: number, to: string | null, why: string | null }} Came */
 /** A single song: where it goes, if anywhere of its own (to), and the albums it is on.
- * @typedef {{ file: string, title: string | null, artist: string | null, album?: string | null, found?: boolean, asis?: boolean, to?: 'stay' | [Way, string] | null, albums?: { album: string, title: string, year: number | null }[], stray?: boolean, score?: number | null, against?: { sound: string, tags: string } | null }} Song */
+ * @typedef {{ file: string, title: string | null, artist: string | null, album?: string | null, found?: boolean, asis?: boolean, twice?: string[], to?: 'stay' | [Way, string] | null, albums?: { album: string, title: string, year: number | null }[], stray?: boolean, score?: number | null, against?: { sound: string, tags: string } | null }} Song */
 /** mark: the songs as they are shown, for what is asked of them.
  * @typedef {{ way: Way, mark: number, name: string, songs: Song[], look: Song[] }} Singles */
 /** @typedef {{ album: string, title: string, artist: string, year: number | null, type: string | null, has: number }} Card */

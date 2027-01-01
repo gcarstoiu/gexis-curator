@@ -415,6 +415,25 @@ async def test_each_song_of_a_group_can_go_to_its_own_album(
     assert (said["kind"], said["rest"]) == ("album", [])
 
 
+async def test_the_second_file_of_a_song_is_listed_beside_it_where_each_goes_to_its_own_album(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """It stays in the folder, and was counted in the group and shown nowhere."""
+    away = await begun(aiohttp_client, tmp_path)
+    store, number = away.client.app[MATCH_KEY].proposals, (await away.row())["proposal"]
+    each = store.found(number)
+    assert each is not None
+    each["files"]["2.mp3"]["recordings"] = each["files"]["1.mp3"]["recordings"]
+    store.keep_found(number, each)
+    away.client.app[SORT_KEY].book.refresh(number)
+    said = await away.choose("Whole", album="own")
+    assert [(s["file"], s["twice"]) for s in said["songs"]] == [
+        ("0.mp3", []),
+        ("1.mp3", ["2.mp3"]),
+    ]
+    assert said["files"] == 3
+
+
 async def test_what_is_asked_of_a_group_is_checked(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:

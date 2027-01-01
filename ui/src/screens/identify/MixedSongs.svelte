@@ -133,7 +133,7 @@
   {#each songs.slice(0, Math.max(0, cap - look.length)) as s (s.file)}
     <div class="ms-song">
       {@render name(s.file)}
-      <div>{s.asis ? 'Not recognised' : (s.title ?? s.file)}<small>{s.asis ? 'Goes as it is, with the tags it has' : (s.artist ?? '')}</small></div>
+      <div>{s.asis ? 'Not recognised' : (s.title ?? s.file)}<small>{s.asis ? 'Goes as it is, with the tags it has' : (s.artist ?? '')}</small>{#each s.twice ?? [] as f (f)}<small>Second copy, stays: {f}</small>{/each}</div>
       <div class="ms-acts">
         {#if s.asis}<button type="button" class="cq-btn cq-btn--ghost" disabled={busy} aria-label="Undo: {s.file} goes as it is" onclick={() => told([s.file], { as: null })}>Undo</button>
         {:else}
