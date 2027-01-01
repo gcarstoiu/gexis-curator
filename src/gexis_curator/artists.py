@@ -1042,6 +1042,32 @@ def _aside(here: Path, names: Sequence[str]) -> Iterator[None]:
         hidden.unlink()
 
 
+def left_half_way(service: ArtistService, job: Mapping[str, Any], subject: str) -> None:
+    """What a write of an artist's files that was given up on half way left hidden in the folder:
+    a file half written goes; one of the user's own that had made room has its name again, unless
+    what it made room for is there, and it is kept for Put back (replaced)."""
+    from .writing import beside, gone
+
+    folder, given = subject, list[dict[str, Any]]()
+    if job["kind"] == "artist-files":
+        detail = (service.artists.get(int(subject)) or {}).get("detail") or {}
+        folder, given = str(detail.get("written_in") or ""), detail.get("replaced") or []
+    here = service.root(int(job["params"]["library"])) / folder
+    if not folder or not here.is_dir():
+        return
+    for name in FILES:
+        gone(beside(here / name))
+    for hidden in sorted(here.glob(".own-*.curator-new")):
+        name = hidden.name.removeprefix(".own-").removesuffix(".curator-new")
+        if not os.path.lexists(here / name):
+            hidden.rename(here / name)
+        elif any(
+            _same(hidden, str(f["sha256"])) and _same(service.staging / f["kept"], str(f["sha256"]))
+            for f in given
+        ):
+            gone(hidden)
+
+
 def _removed(here: Path, earlier: Sequence[Mapping[str, Any]]) -> tuple[list[str], list[str]]:
     """Remove the files the curator wrote into a folder, each only while still as written."""
     removed, kept = [], []

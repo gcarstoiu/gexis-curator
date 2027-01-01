@@ -535,7 +535,7 @@ SCENES = pytest.mark.parametrize("scene", [a_copy, a_move, a_use], ids=lambda s:
 
 def kept(c: Curator, job: int) -> dict[str, Any]:
     """What an Undo's only unit has kept with it until it is done."""
-    return c.jobs.goes_first(job, 0)
+    return c.jobs.kept_with(job, 0)
 
 
 async def until(c: Curator, job: int, n: int) -> None:
@@ -1391,7 +1391,7 @@ def test_what_went_along_is_told_though_the_album_itself_failed(tmp_path: Path) 
     jobs = jobs_module.Jobs(open_database(tmp_path / "curator.db"))
     undo = jobs.add("1:you", "undo", ["tide", "ebb"], {"library": 1, "of": 1, "along": 5})
     jobs.may_go_first(undo, {"tide": [[2, "tide", None], [3, "tide", None]]}, 7)
-    assert jobs.along(undo) == 7 and jobs.goes_first(undo, 1) == {}
+    assert jobs.along(undo) == 7 and jobs.kept_with(undo, 1) == {}
     edit, lyrics = ({"job": n, "library": 1, "folder": "tide"} for n in (2, 3))
     jobs.begins_first(undo, 0, lyrics)
     assert jobs.undoing_first() == {3}

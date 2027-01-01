@@ -300,6 +300,7 @@ def _queue(
         scheduler.coming, scheduler.unwritten = app[ONE_KEY].coming, app[ONE_KEY].unwritten
         letting = letting_go.LettingGo(app[APPLY_KEY], app[artists.ARTISTS_KEY])
         scheduler.let_go = partial(letting.of, scheduler)
+        scheduler.give_up = partial(letting.given_up, scheduler)
         scheduler.finished.append(letting.ended)
         scheduler.stopped.append(letting.ended)
         scheduler.missing = partial(letting_go.missing, app[JOBS_KEY], app[SERVICE_KEY].libraries)
@@ -579,6 +580,7 @@ def create_app(
         "undo.starting": undo.starting,
         "undo.across": undo.across,
         "undo.going": undo.going,
+        "undo.making": undo.making,
         "undo.coming": undo.coming,
         "undo.came": undo.came,
         "undo.moved_on": undo.moved_on,

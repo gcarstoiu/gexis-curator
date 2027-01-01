@@ -1029,7 +1029,9 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         if records and since(service, job, [folder])[folder].later:
             # None that takes the album lets another in; a cover chosen by hand doesn't.
             return {"written_on": True}
-        begun = {"begun": records, "images": images} if records else {}
+        begun: dict[str, Any] = {"begun": records, "images": images} if records else {}
+        if (making := service.jobs.making(job["id"], folder)) is not None:
+            begun["making"] = making  # and what was being copied has no record yet
         out = {**prepared(job, folder), **begun}
         if out.get("mode") in ("copy", "move"):
             # Into another folder, which is to be there: not its mount point alone (away.py).
@@ -1854,12 +1856,12 @@ def _unsorted(
         else:
             service.libraries.left(there, to, [])
         if (there, to) != at:
-            _given_back(service, there, to)
+            given_back(service, there, to)
     # One that a version before decision 0128 moved went with its songs.
     found = service.proposals.find(library, folder) or service.proposals.find(*at)
     if at != (library, folder):
         if found is None or int(found["library"]) == library:
-            _given_back(service, *at)
+            given_back(service, *at)
         elif not service.libraries.filled(*at):
             service.libraries.hint(*at, "loose", False)
     for read in detail.get("read") or []:
@@ -1975,7 +1977,7 @@ def _came_without(
     return out, again
 
 
-def _given_back(service: ApplyService, library: int, folder: str) -> None:
+def given_back(service: ApplyService, library: int, folder: str) -> None:
     """A folder of the library's that songs were taken out of again by an Undo: what made it goes
     with the last of them; an album that got one is as it was, without it."""
     theirs = service.proposals.find(library, folder)
@@ -2381,6 +2383,12 @@ def undo_hooks(service: ApplyService) -> Hooks:
             else:
                 came = _put_back(service, job, folder, detail)
             _cover_as_it_was(service, library, now, service.jobs.result(of, folder) or {}, came)
+            if detail.get("stopped") and came["state"] != "undone":
+                # Given up on half way: why, for all of it, and whether any of it is back.
+                ids = (job["params"].get("album") or {}).get("records")
+                some = service.undo.begun_back(of, folder, ids)
+                state = "partly undone" if some else "not undone"
+                came = {**came, "state": state, "left": [detail["stopped"]]}
             if "goes_with" in job and came["state"] in BACK:
                 notes = [f"{job['called']}: {n}" for n in (*came["left"], *came.get("said", []))]
                 service.jobs.went_first(job["id"], job["unit"], _told_of(job["goes_with"]), notes)
@@ -2456,7 +2464,7 @@ def _next_first(
         return None
     only = part_of(job["params"])
     with at_once(service.proposals.conn):
-        kept = service.jobs.goes_first(int(job["id"]), int(job["unit"]))
+        kept = service.jobs.kept_with(int(job["id"]), int(job["unit"]))
         way = _Way.of(service, 1)
         each = way.first(of, folder, only)
         ahead = list(each) if not went else list(islice(each, 1))

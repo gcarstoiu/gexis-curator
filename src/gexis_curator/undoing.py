@@ -129,6 +129,28 @@ def _quickly(path: Path) -> tuple[Any, ...]:
         os.close(fd)
 
 
+def begun_of(hidden: Path, original: Path) -> bool:
+    """Whether a file that a stop left is a copy of this one, all of it or as far as it got."""
+    try:
+        if 0 < original.stat().st_size >= hidden.stat().st_size and _begins(hidden, original):
+            return True
+        if not is_music(original) or _quickly(hidden) != _quickly(original):
+            return False
+        read = Read()
+        return read.music(hidden) == read.music(original)
+    except OSError:
+        return False
+
+
+def _begins(one: Path, other: Path) -> bool:
+    """Whether a file is the beginning of another, or the same."""
+    with one.open("rb") as f, other.open("rb") as g:
+        while chunk := f.read(writing.CHUNK):
+            if chunk != g.read(len(chunk)):
+                return False
+    return True
+
+
 class Read:
     """The files read whole, so that none is read twice, as long as nobody writes to it."""
 

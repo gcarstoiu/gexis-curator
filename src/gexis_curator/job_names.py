@@ -41,6 +41,11 @@ _UNITS = {
 }
 
 
+def unit_of(kind: str) -> str:
+    """What one unit of a kind of job is about: an album, a folder, an artist, a file."""
+    return {"report": "report"}.get(kind) or _UNITS.get(kind, "album")
+
+
 def ordered(what: Iterable[str]) -> list[str]:
     """What a job writes, each once, in the order its name says them."""
     named = set(what)

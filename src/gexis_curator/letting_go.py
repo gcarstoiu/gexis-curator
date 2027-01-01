@@ -15,23 +15,23 @@ import contextlib
 import json
 import logging
 import os
-from collections.abc import Coroutine, Iterable, Mapping
+from collections.abc import Coroutine, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
 
-from .apply import ApplyService, copied_from, since
-from .artists import BACK, ArtistService, settled_now
+from .apply import ApplyService, copied_from, given_back, since
+from .artists import BACK, ArtistService, left_half_way, settled_now
 from .away import away, says
 from .db import whole
 from .editing import restore
-from .jobs import LOOK_AGAIN, Jobs, Scheduler
+from .jobs import LOOK_AGAIN, Away, Jobs, Scheduler, given_up
 from .library import Libraries
 from .one_go import BUSY, HELD_BY
 from .proposals import found_again
-from .trouble import troubled
+from .trouble import Trouble, troubled
 from .writing import is_temp
 
 log = logging.getLogger(__name__)
@@ -43,8 +43,17 @@ STEP = 200
 AFTER = 3
 # How often putting an album back is tried where not all of it goes back.
 TRIES = 3
+# How long an album that is given up on waits for other jobs to be done in the folders it was on
+# its way into (seconds).
+PATIENCE = 60.0
 CANCELLED = "the job that was to write it was cancelled"
 CUT_SHORT = "the curator stopped before it was written"
+# Of an Undo given up on: why a file isn't back, and what holds of the album.
+STOPPED_AT = "the system stopped the curator while it was on them"
+HALF_BACK = (
+    "What was put back of it stays so, and the rest is as it was. Undo is still offered, and does "
+    "the rest."
+)
 
 
 def missing(
@@ -398,13 +407,15 @@ class LettingGo:
     # An album cut off half way ─────────────────────────────────────────────────
 
     def _half(self, job: int, folders: Iterable[str]) -> set[str]:
-        """Which of a job's albums it had begun to write."""
+        """Which of a job's albums it had begun to write: by what it did, or was copying."""
         begun = {
             str(row[0])
             for row in self.jobs.conn.execute(
                 "SELECT DISTINCT folder FROM undo WHERE job_id = ?"
-                " AND state IN ('kept', 'written')",
-                (job,),
+                " AND state IN ('kept', 'written') UNION SELECT subject FROM units"
+                " WHERE job_id = ? AND state = 'pending' AND result IS NOT NULL"
+                " AND json_type(result, '$.making') IS NOT NULL",
+                (job, job),
             )
         }
         return begun & set(folders)
@@ -419,6 +430,11 @@ class LettingGo:
             " JOIN undo r ON r.job_id = j.id AND r.folder = n.subject"
             " AND r.state IN ('kept', 'written')"
             " WHERE j.state = 'cancelled' AND j.kind = 'apply'"
+            # Or it was copying the first of its files.
+            " UNION SELECT j.id, json_extract(j.params, '$.library'), n.subject FROM jobs j"
+            " JOIN units n ON n.job_id = j.id AND n.state = 'pending' AND n.result IS NOT NULL"
+            " WHERE j.state = 'cancelled' AND j.kind = 'apply'"
+            " AND json_type(n.result, '$.making') IS NOT NULL"
         ).fetchall()
         return [
             (int(job), int(library), str(folder))
@@ -476,27 +492,15 @@ class LettingGo:
             self._artist(number)
 
     async def _back(self, scheduler: Scheduler, job: int, library: int, folder: str) -> None:
-        libraries, undo = self.service.libraries, self.service.undo
         tries = 0
         while True:
             if not await self._there(scheduler, library, job, folder):
                 return
-            if (home := libraries.found(library)) is None:
+            if self.service.libraries.found(library) is None:
                 return
-            folders = [folder, *(libraries.discs(library).get(folder) or [])]
-            records, images = undo.records(job, folder)
-            into = libraries.landing(home)
-            on = _on(self.jobs, {"kind": "apply", "id": job}, folder)
-            roots = [(one["folder"], _holds(libraries, one, on)) for one in (home, into)]
-            params = {"records": records, "images": images, "root": home["folder"], "roots": roots}
-            params["cut_off"] = True
-            if any(r["action"] == "copy" for r in records):
-                params["copied"] = copied_from(self.service, home, job, folder)
             scheduler.current[job] = [folder]  # it is written to, as by the job itself
             try:
-                outcome, detail, _asked = await scheduler.ask(
-                    f"{library}:back", "undo", folder, {**params, "read": folders}
-                )
+                outcome, detail = await self._once(scheduler, job, library, folder)
             finally:
                 scheduler.current.pop(job, None)
             if scheduler.gone(str(library)):
@@ -517,22 +521,12 @@ class LettingGo:
         if outcome != "done":
             raise RuntimeError(str(detail))
         scheduler.current[job] = [folder]  # until its library has it as it is now
-        undo.marked(detail["results"])
-        paths = [p for r in records for p in (r["path_before"], r["path_after"]) if p]
-        await asyncio.to_thread(_cleared, {Path(p).parent for p in paths})
-        seen = libraries.signature(library, folder)
-        for read in detail.get("read") or []:
-            if read["files"]:
-                libraries.keep(library, read["folder"], read["files"])
+        left = await self._kept_as_back(job, library, folder, detail)
         found = self.service.proposals.find(library, folder)
-        if found is not None and found["detail"].get("seen") == seen:
-            # The curator's own writing is no change a later match should take it again for.
-            now = {**found["detail"], "seen": libraries.signature(library, folder)}
-            self.service.proposals.set_state(found["id"], found["state"], now)
         if found is not None and found["state"] in (*BUSY, "edited"):
             self._album(library, folder, job)
-        left = [r["note"] for r in detail["results"] if r["outcome"] != "undone"]
-        left += [detail["stays"]] if detail.get("stays") else []
+        if not left:
+            self.jobs.made(job, folder)
         log.log(
             logging.WARNING if left else logging.INFO,
             "Job %d was cancelled half way through an album: %s",
@@ -540,3 +534,145 @@ class LettingGo:
             f"put back in part: {' '.join(map(str, left))}" if left else "put back as it was",
             extra={"job": job, "library": library, "names": [folder]},
         )
+
+    async def _once(
+        self, scheduler: Scheduler, job: int, library: int, folder: str
+    ) -> tuple[str, Any]:
+        """What was written of an album half way put back by a worker of its own: tried once."""
+        libraries, undo = self.service.libraries, self.service.undo
+        home = libraries.found(library)
+        assert home is not None
+        folders = [folder, *(libraries.discs(library).get(folder) or [])]
+        records, images = undo.records(job, folder)
+        into = libraries.landing(home)
+        on = _on(self.jobs, {"kind": "apply", "id": job}, folder)
+        roots = [(one["folder"], _holds(libraries, one, on)) for one in (home, into)]
+        params = {"records": records, "images": images, "root": home["folder"], "roots": roots}
+        params |= {"cut_off": True, "making": self.jobs.making(job, folder), "read": folders}
+        if any(r["action"] == "copy" for r in records):
+            params["copied"] = copied_from(self.service, home, job, folder)
+        outcome, detail, _asked = await scheduler.ask(f"{library}:back", "undo", folder, params)
+        return outcome, detail
+
+    async def _kept_as_back(
+        self, job: int, library: int, folder: str, detail: Mapping[str, Any]
+    ) -> list[str]:
+        """What is known of an album once what was written of it is back, or as far as it is: its
+        records, and the index, also of the folders it was on its way into. What isn't back."""
+        libraries, undo = self.service.libraries, self.service.undo
+        records = undo.bare(job, folder)
+        undo.marked(detail["results"])
+        if self.jobs.making(job, folder) is None and any(r["action"] == "copy" for r in records):
+            # Of a version that didn't note what was being copied.
+            paths = [p for r in records for p in (r["path_before"], r["path_after"]) if p]
+            await asyncio.to_thread(_cleared, {Path(p).parent for p in paths})
+        seen = libraries.signature(library, folder)
+        for read in detail.get("read") or []:
+            if read["files"]:
+                libraries.keep(library, read["folder"], read["files"])
+        for went in detail.get("went") or []:
+            # A check in between may have read what was there of it.
+            place = self.service.trail().named(str(went["at"]))
+            if place is not None and place[1] in libraries.folders(place[0]):
+                libraries.left(*place, went["files"])
+                given_back(self.service, *place)
+        found = self.service.proposals.find(library, folder)
+        if found is not None and found["detail"].get("seen") == seen:
+            # The curator's own writing is no change a later match should take it again for.
+            now = {**found["detail"], "seen": libraries.signature(library, folder)}
+            self.service.proposals.set_state(found["id"], found["state"], now)
+        left = [r["note"] for r in detail["results"] if r["outcome"] != "undone"]
+        return [*map(str, left), *([detail["stays"]] if detail.get("stays") else [])]
+
+    # A unit whose worker the system stopped each time ─────────────────────────
+
+    async def given_up(
+        self, scheduler: Scheduler, job: dict[str, Any], subject: str
+    ) -> tuple[str, Any]:
+        """What is done for a unit that isn't tried again, and what it comes to: an album is put
+        back as it was, and its job goes on with the next; of an Undo it is told how far it is."""
+        kind, said = job["kind"], given_up(job)
+        if kind == "apply":
+            return "done", {
+                "state": "failed",
+                "code": "stopped",
+                **await self._unwritten(scheduler, job, subject, said),
+            }
+        if kind == "undo" and not job["params"].get("look"):
+            return await self._half_undone(scheduler, job, subject)
+        if kind in ("artist-files", "album-artist"):
+            await asyncio.to_thread(left_half_way, self.artists, job, subject)
+        return "failed", said
+
+    async def _unwritten(
+        self, scheduler: Scheduler, job: dict[str, Any], folder: str, said: str
+    ) -> dict[str, Any]:
+        """An album that isn't to be written any more, put back: why, and whether some stayed."""
+        number, library = int(job["id"]), int(job["params"]["library"])
+        if "unit" in job:
+            # A stop meanwhile, or a folder that is away, and this is done first after it.
+            self.jobs.gives_up(number, int(job["unit"]))
+        if self._written_since(number, folder):
+            why = "Another job wrote to it since, so what was written of it stays. In its Changes,"
+            return {"reason": f"{said} {why} undo that one first and then this one.", "part": True}
+        making = self.jobs.making(number, folder) or []
+        if not self.service.undo.can(number, folder) and not making:
+            return {"reason": f"{said} Nothing of it was written."}
+        tries = 0
+        async with scheduler.holds(number, self._on_its_way(number, folder, making), PATIENCE):
+            while True:
+                outcome, detail = await self._once(scheduler, number, library, folder)
+                if scheduler.gone(str(library)):
+                    return {"reason": said}
+                if (trouble := troubled(detail)) is not None:
+                    raise Trouble(trouble)
+                # What was written lies there: its folder isn't one that is yet to be made.
+                back = {"id": number, "kind": "undo", "library": job["library"], "subject": folder}
+                back["params"] = {"library": library, "of": number}
+                if await asyncio.to_thread(missing, self.jobs, self.service.libraries, back):
+                    scheduler.waits_for(number, back)
+                    raise Away
+                tries += 1
+                whole = outcome == "done" and not detail.get("stays")
+                whole = whole and all(r["outcome"] == "undone" for r in detail["results"])
+                if whole or tries >= TRIES or detail.get("only_copy"):
+                    break
+                await asyncio.sleep(1)
+            if outcome != "done":
+                raise RuntimeError(str(detail))
+            left = await self._kept_as_back(number, library, folder, detail)
+        if whole:
+            return {"reason": f"{said} What was written of it was put back."}
+        why = " ".join(dict.fromkeys(filter(None, left))).rstrip(".") or "no reason was given"
+        stays = "Some of its files couldn’t be put back"
+        again = "Undo, in the album’s Changes, tries that again."
+        return {"reason": f"{said} {stays}: {why}. {again}", "part": True}
+
+    def _on_its_way(
+        self, job: int, folder: str, making: Iterable[Sequence[str]]
+    ) -> set[tuple[str, str]]:
+        """The folders an album was being written into, by library."""
+        trail, paths = self.service.trail(), [str(place) for place, *_ in making]
+        for record in self.service.undo.outline(job, folder):
+            if record["action"] != "folder":
+                paths.append(str(record["after"] or record["before"]))
+        places = {trail.named(at) for at in {os.path.dirname(path) for path in paths}}
+        return {(str(place[0]), place[1]) for place in places if place is not None}
+
+    async def _half_undone(
+        self, scheduler: Scheduler, job: dict[str, Any], folder: str
+    ) -> tuple[str, Any]:
+        """An Undo given up on half way: what is back is told by the files, as the Undo itself
+        would, and the rest is for another one. By a worker that changes nothing but the hidden
+        files left."""
+        hooks = scheduler.hooks["undo"]
+        assert hooks.prepare is not None
+        for _ in range(TRIES):
+            given = {**job["params"], **hooks.prepare(job, folder), "stopped": STOPPED_AT}
+            queue = f"{str(job['library']).split(':')[0]}:back"
+            outcome, detail, _asked = await scheduler.ask(queue, "undo", folder, given)
+            if outcome == "done" or scheduler.gone(str(job["library"])):
+                break
+        if outcome != "done":
+            return "failed", f"{given_up(job)} {HALF_BACK}"
+        return "done", {**detail, "stopped": f"{given_up(job)} {HALF_BACK}"}

@@ -196,6 +196,21 @@ class UndoStore:
         leave it half way, which is to be put right, not taken for someone else's change."""
         self.mark(record, "kept")
 
+    def making(self, given: dict[str, Any]) -> None:
+        """Where a worker is about to copy files of an album to, each with what it is of: kept
+        with the job's unit for as long as that isn't done (Jobs.kept_with). Until a file is there
+        whole it has a hidden name, and no record. first: those told of before are all there."""
+        whose = (given["job"], given["folder"])
+        row = self.conn.execute(
+            "SELECT result FROM units WHERE job_id = ? AND subject = ? AND state = 'pending'", whose
+        ).fetchone()
+        kept = json.loads(row[0]) if row and row[0] else {}
+        before = [] if given.get("first") else kept.get("making") or []
+        self.conn.execute(
+            "UPDATE units SET result = ? WHERE job_id = ? AND subject = ? AND state = 'pending'",
+            (json.dumps({**kept, "making": [*before, *given["files"]]}), *whose),
+        )
+
     def going(self, records: list[int]) -> None:
         """The files these say were made are about to be deleted, one after the other."""
         with whole(self.conn):
