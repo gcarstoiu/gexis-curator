@@ -163,14 +163,18 @@ async def test_a_file_an_undo_brought_back_is_no_later_change(curator: Curator) 
     copy = await curator.write(1, "tide", album={"genre": "Folk"})
     cover = await curator.cover(2, "tide")
     rename = await curator.write(2, "tide", rename=True)
+    edit = await curator.write(2, "Band/2001 - Tide", album={"album": "High Tide"})
+    again = await curator.write(2, "Band/2001 - Tide", rename=True)
     old = {k: v for k, v in snapshot(curator.music).items() if k.startswith("old/")}
     curator = await curator.again(undo="slow_undo")
     first, then = await curator.question(cover), await curator.question(copy)
-    assert [w["job"] for w in then["later"][0]["writes"]] == [rename, cover]
+    assert [w["job"] for w in then["later"][0]["writes"]] == [again, edit, rename, cover]
     await curator.press(cover, first["seen"])
     last = (await curator.press(copy, then["seen"]))["job"]["id"]
     await curator.idle()
-    assert without(curator.came(last)["tide"]) == UNDONE and snapshot(curator.music) == old
+    came = curator.came(last)["tide"]
+    assert without(came) == UNDONE and [w["job"] for w in came["also"]] == [again, edit, rename]
+    assert snapshot(curator.music) == old
 
 
 @pytest.mark.parametrize("mode", ["copy", "move"])
@@ -203,6 +207,8 @@ async def test_albums_of_a_mixed_folder_behind_each_other(
     await idle(away.client)
     came = [jobs.results(number)[0]["result"] for number in began]
     assert [r["state"] for r in came] == ["undone"] * 3, came
+    # By the folder it got back from the Rename's.
+    assert (jobs.get(began[1]) or {})["params"]["album"]["folder"] == ALBUMS["A"]
     assert files(away) == {}
     after = away.on_disk()
     assert after == before
