@@ -1226,6 +1226,7 @@ async def leave_file(request: web.Request) -> web.Response:
     at = PurePosixPath(body["folder"], body["name"])
     folder = body["folder"] if at.name == body["name"] else str(at.parent)
     leave(library["id"], folder, at.name, body["ignore"])
+    service.proposals.told(library["id"])
     return web.json_response({"ignored": body["ignore"]})
 
 

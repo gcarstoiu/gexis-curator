@@ -84,11 +84,36 @@ async def test_what_is_damaged_is_made_anew_when_its_files_or_folders_change(
     changed("a choice")
     # A file left as it is.
     libraries.ignore(1, "Band/Probably", "02.mp3", True)
-    client.app[MATCH_KEY].proposals.told(1)  # as the service tells it
     changed("a file left")
     # A level.
     of.choose_level(1, 3, "release")
     changed("a level")
+
+
+async def test_a_file_left_as_it_is_is_no_longer_among_the_damaged(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """One that can't be read stayed there until something else of the library changed."""
+    music(tmp_path / "share" / "old")
+    client = await service(aiohttp_client, tmp_path)
+    libraries = client.app[damage.DAMAGE_KEY].libraries
+    libraries.conn.execute(
+        "UPDATE files SET error = 'It can’t be read.' WHERE library_id = 1 AND folder = ?"
+        " AND name = '02.mp3'",
+        ("Band/Whole",),
+    )
+    libraries.touched(1)
+
+    async def listed() -> set[str]:
+        answer = await client.get("/api/libraries/1/damage")
+        return {row["folder"] for row in (await answer.json())["rows"]}
+
+    assert "Band/Whole" in await listed()
+    given = {"folder": "Band/Whole", "name": "02.mp3"}
+    for left in (True, False):
+        answer = await client.post("/api/libraries/1/leave", json={**given, "ignore": left})
+        assert answer.status == 200, await answer.text()
+        assert ("Band/Whole" in await listed()) is not left
 
 
 async def test_without_damaged_files_nothing_of_the_library_makes_it_old(

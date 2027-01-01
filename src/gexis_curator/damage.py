@@ -224,13 +224,23 @@ class DamageService:
         return kept[1], kept[2]
 
     def _read(self, library: int) -> str:
-        """Changes with what is known of the files. With none that is damaged, nothing of the
-        library's proposals or other folders matters."""
+        """Changes with what is known of the files, and with those that are left as they are. With
+        none that is damaged, nothing of the library's proposals or other folders matters."""
         mark, folders = self._hurt_in(library)
         if not folders:
             return "none"
         _counts, proposals = self.matches.proposals.counts(library)
-        return f"{mark}#{proposals}#{self.libraries.shapes.get(library, 0)}"
+        shape = self.libraries.shapes.get(library, 0)
+        return f"{mark}#{self._left(library)}#{proposals}#{shape}"
+
+    def _left(self, library: int) -> str | None:
+        """The files the user left as they are, which are told of no more, as one text."""
+        left: str | None = self.conn.execute(
+            "SELECT group_concat(folder || char(0) || name, char(1)) FROM"
+            " (SELECT folder, name FROM ignored WHERE library_id = ? ORDER BY folder, name)",
+            (library,),
+        ).fetchone()[0]
+        return left
 
     def stamp(self, library: int) -> str:
         """Changes with anything that changes what is damaged, or what happens to it."""
@@ -285,12 +295,8 @@ class DamageService:
     def _of_files(self, library: int) -> _OfFiles:
         """What is known of the files alone, kept until the library's files or the files left
         be change (the proposals are asked about apart, in _found)."""
-        left = self.conn.execute(
-            "SELECT group_concat(folder || char(0) || name, char(1)) FROM"
-            " (SELECT folder, name FROM ignored WHERE library_id = ? ORDER BY folder, name)",
-            (library,),
-        ).fetchone()[0]
-        key = f"{self._hurt_in(library)[0]}#{left}#{self.libraries.shapes.get(library, 0)}"
+        shape = self.libraries.shapes.get(library, 0)
+        key = f"{self._hurt_in(library)[0]}#{self._left(library)}#{shape}"
         kept = self._of.get(library)
         if kept is None or kept[0] != key:
             kept = self._of[library] = (key, self._graded(library))
