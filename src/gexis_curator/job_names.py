@@ -7,6 +7,7 @@ counts only, never an album, an artist or a folder, as the log keeps it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -110,6 +111,8 @@ def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
         return "Tag and move" if params.get("moves") else "Tag and copy", into
     if what == ["sort"]:
         return "Sort out", _count(total, "mixed folder")
+    if what == ["edit"]:
+        return "Edit", albums
     if what == ["rename"]:
         return "Rename", albums
     if what == ["clean"]:
@@ -233,3 +236,12 @@ def brief(name: Mapping[str, str]) -> str:
     if act in ("Write", "Download", "Put back"):
         return said({"act": act, "what": name["what"].split(" of ")[0]})
     return act[0].lower() + act[1:]
+
+
+_ONE = re.compile(r"\b1 (?:album|artist)\b")
+
+
+def of_one(name: Mapping[str, str], title: str) -> dict[str, str]:
+    """A name where the job is of one album or artist, with it named by its title in place of
+    its count: "Move Corner Shop into the library". Any other count stays as it is."""
+    return {"act": name["act"], "what": _ONE.sub(lambda _: title, name["what"], count=1)}

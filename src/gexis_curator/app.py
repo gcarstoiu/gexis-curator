@@ -34,6 +34,7 @@ from . import (
     finding,
     first_start,
     fresh,
+    history,
     jobs,
     keys,
     letting_go,
@@ -673,6 +674,7 @@ def create_app(
     proposals.add_routes(app)
     finding.add_routes(app)
     apply.add_routes(app)
+    history.add_routes(app)
     sorting.add_routes(app)
     refreshing.add_routes(app)
     unread.add_routes(app)

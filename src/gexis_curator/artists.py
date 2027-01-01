@@ -35,7 +35,7 @@ import re
 import sqlite3
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -2680,30 +2680,38 @@ async def put_back_artists(request: web.Request) -> web.Response:
     wanted = body.get("artists")
     if wanted is not None and not all(isinstance(i, int) for i in wanted):
         return refuse("artists", UNEXPECTED, 422)
+    ids = await asyncio.to_thread(to_put_back, service, library["id"], wanted, body.get("run"))
+    if not ids:
+        return refuse("nothing", NOTHING_LEFT, 409)
+    return _queue_files(request, library, ids, "remove", run=body.get("run"))
+
+
+NOTHING_LEFT = "nothing the curator wrote for those artists is left to put back."
+
+
+def to_put_back(
+    service: ArtistService, library: int, wanted: Collection[int] | None, run: int | None
+) -> list[int]:
+    """The artists of a library whose files the curator wrote and that can be put back now:
+    of those named, if any are; and, of a run, only those it wrote files for."""
     # Whatever the curator wrote, while something else may still wait (decision 0064), and
     # wherever the artist's albums are by now: the job looks where it was written.
-    albums = (await asyncio.to_thread(service.shown, library["id"])).values()
+    albums = service.shown(library).values()
     beside = {w.get("mbid") for album in albums for w in album["written"]}
     ids = [
         a["id"]
-        for mbid, a in service.artists.all(library["id"]).items()
+        for mbid, a in service.artists.all(library).items()
         if a["state"] != "writing"
         # Or one of the user's own is still to come back, where another had its name.
         and (a["detail"].get("written") or a["detail"].get("replaced") or mbid in beside)
         and (wanted is None or a["id"] in wanted)
     ]
-    if (run := body.get("run")) is not None:
+    if run is not None:
         # Only what that run wrote: artists with none of it left are not asked.
         ids = [
             i for i in ids if (found := service.artists.get(i)) and _of_run(service, found, run)[0]
         ]
-    if not ids:
-        return refuse(
-            "nothing",
-            "nothing the curator wrote for those artists is left to put back.",
-            409,
-        )
-    return _queue_files(request, library, ids, "remove", run=body.get("run"))
+    return ids
 
 
 def _library(request: web.Request) -> tuple[ArtistService, dict[str, Any] | None]:

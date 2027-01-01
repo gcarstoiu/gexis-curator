@@ -180,3 +180,27 @@ def test_an_album_moved_into_another_library_is_called_a_move_in_its_changes() -
     assert _moved("move", ["sort"]) == ["sort"]
     assert _moved("inplace", ["rename"]) == ["rename"]
     assert _moved("copy", ["rename"]) == ["rename"]
+
+
+def test_an_edit_is_called_edit_and_one_album_by_its_title() -> None:
+    name = job_names.named("apply", {"what": ["edit"]}, 1)
+    assert name == {"act": "Edit", "what": "1 album"}
+    assert job_names.of_one(name, "Harbour Lights") == {"act": "Edit", "what": "Harbour Lights"}
+    moved = job_names.named("apply", {"place": "move", "what": ["move"]}, 1)
+    assert job_names.of_one(moved, "Corner Shop") == {
+        "act": "Move",
+        "what": "Corner Shop into the library",
+    }
+    cover = job_names.named("apply", {"cover_only": True}, 1)
+    assert job_names.of_one(cover, "Kite Season") == {
+        "act": "Write a cover to",
+        "what": "Kite Season",
+    }
+    artist = job_names.named("artists", {}, 1)
+    assert job_names.of_one(artist, "Marram")["what"] == "Marram"
+    # Other counts stay as they are.
+    assert (
+        job_names.of_one(job_names.named("apply", {"what": ["clean"]}, 3), "X")["what"]
+        == "3 albums"
+    )
+    assert job_names.of_one(job_names.named("scan", {}, 1), "X")["what"] == "1 folder"
