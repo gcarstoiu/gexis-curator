@@ -4,6 +4,7 @@ no album is failed for it, the job says so and tries again, and Cancel
 works meanwhile."""
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from test_job_troubles import Bench, states
 from gexis_curator import jobs as jobs_module
 from gexis_curator import limits
 from gexis_curator.limits import Limiter
+from gexis_curator.slots import SlotServer
 
 HOST = "mb.test"
 SAYS = "MusicBrainz isn’t answering. It carries on by itself once it does."
@@ -157,6 +159,39 @@ async def test_a_service_that_answers_nothing_else_either_is_waited_for_on(
             break
         await asyncio.sleep(0.02)
     assert len(asked) > 2 and set(states(bench, job)) == {"pending"}
+    (bench.folder / "down").unlink()
+    await bench.until(job, "finished")
+    assert set(states(bench, job)) == {"done"}
+
+
+async def test_an_answer_that_reaches_the_service_late_counts_for_its_album(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The album's result was there before the last of its service's answers had been read: the
+    service wasn't known to be down yet, and the album failed for it."""
+
+    class Late:
+        def __init__(self, conn: Any) -> None:
+            self.conn = conn
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.conn, name)
+
+        def recv(self) -> Any:
+            if (message := self.conn.recv())[0] == "answered":
+                time.sleep(0.1)
+            return message
+
+    serve: Any = SlotServer._serve
+    monkeypatch.setattr(SlotServer, "_serve", lambda s, conn, of: serve(s, Late(conn), of))
+    prepare(bench, monkeypatch)
+    (bench.folder / "down").touch()
+    job = lookups(bench, "a0", "a1", "a2")
+    for _ in range(300):
+        if bench.scheduler.unanswered:
+            break
+        await asyncio.sleep(0.02)
+    assert set(states(bench, job)) == {"pending"}
     (bench.folder / "down").unlink()
     await bench.until(job, "finished")
     assert set(states(bench, job)) == {"done"}
