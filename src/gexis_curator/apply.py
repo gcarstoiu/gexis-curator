@@ -139,6 +139,8 @@ class ApplyService:
     # What the last questions before an Undo said, by what was asked and the last record there
     # was then (question): nothing else is undone with it.
     told: OrderedDict[tuple[Any, ...], Along] = field(default_factory=OrderedDict)
+    # The last record there was at each question since the service was started, remembered or not.
+    said_then: set[int] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.jobs.undone_first = self.under_an_undo
@@ -3596,10 +3598,12 @@ def _asked_then(
     seen: int,
 ) -> Along:
     """What a question before an Undo named that isn't remembered, as after a restart: what stands
-    in the way now and was written by then (seen). Nothing that was written since the service was
-    started, as its number may have been another's before (UndoStore.at_start)."""
+    in the way now and was written by then (seen). Of one asked before the service was started,
+    nothing that was written since: its number may have been another's (UndoStore.at_start)."""
     with at_once(service.proposals.conn):
-        now = min(service.undo.seen(), service.undo.at_start)
+        now = service.undo.seen()
+        if seen not in service.said_then:
+            now = min(now, service.undo.at_start)
         folders, part, way = _asked_for(service, of, folder, album)
         each = {f: [b.name for b in way.first(of, f, part)] for f in folders}
     return Along(min(seen, now), {f: names for f, names in each.items() if names})
@@ -3662,6 +3666,7 @@ def _question(
 ) -> dict[str, Any]:
     with at_once(service.proposals.conn):
         seen = service.undo.seen()
+        service.said_then.add(seen)
         folders, part, way = _asked_for(service, of, folder, album)
         first = {f: list(way.first(of, f, part)) for f in folders}
     if folder is not None and folders and (why := _only_copy(service, of, folders[0], part)):
