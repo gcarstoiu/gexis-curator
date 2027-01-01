@@ -69,7 +69,7 @@ from .body import (
 from .checks import LOSSLESS, describe
 from .choosing import there
 from .counting import BROKEN_SAYS, COULDNT_SAYS, tally
-from .db import whole
+from .db import once_over, whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain, vanished
 from .keys import KeyService
 from .library import Libraries, disc_groups
@@ -370,6 +370,20 @@ class Proposals:
             held.add(library)
             return
         self.changes += 1
+        if not once_over(self.conn, (id(self), library), partial(self._tell, library)):
+            self.changed(library)
+
+    def _counted(self) -> None:
+        """A change no one is told of, which the lists' marks count."""
+
+        def count() -> None:
+            self.changes += 1
+
+        count()
+        once_over(self.conn, (id(self), "counted"), count)
+
+    def _tell(self, library: int | None) -> None:
+        self.changes += 1
         self.changed(library)
 
     @contextlib.contextmanager
@@ -439,7 +453,7 @@ class Proposals:
                     self._kept(int(row[0]), large, same),
                 ),
             )
-            self.found_rev[int(row[0])] = self.found_rev.get(int(row[0]), 0) + 1
+            self._found_anew(int(row[0]))
         self._told(library)
 
     def _kept(self, proposal: int, large: dict[str, Any], same: list[str]) -> str | None:
@@ -519,7 +533,14 @@ class Proposals:
             self.conn.execute(
                 "UPDATE proposal_parts SET sorted = ? WHERE id = ?", (json.dumps(more), proposal)
             )
-        self.found_rev[proposal] = self.found_rev.get(proposal, 0) + 1
+            self._found_anew(proposal)
+
+    def _found_anew(self, proposal: int) -> None:
+        def count() -> None:
+            self.found_rev[proposal] = self.found_rev.get(proposal, 0) + 1
+
+        count()
+        once_over(self.conn, (id(self), "found", proposal), count)
 
     def choose(self, proposal: int, chosen: Mapping[str, Any]) -> None:
         """What is to be written for a folder sorted out."""
@@ -625,7 +646,7 @@ class Proposals:
                 " WHERE library_id = ? AND folder = ?",
                 [(key, json.dumps(value), library, folder) for folder, value in marks.items()],
             )
-        self.changes += 1
+        self._counted()
 
     def job_of(self, proposal: int) -> int | None:
         """The job that found an album's proposal, if one did."""

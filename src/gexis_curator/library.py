@@ -37,7 +37,7 @@ from .answers import worked_out
 from .away import away, says
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import BUILT_IN, describe
-from .db import relaxed, whole
+from .db import once_over, relaxed, whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .listing import Listing, Passed, Unlisted, left_out, still_there
 from .loose import plain
@@ -438,6 +438,10 @@ class Libraries:
     def touched(self, library: int, shape: bool = True) -> None:
         """A library's folders, their summaries or the hints about them changed; shape: more
         than what is in a folder that was there."""
+        self._stamped(library, shape)
+        once_over(self.conn, (id(self), library, shape), partial(self._stamped, library, shape))
+
+    def _stamped(self, library: int, shape: bool) -> None:
         self.stamps[library] = self.stamps.get(library, 0) + 1
         if shape:
             self.shapes[library] = self.shapes.get(library, 0) + 1
@@ -1926,7 +1930,7 @@ class Libraries:
                 }
                 for folder, named in sorted(self.named(library).items())
             ]
-            kept = (self.stamps.get(library, 0), rows)
+            kept = (stamp, rows)
             self._credited[library] = kept
         # The asker's own: what is kept is never handed out.
         return [{**row, "credits": list(row["credits"])} for row in kept[1]]
