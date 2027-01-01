@@ -9,12 +9,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import json
 import logging
 import re
 import sqlite3
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -43,6 +44,7 @@ HUNDRED = 100
 CLEARED = "Its undo records were cleared"
 NOTHING = "No files changed"
 DELETED = "Deleted for good"
+UNREAD = "Its record couldn’t be read"
 
 # The jobs of a library that are actions, one row each. Those that put back are no rows: they
 # mark the rows they put back. Checks that follow a write are not the user's.
@@ -82,6 +84,10 @@ _FIELDS = {
     "composer": "composer",
     "label": "label",
 }
+
+
+# What an action whose record can't be read says where its albums are asked for.
+_UNREAD = "the record of that action couldn’t be read. Its files are as they were."
 
 
 class Broken(Exception):
@@ -224,13 +230,20 @@ _UNITS = (
 )
 
 
-def _units(conn: sqlite3.Connection, job: int) -> list[Unit]:
+@contextlib.contextmanager
+def _readable() -> Iterator[None]:
+    """A record SQLite can't read is a broken one; any other fault is the database's own."""
     try:
-        return [Unit(*row) for row in conn.execute(_UNITS, (job,))]
+        yield
     except sqlite3.OperationalError as error:
         if "malformed" in str(error):
             raise Broken from error
         raise
+
+
+def _units(conn: sqlite3.Connection, job: int) -> list[Unit]:
+    with _readable():
+        return [Unit(*row) for row in conn.execute(_UNITS, (job,))]
 
 
 class Removal(NamedTuple):
@@ -259,7 +272,9 @@ def _undone(conn: sqlite3.Connection, after: int) -> tuple[Undone, list[Removal]
         " json_extract(j.params, '$.action'), json_extract(j.params, '$.album'), u.subject,"
         " u.finished, json_extract(u.result, '$.state'), json_extract(u.result, '$.also'),"
         " json_extract(u.result, '$.removed')"
-        " FROM jobs j JOIN units u ON u.job_id = j.id"
+        # One whose result can't be read takes no other with it.
+        " FROM jobs j JOIN (SELECT job_id, subject, state, finished,"
+        " CASE WHEN json_valid(result) THEN result END AS result FROM units) u ON u.job_id = j.id"
         " WHERE j.id > ? AND j.kind IN ('undo', 'artist-files', 'album-artist')"
         " AND u.state = 'done' AND u.finished IS NOT NULL",
         (after,),
@@ -682,7 +697,9 @@ def _source(ctx: Context, params: Mapping[str, Any]) -> str:
     name = Path(str(library.get("folder") or "")).name
     if not name:
         return ""
-    return f"By the watched folder {name}" if library.get("watched_for") else f"From {name}"
+    # By itself: written when identifying ended, not as the user pressed Use.
+    itself = bool(library.get("watched_for")) and params.get("after") is not None
+    return f"By the watched folder {name}" if itself else f"From {name}"
 
 
 def _typed(ctx: Context, job: dict[str, Any], units: Sequence[Unit]) -> str:
@@ -732,6 +749,14 @@ def _found(items: Sequence[Item], thing: str, nothing: str = "without") -> str:
     return ", ".join(said)
 
 
+# What a unit that failed is, by the kind of its job.
+_NOT = {
+    "delete-copies": "not deleted",
+    "match": "to try again",
+    "scan": "not read",
+    "health": "not played",
+    "models": "not downloaded",
+}
 _THINGS = {"covers": ("a cover", "covers"), "lyrics": ("lyrics", "lyrics")}
 
 
@@ -764,7 +789,7 @@ def _line(
     if icon == "artists":
         missing = sum(1 for i in items if i.state == "nothing")
         if kind == "artists" and params.get("refresh"):
-            return _found(items, "better", "with nothing").replace(" to find", " to find")
+            return _found(items, "better", "with nothing")
         return _found(items, "a picture" if missing == 1 else "pictures")
     if kind == "delete-copies":
         gone = [u for u in units if u.state == "done"]
@@ -773,11 +798,13 @@ def _line(
     if kind == "match":
         sure = sum(1 for u in units if u.result in ("sure", "picked"))
         review = sum(1 for u in units if u.result == "review")
+        same = sum(1 for u in units if u.result == "up to date")
         return ", ".join(
             x
             for x in (
                 f"{sure:,} with a match" if sure else "",
                 f"{review:,} to pick" if review else "",
+                f"{same:,} up to date" if same else "",
             )
             if x
         )
@@ -888,16 +915,15 @@ def action_of(ctx: Context, row: tuple[Any, ...], undoing: Under) -> dict[str, A
         )
         if failed:
             copied = bool(job["params"].get("copies")) or job["params"].get("place") == "copy"
-            word = "deleted" if job["kind"] == "delete-copies" else "written"
+            word = _NOT.get(job["kind"], "not written")
             if icon == "move":
-                word = "copied" if copied else "moved"
-            line.append(f"{failed:,} not {word}")
+                word = "not copied" if copied else "not moved"
+            line.append(f"{failed:,} {word}")
         if job["state"] == "cancelled":
             line.append(f"stopped after {job['units']['done']:,} of {job['units']['total']:,}")
         if undone and can:
-            titles = _titles(ctx, job, undone)
             line.append(
-                f"undone for {_listed(titles)}"
+                f"undone for {_listed(_titles(ctx, job, undone))}"
                 if len(undone) <= 2
                 else f"undone for {len(undone):,} of {can + len(undone):,}"
             )
@@ -935,24 +961,21 @@ def action_of(ctx: Context, row: tuple[Any, ...], undoing: Under) -> dict[str, A
             "act": _capital(job_names.brief(name)),
             "icon": "changes",
             "title": f"{name['act']} {name['what']}",
-            "line": "Its record couldn’t be read",
+            "line": "",
             "opens": False,
             "can": 0,
             "undone": 0,
             "undone_at": None,
-            "why": NOTHING,
+            "why": UNREAD,
             "undoing": None,
         }
 
     def guarded() -> dict[str, Any]:
         try:
-            return work()
+            with _readable():
+                return work()
         except (KeyError, TypeError, AttributeError, ValueError, IndexError) as error:
             raise Broken from error
-        except sqlite3.OperationalError as error:
-            if "malformed" in str(error):
-                raise Broken from error
-            raise
 
     return alone(guarded, stand_in, log, "A row of History couldn't be worked out", number)
 
@@ -1032,7 +1055,8 @@ def _job_and_row(
 ) -> tuple[dict[str, Any], tuple[Any, ...]] | None:
     """A job of the library the request names that is an action, with its row."""
     number = int(request.match_info["job"])
-    job = service.jobs.get(number)
+    with _readable():
+        job = service.jobs.get(number)
     if job is None:
         return None
     text = request.query.get("library", "")
@@ -1066,8 +1090,7 @@ async def show_action(request: web.Request) -> web.Response:
             return refuse("not found", NO_JOB, 404)
         job, _ = found
         ctx = _context(service, artists, int(job["id"]) - 1)
-        units = _units(service.jobs.conn, int(job["id"]))
-        items = items_of(ctx, job, units)
+        items = items_of(ctx, job, _units(service.jobs.conn, int(job["id"])))
         _mark_undoing(job, items, _undoing(service.jobs.conn))
         shown = []
         for item in items[start : start + most]:
@@ -1091,7 +1114,10 @@ async def show_action(request: web.Request) -> web.Response:
             )
         return web.json_response({"items": shown, "total": len(items)})
 
-    return await asyncio.to_thread(gather)
+    try:
+        return await asyncio.to_thread(gather)
+    except Broken:
+        return refuse("unread", _UNREAD, 409)
 
 
 def _parts(request: web.Request, key: Any, job: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -1118,7 +1144,7 @@ def _parts(request: web.Request, key: Any, job: Mapping[str, Any]) -> dict[str, 
 
 
 def _answer_for_artists(
-    ctx: Context, job: dict[str, Any], items: Sequence[Item], title: str
+    job: dict[str, Any], items: Sequence[Item], title: str | None
 ) -> dict[str, Any]:
     return {
         "how": "artists",
@@ -1137,28 +1163,26 @@ def _answer_for_artists(
 
 async def _work_out(
     request: web.Request, service: ApplyService
-) -> tuple[Context, dict[str, Any], list[Item], dict[str, Any], dict[str, Any]] | web.Response:
-    """The job the request is about, its items, and the action it makes up, or a refusal."""
+) -> tuple[Context, dict[str, Any], list[Item]] | web.Response:
+    """The job the request is about and its items, or a refusal."""
     artists = request.app[ARTISTS_KEY]
 
     def gather() -> Any:
         found = _job_and_row(service, request)
         if found is None:
             return refuse("not found", NO_JOB, 404)
-        job, row = found
+        job, _ = found
         if job["kind"] not in _UNDOABLE:
             return refuse("nothing", "that action can’t be undone.", 409)
         ctx = _context(service, artists, int(job["id"]) - 1)
-        units = _units(service.jobs.conn, int(job["id"]))
-        items = items_of(ctx, job, units)
-        action = action_of(ctx, row, _undoing(service.jobs.conn))
-        return ctx, job, items, action
+        return ctx, job, items_of(ctx, job, _units(service.jobs.conn, int(job["id"])))
 
-    found = await asyncio.to_thread(gather)
-    if isinstance(found, web.Response):
-        return found
-    ctx, job, items, action = found
-    return ctx, job, items, action, {}
+    try:
+        found: tuple[Context, dict[str, Any], list[Item]] | web.Response
+        found = await asyncio.to_thread(gather)
+    except Broken:
+        return refuse("unread", _UNREAD, 409)
+    return found
 
 
 async def ask_undo(request: web.Request) -> web.Response:
@@ -1167,21 +1191,20 @@ async def ask_undo(request: web.Request) -> web.Response:
     found = await _work_out(request, service)
     if isinstance(found, web.Response):
         return found
-    ctx, job, items, action, _ = found
+    ctx, job, items = found
     parts = _parts(request, request.query.get("key"), job)
     if parts is None:
         return refuse("key", UNEXPECTED, 422)
     chosen = [i for i in items if not parts or i.key == request.query["key"]]
     if parts and not chosen:
         return refuse("key", UNEXPECTED, 422)
-    act = _capital(job_names.brief(job["name"]))
+    here = [i for i in chosen if i.can]
+    # Named only where it is one.
+    title = (await asyncio.to_thread(_titled, ctx, job, here[0]))[0] if len(here) == 1 else None
     if job["kind"] != "apply":
-        here = [i for i in chosen if i.can]
         if not here:
             return refuse("nothing", artists_module.NOTHING_LEFT, 409)
-        title = await asyncio.to_thread(_titled, ctx, job, here[0]) if parts else None
-        said = title[0] if title else str(action["title"])
-        return web.json_response({**_answer_for_artists(ctx, job, here, said), "act": act})
+        return web.json_response(_answer_for_artists(job, here, title))
     question = getattr(apply_module, "question", None)
     if question is None:
         return refuse("unavailable", "Undo can’t say what it would do in this version.", 501)
@@ -1191,12 +1214,7 @@ async def ask_undo(request: web.Request) -> web.Response:
         answer = await question(service, job, folder, album)
     except CantUndo as cant:
         return refuse(cant.error, str(cant), cant.status)
-    if parts:
-        title = await asyncio.to_thread(_titled, ctx, job, chosen[0])
-        answer = {**answer, "title": title[0]}
-    else:
-        answer = {**answer, "title": action["title"]}
-    return web.json_response({**answer, "act": act})
+    return web.json_response({**answer, "title": title or answer.get("title")})
 
 
 async def undo_action(request: web.Request) -> web.Response:
@@ -1206,7 +1224,7 @@ async def undo_action(request: web.Request) -> web.Response:
     worked = await _work_out(request, service)
     if isinstance(worked, web.Response):
         return worked
-    _ctx, job, items, _, _ = worked
+    _, job, items = worked
     parts = _parts(request, body.get("key"), job)
     if parts is None:
         return refuse("key", UNEXPECTED, 422)

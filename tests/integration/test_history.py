@@ -50,7 +50,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, str | None, Any]]:
         return {
             "how": "copy" if of["params"].get("copies") else "back",
             "albums": 1 if folder else 3,
-            "title": "Stand-in",
+            "title": None,
             "files": None,
             "from": None,
             "what": of["params"].get("what") or [],
@@ -98,7 +98,7 @@ async def test_real_actions_are_rows_that_go_back(curator: Curator, asked: list[
     # The question of a whole row, and of one album of it.
     if "move" not in {a["icon"] for a in found}:
         said = await curator.ask(f"/api/history/{lyrics['id']}/undo?library={curator.library}")
-        assert said["title"] == "Look up lyrics for 3 albums" and said["act"] == "Look up lyrics"
+        assert said["title"] is None and said["albums"] == 3
         said = await curator.ask(
             f"/api/history/{lyrics['id']}/undo?library={curator.library}&key={one[0]['key']}"
         )
@@ -146,7 +146,7 @@ async def test_a_copy_names_where_it_came_from(curator: Curator, asked: list[Any
         13,
     )
     said = await curator.ask(f"/api/history/{copy['id']}/undo?library=2")
-    assert said["title"] == "Copy 13 albums into the library"
+    assert said["title"] is None  # of several: none is named
     assert asked[-1][1:] == (None, None)
     one = await items(curator, copy["id"])
     assert len(one) == 13 and one[0]["title"]
@@ -437,11 +437,21 @@ async def test_a_watched_folder_and_a_second_library_stay_apart(curator: Curator
         ],
         day(5),
     )
+    written = {"state": "applied", "mode": "move", "what": "identify", "written": 3, "into": lib}
+    itself = put(
+        curator,
+        "apply",
+        f"{watched}",
+        {"library": watched, "moves": True, "what": ["identify"], "after": 1, "tags_only": True},
+        [("Tin Kites", "done", {**written, "to": "Tin Kites"})],
+        day(6),
+    )
     here = {a["id"] for a in await rows(curator, query="&limit=200")}
-    assert {mine, own, moved} <= here and theirs not in here and by_hand not in here
+    assert {mine, own, moved, itself} <= here and theirs not in here and by_hand not in here
     found = {a["id"]: a for a in await rows(curator, query="&limit=200")}
-    assert found[moved]["line"].startswith("By the watched folder")
-    assert found[moved]["line"].endswith("watched") or "watched" in found[moved]["line"]
+    # Pressed in Identify, it came from there; written as identifying ended, the folder did it.
+    name = found[moved]["line"].removeprefix("From ")
+    assert name != found[moved]["line"] and found[itself]["line"] == f"By the watched folder {name}"
     away = {a["id"] for a in await rows(curator, other, "&limit=200")}
     assert theirs in away and mine not in away and moved not in away
 
@@ -502,10 +512,14 @@ async def test_a_unit_whose_result_is_broken_spoils_only_its_row(curator: Curato
         [("Aldo/One", "done", ["a list"])],
         day(3),
     )
+    put(curator, "undo", f"{lib}:you", {"of": good}, [("A", "done", "{nor this")], day(4))
     found = {a["id"]: a for a in await rows(curator, query="&limit=200")}
     assert found[good]["line"] == "1 plays"
-    assert found[bad]["line"] == "Its record couldn’t be read"
+    assert (found[bad]["line"], found[bad]["why"]) == ("", "Its record couldn’t be read")
     assert (found[bad]["can"], found[bad]["opens"]) == (0, False)
+    for path in (f"/api/history/{bad}", f"/api/history/{bad}/undo"):
+        refused = await curator.client.get(f"{path}?library={lib}")
+        assert refused.status == 409 and "couldn’t be read" in (await refused.json())["message"]
     assert weird in found
 
 
@@ -612,7 +626,7 @@ async def test_artists_written_by_a_run_and_by_a_refresh_go_back(of_setup: Setup
         ["artists"],
         0,
     )
-    assert said["title"] == "Band" and said["act"] == "Look up pictures and biographies"
+    assert said["title"] == "Band"
     made = await hist(of, f"/api/history/{run['id']}/undo", {"key": listed[0]["key"]})
     assert made["job"]["kind"] == "artist-files" and made["stays"] == []
     await idle(of.client)
