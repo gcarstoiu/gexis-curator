@@ -3462,23 +3462,24 @@ def _asked_for(
     of: Mapping[str, Any],
     folder: str | None,
     album: Mapping[str, Any] | None,
-    way: _Way,
-) -> tuple[list[str], Part | None]:
-    """The folders of a job an Undo is asked for, by what can still be put back, and the one
-    album of them where it is of that alone; CantUndo where nothing of it is left."""
+) -> tuple[list[str], Part | None, _Way]:
+    """The folders of a job an Undo is asked for, by what can still be put back; the one album
+    of them where it is of that alone; and what weighs them. CantUndo where nothing of it is
+    left."""
     folders = service.undo.folders(of["id"])
     if folder is not None:
         folders = [f for f in folders if f == folder]
     going = of["state"] in UNDER_WAY
     if not folders and not going:
         raise CantUndo("nothing", ALBUM_BACK if folder is not None else ALL_BACK)
+    way = _Way.of(service, len(folders))
     if album is None or not folders:
-        return folders, None
+        return folders, None, way
     home = int(album["library"]), str(album["folder"])
     part = album_part(service, of, folders[0], *home, way.each)
     if not part.records and not going:
         raise CantUndo("nothing", NOT_IN_IT)
-    return (folders if part.records else []), part
+    return (folders if part.records else []), part, way
 
 
 def _question_key(
@@ -3501,8 +3502,7 @@ def _asked_then(
         return told
     with at_once(service.proposals.conn):
         now = service.undo.seen()
-        way = _Way.of(service, MANY + 1 if folder is None else 1)
-        folders, part = _asked_for(service, of, folder, album, way)
+        folders, part, way = _asked_for(service, of, folder, album)
         each = {f: [b.name for b in way.first(of, f, part)] for f in folders}
     return Along(min(seen, now), {f: names for f, names in each.items() if names})
 
@@ -3535,8 +3535,7 @@ def _question(
 ) -> dict[str, Any]:
     with at_once(service.proposals.conn):
         seen = service.undo.seen()
-        way = _Way.of(service, MANY + 1 if folder is None else 1)
-        folders, part = _asked_for(service, of, folder, album, way)
+        folders, part, way = _asked_for(service, of, folder, album)
         first = {f: list(way.first(of, f, part)) for f in folders}
     if folder is not None and folders and (why := _only_copy(service, of, folders[0], part)):
         raise CantUndo("original", why)

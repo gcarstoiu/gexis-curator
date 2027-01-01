@@ -522,6 +522,14 @@ async def a_use(c: Curator) -> Scene:
     return job, 3, before
 
 
+async def a_rename(c: Curator) -> Scene:
+    """What came last gave the album another folder."""
+    move, before = await moved(c, "tide")
+    await c.write(2, *c.index(2), album={"album": "High Tide"})
+    await c.write(2, *c.index(2), rename=True)
+    return move, 2, before
+
+
 SCENES = pytest.mark.parametrize("scene", [a_copy, a_move, a_use], ids=lambda s: s.__name__)
 
 
@@ -565,8 +573,8 @@ async def test_stopped_between_the_steps_it_goes_on_where_it_was(
     assert result["also"][:after] == told  # in the order they went
 
 
-@SCENES
-@pytest.mark.parametrize("told", ["by the worker", "all"])
+@pytest.mark.parametrize("scene", [a_copy, a_rename, a_use], ids=lambda s: s.__name__)
+@pytest.mark.parametrize("told", ["by the worker", "the files", "all"])
 async def test_a_stop_between_the_files_and_what_is_kept_of_them(
     curator: Curator, scene: Any, told: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -579,10 +587,13 @@ async def test_a_stop_between_the_files_and_what_is_kept_of_them(
     stopped = asyncio.Event()
 
     def cut_off(service: Any, job: Any, folder: str, detail: dict[str, Any]) -> Any:
-        if told == "all":
-            service.undo.marked(detail["results"])
-            service.proposals.conn.execute("COMMIT")
-            service.proposals.conn.execute("BEGIN")
+        if told != "by the worker":
+            conn = service.proposals.conn
+            held = {r[0] for r in conn.execute("SELECT id FROM undo WHERE action = 'folder'")}
+            results = [r for r in detail["results"] if told == "all" or r["id"] not in held]
+            service.undo.marked(results)
+            conn.execute("COMMIT")
+            conn.execute("BEGIN")
         stopped.set()
         raise asyncio.CancelledError
 
