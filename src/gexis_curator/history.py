@@ -42,6 +42,7 @@ ITEMS = 500
 HUNDRED = 100
 
 CLEARED = "Its undo records were cleared"
+DUPLICATE = "Deleted since, as a duplicate"
 NOTHING = "No files changed"
 DELETED = "Deleted for good"
 UNREAD = "Its record couldn’t be read"
@@ -134,6 +135,7 @@ class Item:
     number: str | None = None  # an artist's number, which its files' jobs name it by
     undoing: bool = False
     original: tuple[int, str] | None = None  # where it was before, if that is another place
+    note: str | None = None  # why the last Undo of it left it as it is
 
 
 # ---- keys and cursors: opaque to the screens ----
@@ -268,14 +270,17 @@ class Back(NamedTuple):
 # By job: each album put back, by its folder and, of one of several that came out of that folder,
 # where it was as it went back.
 Undone = dict[int, dict[tuple[str, str | None], Back]]
+# The same, of those an Undo left as they are: why.
+Left = dict[int, dict[tuple[str, str | None], tuple[int, str]]]
 
 
-def _undone(conn: sqlite3.Connection, after: int) -> tuple[Undone, list[Removal]]:
+def _undone(conn: sqlite3.Connection, after: int) -> tuple[Undone, list[Removal], Left]:
     """What has been put back by the jobs made after the one numbered `after`, in one pass: by
     job, each album (its folder, and where it is, if it is one of several of that folder) and
-    when; and the puts back of artists' and albums' files, which belong to every write they
-    took away."""
+    when; the puts back of artists' and albums' files, which belong to every write they took
+    away; and why an Undo left an album as it is."""
     done: Undone = defaultdict(dict)
+    left: Left = defaultdict(dict)
     removals: list[Removal] = []
     rows = conn.execute(
         "SELECT j.id, j.kind, j.library, json_extract(j.params, '$.of'),"
@@ -283,27 +288,35 @@ def _undone(conn: sqlite3.Connection, after: int) -> tuple[Undone, list[Removal]
         " json_extract(j.params, '$.action'), json_extract(j.params, '$.album'), u.subject,"
         " COALESCE(u.finished, j.finished, j.started, j.created), u.state,"
         " json_extract(u.result, '$.state'), json_extract(u.result, '$.also'),"
-        " json_extract(u.result, '$.removed')"
+        " json_extract(u.result, '$.removed'), json_extract(u.result, '$.left'),"
+        " COALESCE(json_extract(u.result, '$.reason'), u.error)"
         # One whose result can't be read takes no other with it.
-        " FROM jobs j JOIN (SELECT job_id, subject, state, finished,"
+        " FROM jobs j JOIN (SELECT job_id, subject, state, finished, error,"
         " CASE WHEN json_valid(result) THEN result END AS result FROM units) u ON u.job_id = j.id"
         " WHERE j.id > ? AND j.kind IN ('undo', 'artist-files', 'album-artist')"
         # What went with an album is told whatever came of the album itself, and as it goes.
-        " AND (u.state = 'done' OR json_extract(u.result, '$.also') IS NOT NULL)",
+        " AND (u.state IN ('done', 'failed') OR json_extract(u.result, '$.also') IS NOT NULL)"
+        " ORDER BY j.id",
         (after,),
     ).fetchall()
     for by, kind, queue, of, run, action, album, subject, *came in rows:
-        when, ended, state, also, removed = came
+        when, ended, state, also, removed, notes, reason = came
         back = Back(str(when), int(by))
         head = str(queue).split(":")[0]
         library = int(head) if head.isdigit() else 0
         if kind == "undo" and of is not None:
+            at = (str(subject), _home_key(json.loads(album) if album else None))
             if ended == "done" and state in ("undone", "partly undone"):
-                one = json.loads(album) if album else None
-                done[int(of)][(str(subject), _home_key(one))] = back
+                done[int(of)][at] = back
+            elif ended == "failed" or state == "not undone":
+                said = " ".join(map(str, json.loads(notes))) if notes else str(reason or "")
+                left[int(of)][at] = (int(by), plain(said))
             for other in json.loads(also) if also else []:
                 there = (str(other["folder"]), _home_key(other.get("album")))
                 done[int(other["job"])][there] = back
+        elif kind == "artist-files" and (ended == "failed" or state == "not done"):
+            if (number := of if action == "undo" else run) is not None:
+                left[int(number)][(f"#{subject}", None)] = (int(by), plain(str(reason or "")))
         elif kind == "artist-files" and action == "undo" and of is not None:
             if state == "undone":
                 done[int(of)][(f"#{subject}", None)] = back
@@ -316,7 +329,7 @@ def _undone(conn: sqlite3.Connection, after: int) -> tuple[Undone, list[Removal]
         ):
             ran = int(run) if run is not None else None
             removals.append(Removal(kind, library, ran, str(subject), str(when)))
-    return done, removals
+    return done, removals, left
 
 
 # ---- naming albums and artists ----
@@ -359,6 +372,19 @@ class Names:
             address = f"/api/libraries/{library}/album/cover?{query}"
         return str(named.get("title") or folder), str(named.get("artist") or ""), address
 
+    def released(self, library: int, folder: str) -> tuple[str, str] | None:
+        """An album that waits in Identify, by the release it is, as its copy was called; else by
+        its own tags."""
+        row = self.libraries.conn.execute(
+            "SELECT json_extract(brief, '$.release.title'), json_extract(brief, '$.release.artist')"
+            " FROM proposals WHERE library_id = ? AND folder = ? AND json_valid(brief)",
+            (library, folder),
+        ).fetchone()
+        if row and row[0]:
+            return str(row[0]), str(row[1] or "")
+        found = self.album(library, folder)
+        return (found[0], found[1]) if found else None
+
     def artist(self, library: int, mbid: str, given: str | None) -> tuple[str, str | None]:
         """An artist's name, and the address of its picture where one is kept."""
         found = self.artists.artists.one(library, mbid)
@@ -395,6 +421,7 @@ class Context:
     trail: Trail
     undone: Undone
     removals: list[Removal]
+    left: Left
     _written: dict[int, set[tuple[str, str, str]]] = field(default_factory=dict)
     _went: dict[int, list[tuple[int, str, str]]] = field(default_factory=dict)
     _came: dict[int, list[tuple[int, str, _Named]]] = field(default_factory=dict)
@@ -412,6 +439,9 @@ class Context:
                 for number, old, new in self.jobs.conn.execute(
                     f"SELECT j.id, u.subject, json_extract(u.result, '$.to') AS new {_WROTE}"
                     " AND json_extract(j.params, '$.library') = ?"
+                    # These give no folder another name, and are most of all there is.
+                    " AND COALESCE(json_extract(j.params, '$.find'), '')"
+                    " NOT IN ('lyrics', 'sound', 'covers', 'clean', 'tags')"
                     " AND json_extract(u.result, '$.mode') = 'inplace'"
                     " AND new IS NOT NULL AND new != u.subject ORDER BY j.id",
                     (library,),
@@ -436,11 +466,23 @@ class Context:
         if (whole := put.get((subject, None))) is not None:
             return whole.when
         for (folder, at), back in put.items():
-            if folder == subject and at is not None and home is not None:
-                then = (home[0], self.now(*home, job, back.by))
-                if at in (_home_key(_album(then)), _home_key(_album(home))):
-                    return back.when
+            if folder == subject and self._was_it(job, at, home, back.by):
+                return back.when
         return None
+
+    def _was_it(self, job: int, at: str | None, home: tuple[int, str] | None, by: int) -> bool:
+        """Whether an Undo (by) of an album in this folder (at) was of the one a job left there."""
+        if at is None or home is None:
+            return False
+        return at in (_home_key(_album(h)) for h in ((home[0], self.now(*home, job, by)), home))
+
+    def stayed(self, job: int, subject: str, home: tuple[int, str] | None) -> str | None:
+        """Why the last Undo of an album of a job left it as it is, if it did."""
+        said = None
+        for (folder, at), (by, why) in self.left.get(job, {}).items():
+            if folder == subject and (at is None or self._was_it(job, at, home, by)):
+                said = why or said
+        return said
 
     def was(self, library: int, folder: str, job: int) -> _Named | None:
         """An album that isn't in the library any more, such as a copy that was deleted: where it
@@ -453,6 +495,9 @@ class Context:
             for number, own, subject, to, groups in self.jobs.conn.execute(
                 "SELECT j.id, json_extract(j.params, '$.library'), u.subject,"
                 f" json_extract(u.result, '$.to'), json_extract(u.result, '$.groups') {_WROTE}"
+                # Only what was copied or moved came from somewhere.
+                " AND COALESCE(json_extract(j.params, '$.copies'),"
+                " json_extract(j.params, '$.moves'), json_extract(j.params, '$.place')) IS NOT NULL"
                 " AND json_extract(u.result, '$.into') = ? ORDER BY j.id",
                 (library,),
             ):
@@ -711,6 +756,22 @@ def _folder_items(job: dict[str, Any], units: list[Unit]) -> list[Item]:
     ]
 
 
+def _why(ctx: Context, job: Mapping[str, Any], item: Item) -> str | None:
+    """Why an album or artist has no Undo that hasn't been put back; None for one that has."""
+    if item.can or item.undone_at:
+        return None
+    if item.why:
+        return item.why
+    if item.state != "written":
+        return "It wasn’t written"
+    if item.home is not None:
+        library, folder = item.home[0], ctx.now(*item.home, int(job["id"]))
+        gone = ctx.jobs.deleted_as_copy(library, folder)
+        if gone is not None and gone[1] >= str(job.get("started") or ""):
+            return DUPLICATE
+    return CLEARED
+
+
 def items_of(ctx: Context, job: dict[str, Any], units: list[Unit]) -> list[Item]:
     """An action's albums or artists in the job's order, those not written last."""
     kind = job["kind"]
@@ -722,6 +783,11 @@ def items_of(ctx: Context, job: dict[str, Any], units: list[Unit]) -> list[Item]
         items = _album_artist_items(ctx, job, units)
     else:
         items = _folder_items(job, units)
+    for item in items:
+        if item.can and kind == "apply":
+            item.note = ctx.stayed(int(job["id"]), item.subject, item.home)
+        elif item.can and item.number:
+            item.note = ctx.stayed(int(job["id"]), f"#{item.number}", None)
     return sorted(items, key=lambda item: item.state != "written")
 
 
@@ -737,6 +803,11 @@ def _titled(ctx: Context, job: dict[str, Any], item: Item) -> tuple[str, str | N
     for place in (item.home, item.original):
         if place is None:
             continue
+        if item.home is not None and place[0] != item.home[0]:
+            # Its copy is gone: as that was called, by the release it is.
+            if (known := ctx.names.released(*place)) is not None:
+                return known[0], known[1] or item.artist, None
+            continue
         # By the folder it has now: another album may have the one it was left in.
         found = ctx.names.album(place[0], ctx.now(*place, number))
         if found is not None:
@@ -747,8 +818,8 @@ def _titled(ctx: Context, job: dict[str, Any], item: Item) -> tuple[str, str | N
     if item.home is not None and (was := ctx.was(*item.home, number)) is not None:
         if was.said is not None:
             return was.said[0], was.said[1], None
-        if was.home is not None and (found := ctx.names.album(*was.home)) is not None:
-            return found[0], found[1] or None, None
+        if was.home is not None and (known := ctx.names.released(*was.home)) is not None:
+            return known[0], known[1] or None, None
     base = (item.home or (0, item.subject))[1]
     return item.title or base.rsplit("/", 1)[-1] or base, item.artist, None
 
@@ -832,7 +903,10 @@ def _typed(ctx: Context, job: dict[str, Any], units: Sequence[Unit]) -> str:
         return _listed(said)
 
     parts = []
-    if album := sorted(typed.get("album") or {}):
+    order = list(_FIELDS)
+    if album := sorted(
+        typed.get("album") or {}, key=lambda f: order.index(f) if f in order else len(order)
+    ):
         parts.append(words(album, False))
     if tracks := typed.get("tracks") or {}:
         fields = sorted({f for values in tracks.values() for f in values})
@@ -918,12 +992,17 @@ def _line(
             if x
         )
     if kind == "health":
-        plays = sum(1 for u in units if u.result == "plays")
-        hurt = sum(1 for u in units if u.result == "hurt")
-        said = [f"{plays:,} {'plays' if plays == 1 else 'play'}"] if plays else []
-        if hurt:
-            said.append(f"{hurt:,} {'is' if hurt == 1 else 'are'} damaged")
-        return ", ".join(said)
+        plays, hurt, broken = (
+            sum(1 for u in units if u.result == state) for state in ("plays", "hurt", "broken")
+        )
+        if len(units) == 1:
+            return "It plays" if plays else "It is damaged" if hurt else "It doesn’t play"
+        said = [
+            f"{plays:,} {'plays' if plays == 1 else 'play'}" if plays else "",
+            f"{hurt:,} {'is' if hurt == 1 else 'are'} damaged" if hurt else "",
+            f"{broken:,} {'doesn’t' if broken == 1 else 'don’t'} play" if broken else "",
+        ]
+        return ", ".join(x for x in said if x)
     if kind == "scan":
         read = [u for u in units if u.state == "done"]
         return _count(len(read), "folder") + " read" if read else "Nothing new or changed"
@@ -943,8 +1022,8 @@ class Under(NamedTuple):
     by_job: dict[int, list[tuple[int, frozenset[str], str | None]]]
     folders: dict[int, set[str]]
 
-    def newest(self, job: int) -> int | None:
-        return max((n for n, _, _ in self.by_job.get(job, [])), default=None)
+    def of(self, job: int) -> list[int]:
+        return sorted({n for n, _, _ in self.by_job.get(job, [])})
 
 
 def _undoing(conn: sqlite3.Connection) -> Under:
@@ -1041,9 +1120,10 @@ def action_of(ctx: Context, row: tuple[Any, ...], undoing: Under) -> dict[str, A
         if job["state"] == "cancelled":
             line.append(f"stopped after {job['units']['done']:,} of {job['units']['total']:,}")
         if undone and can:
+            titles = _titles(ctx, job, undone) if len(undone) <= 2 else []
             line.append(
-                f"undone for {_listed(_titles(ctx, job, undone))}"
-                if len(undone) <= 2
+                f"undone for {_listed(titles)}"
+                if titles and len(set(titles)) == len(titles)
                 else f"undone for {len(undone):,} of {can + len(undone):,}"
             )
         why = None
@@ -1053,7 +1133,8 @@ def action_of(ctx: Context, row: tuple[Any, ...], undoing: Under) -> dict[str, A
             elif not undoable or not wrote:
                 why = NOTHING
             else:
-                why = CLEARED
+                each = {_why(ctx, job, i) for i in items if i.state == "written"}
+                why = each.pop() if len(each) == 1 else CLEARED
         return {
             "id": number,
             "at": at,
@@ -1066,7 +1147,7 @@ def action_of(ctx: Context, row: tuple[Any, ...], undoing: Under) -> dict[str, A
             "undone": len(undone),
             "undone_at": max((i.undone_at or "" for i in undone), default=None),
             "why": why,
-            "undoing": undoing.newest(number),
+            "undoing": undoing.of(number),
         }
 
     def stand_in(_error: Exception) -> dict[str, Any]:
@@ -1086,7 +1167,7 @@ def action_of(ctx: Context, row: tuple[Any, ...], undoing: Under) -> dict[str, A
             "undone": 0,
             "undone_at": None,
             "why": UNREAD,
-            "undoing": None,
+            "undoing": [],
         }
 
     def guarded() -> dict[str, Any]:
@@ -1100,9 +1181,9 @@ def action_of(ctx: Context, row: tuple[Any, ...], undoing: Under) -> dict[str, A
 
 
 def _context(service: ApplyService, artists: ArtistService, after: int) -> Context:
-    done, removals = _undone(service.jobs.conn, after)
+    done, removals, left = _undone(service.jobs.conn, after)
     return Context(
-        service, artists, Names(service.libraries, artists), service.trail(), done, removals
+        service, artists, Names(service.libraries, artists), service.trail(), done, removals, left
     )
 
 
@@ -1214,11 +1295,7 @@ async def show_action(request: web.Request) -> web.Response:
         shown = []
         for item in items[start : start + most]:
             title, artist, cover = _titled(ctx, job, item)
-            why = None
-            if not item.can and not item.undone_at:
-                why = item.why or (CLEARED if item.state == "written" else "It wasn’t written")
-                if job["kind"] not in _UNDOABLE:
-                    why = item.why or NOTHING
+            why = item.why or NOTHING if job["kind"] not in _UNDOABLE else _why(ctx, job, item)
             shown.append(
                 {
                     "key": item.key,
@@ -1229,6 +1306,7 @@ async def show_action(request: web.Request) -> web.Response:
                     "undone_at": item.undone_at,
                     "undoing": item.undoing,
                     "why": why,
+                    "note": item.note,
                 }
             )
         return web.json_response({"items": shown, "total": len(items)})
@@ -1341,6 +1419,11 @@ async def ask_undo(request: web.Request) -> web.Response:
         answer = await apply_module.question(service, job, parts.get("f"), album)
     except CantUndo as cant:
         return refuse(cant.error, str(cant), cant.status)
+    songs = [i for i in here if i.kind == "songs"]
+    if songs and len(songs) == len(here):
+        # Single songs in several folders are no albums.
+        n = sum(int(str(i.title).split(" ")[0].replace(",", "")) for i in songs)
+        answer |= {"songs": n}
     return web.json_response({**answer, "title": title or answer.get("title")})
 
 

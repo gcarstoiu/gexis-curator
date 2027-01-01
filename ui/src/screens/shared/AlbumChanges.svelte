@@ -104,7 +104,7 @@
   const whenOf = (iso) => {
     const d = new Date(iso);
     const today = new Date();
-    const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     if (d.toDateString() === today.toDateString()) return `Today ${time}`;
     const y = new Date(today);
     y.setDate(today.getDate() - 1);
@@ -122,11 +122,8 @@
   };
   /** The question's heading. @param {Change} c */
   const undoTitle = (c) => {
-    if (again(c)) return `Undo the refreshed ${again(c)} for ${title}?`;
-    if (c.shared && c.copy) return `Remove the copy of ${title}?`;
-    if (c.shared && c.what === 'move') return `Undo the move of ${title}?`;
-    if (c.shared && c.what === 'sort') return `Put ${title} back in ${folderName(c.from ?? c.folder)}?`;
-    return `Undo ${labelOf(c).split(' · ')[0]} for ${title}?`;
+    const act = fromOf(c) ? (c.copy ? 'Copy' : 'Move') : labelOf(c).split(' · ')[0];
+    return `Undo “${act}” for ${title}?`;
   };
   /** Sends the Undo, with what the question said it takes along; gives the service's words where it refuses. @param {number} along @returns {Promise<string | void>} */
   async function undoChange(along) {

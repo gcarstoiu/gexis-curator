@@ -8,8 +8,8 @@ import { albumName, whatWasLeft } from './applying.svelte.js';
 
 /**
  * @typedef {{ id: number, at: string, icon: string, title: string, act: string, line: string, opens: boolean, can: number, undone: number,
- *   undone_at: string | null, why: string | null, undoing: number | null }} Action
- * @typedef {{ key: string, title: string, artist: string, cover: string | null, can: boolean, undone_at: string | null, undoing: boolean, why: string | null }} Item
+ *   undone_at: string | null, why: string | null, undoing: number[] }} Action
+ * @typedef {{ key: string, title: string, artist: string, cover: string | null, can: boolean, undone_at: string | null, undoing: boolean, why: string | null, note: string | null }} Item
  * @typedef {'reading' | 'read' | 'failed'} Phase
  */
 
@@ -149,10 +149,10 @@ export async function moreItems(job) {
 
 /**
  * Put back a row, or one of its albums or artists. Gives the service's words where it refused.
- * @param {number} job @param {string | undefined} key @param {number} along
+ * @param {number} job @param {string | undefined} key @param {number} along @param {string} what what it is called once it is undone
  * @returns {Promise<string | void>}
  */
-export async function undoAction(job, key, along) {
+export async function undoAction(job, key, along, what) {
   const result = await api(`/api/history/${job}/undo`, { ...(key === undefined ? {} : { key }), along });
   if (!isOk(result.status)) return refusal(result);
   history.pressed = [...history.pressed, pressKey(job, key)];
@@ -163,7 +163,15 @@ export async function undoAction(job, key, along) {
   if (history.library !== null) void readHistory(history.library);
   const stays = /** @type {{ title?: string, folder?: string, why: string }[]} */ (result.data?.stays ?? []);
   if (stays.length) fail(stays.map((s) => ({ head: `${s.title ?? albumName(s.folder ?? '')} stays as it is:`, text: s.why })));
-  if (typeof started === 'number') void whatWasLeft(started);
+  void toldAtItsEnd(result.data, started, stays.length, what);
+}
+
+/** Told at its end, also on another page: by what it left, else that it is done.
+ * @param {Record<string, any>} answer @param {number | undefined} started @param {number} stays @param {string} what */
+async function toldAtItsEnd(answer, started, stays, what) {
+  const all = /** @type {number[]} */ (answer?.jobs ?? (typeof started === 'number' ? [started] : []));
+  const left = await Promise.all(all.map((id) => whatWasLeft(id)));
+  if (left.every((n) => n === 0) && !stays) say(`Undone: ${what}`);
 }
 
 /** @param {{ status: number, data: Record<string, any> }} result */
@@ -172,11 +180,13 @@ function refusal(result) {
   return typeof said === 'string' && said ? said.charAt(0).toUpperCase() + said.slice(1) : 'The curator refused it. Nothing was changed.';
 }
 
-/** Whether an undo job is under way, as the list knows it: its progress, or null. @param {number | null} id */
-export function progressOf(id) {
-  if (id === null) return null;
-  const job = lib.jobs.find((j) => j.id === id);
-  return job ? { done: job.units.done + job.units.failed, total: job.units.total } : { done: 0, total: 0 };
+/** How far the undo jobs under way for a row are, together. @param {number[]} ids */
+export function progressOf(ids) {
+  const jobs = lib.jobs.filter((j) => ids.includes(j.id));
+  return {
+    done: jobs.reduce((n, j) => n + j.units.done + j.units.failed, 0),
+    total: jobs.reduce((n, j) => n + j.units.total, 0),
+  };
 }
 
 // What is shown of a time, by the browser's own clock.

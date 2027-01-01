@@ -68,9 +68,10 @@ export async function undoJob(job, folder, album, along) {
  *  @returns {{ head: string, text: string }[]} */
 export function leftLines(units, name) {
   return units.flatMap((u) => {
-    const notes = u.state === 'failed' ? [u.error] : /** @type {string[]} */ (u.result?.left ?? []);
+    // An artist whose files couldn't be put back says why as its reason.
+    const notes = u.state === 'failed' ? [u.error] : u.result?.state === 'not done' ? [u.result.reason] : /** @type {string[]} */ (u.result?.left ?? []);
     const text = notes.filter(Boolean).join(' ');
-    const whole = u.result?.state === 'not undone';
+    const whole = ['not undone', 'not done'].includes(u.result?.state);
     const called = name ?? albumName(u.subject);
     // Put back whole, but for a few bytes of a file that was damaged before.
     const said = /** @type {string[]} */ (u.result?.said ?? []).join(' ');
@@ -91,7 +92,8 @@ export const laterLines = (later, stays) => (stays?.length ? stays.map((s) => ({
 /**
  * Once an undo ends, the files it left as they are, changed since they were written, are
  * named in a message that stays: Jobs no longer lists what finished (decision 0081).
- * @param {number} job
+ * Gives how many it named; null where its end wasn't seen.
+ * @param {number} job @returns {Promise<number | null>}
  */
 export async function whatWasLeft(job) {
   for (let i = 0; i < 400; i++) {
@@ -104,8 +106,9 @@ export async function whatWasLeft(job) {
     if (open && i < 3) continue;
     const lines = leftLines(units);
     if (lines.length) fail(lines);
-    return;
+    return open ? null : lines.length;
   }
+  return null;
 }
 
 export async function clearUndo() {
