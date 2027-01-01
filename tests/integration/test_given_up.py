@@ -18,6 +18,7 @@ from test_one_undo import ALBUMS, changes, files, folders
 from test_undo import UNDONE, ClientMaker, album, snapshot
 from test_undo_along import Curator
 
+from gexis_curator import applying
 from gexis_curator import jobs as jobs_module
 from gexis_curator.apply import APPLY_KEY
 from gexis_curator.jobs import SCHEDULER_KEY, STOPPED
@@ -108,13 +109,23 @@ async def test_a_part_copied_into_an_albums_folder_leaves_what_was_there(
     await away.went(albums=[["release-Whole", ["0.mp3"]]])
     there, row = files(away), brief(await away.row())
     dies.write_text(f"Many {after}")
+    scheduler = away.client.app[SCHEDULER_KEY]
+    libraries, real = away.client.app[APPLY_KEY].libraries, scheduler.give_up
+
+    async def read_meanwhile(job: Any, subject: str) -> Any:
+        """A check of the library came in between, and has what there was of it."""
+        libraries.left(away.home, ALBUMS["A"], applying._audio(away.new / ALBUMS["A"]))
+        held = (libraries.album(away.home, ALBUMS["A"]) or {})["files"]
+        assert len(held) == 1 + after
+        return await real(job, subject)
+
+    monkeypatch.setattr(scheduler, "give_up", read_meanwhile)
     spec: dict[str, Any] = {"albums": [["release-Whole", ["1.mp3", "2.mp3"]]]}
     job, result = await wrote(away.client, (await away.row())["proposal"], **spec)
     assert (result["state"], result["reason"]) == ("not applied", BACK)
     assert files(away) == there and hidden(away.new) == []
     assert brief(await away.row()) == row
-    library = away.client.app[APPLY_KEY].libraries
-    assert [f["name"] for f in (library.album(away.home, ALBUMS["A"]) or {})["files"]] == [
+    assert [f["name"] for f in (libraries.album(away.home, ALBUMS["A"]) or {})["files"]] == [
         Path(name).name for name in there
     ]
     assert [c["here"] for c in await changes(away, ALBUMS["A"])] == [1]
