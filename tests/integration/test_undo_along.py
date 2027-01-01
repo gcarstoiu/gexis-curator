@@ -669,7 +669,7 @@ async def test_a_later_write_whose_worker_dies_each_time_ends_it(curator: Curato
     [result] = curator.came(began).values()
     assert result["state"] == "not undone" and "also" not in result
     assert result["left"][0].startswith("“Look up lyrics” of ")
-    assert result["left"][0].endswith("couldn’t be undone: The worker stopped.")
+    assert "couldn’t be undone: The system stopped the curator three times" in result["left"][0]
     assert snapshot(curator.music) == there
     (curator.music / "dies").unlink()
     _, came = await curator.all_undone(given[0])

@@ -117,6 +117,7 @@ WHY = {
     "readonly": "the library’s folder was read-only for",
     "service": "a service didn't answer for",
     "busy": "held by another job",
+    "stopped": "the system stopped the curator at",
     "other": "for another reason",
 }
 
