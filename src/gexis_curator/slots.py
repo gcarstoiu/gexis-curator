@@ -15,12 +15,15 @@ import asyncio
 import contextlib
 import fcntl
 import logging
+import os
 import secrets
 import shutil
 import socket
+import struct
 import tempfile
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from multiprocessing.connection import Client, Connection, Listener
@@ -36,6 +39,15 @@ log = logging.getLogger(__name__)
 GO = "go"
 # The calls of a worker that are done in a thread, one at a time, by the start of their names.
 THREADED = ("undo.",)
+# How long what a worker asked for before it ended may take (seconds).
+SETTLES = 60.0
+
+
+def _process(conn: Connection) -> int:
+    """The process at the other end of a connection."""
+    with socket.socket(fileno=os.dup(conn.fileno())) as other:
+        kept = other.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+    return int(struct.unpack("3i", kept)[0])
 
 
 class SlotServer:
@@ -54,6 +66,10 @@ class SlotServer:
         self.authkey = secrets.token_bytes(32)
         self.listener = Listener(self.address, family="AF_UNIX", authkey=self.authkey)
         self.closing = False
+        # By the process of a worker, how many of its connections may hold a call that isn't done:
+        # all that are open, but those that wait for a turn.
+        self.open: Counter[int] = Counter()
+        self._opening = threading.Lock()
         threading.Thread(target=self._accept, name="slots", daemon=True).start()
 
     def _accept(self) -> None:
@@ -71,9 +87,25 @@ class SlotServer:
             if self.closing:
                 conn.close()
                 return
-            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+            of = _process(conn)
+            self._opened(of, 1)
+            threading.Thread(target=self._serve, args=(conn, of), daemon=True).start()
 
-    def _serve(self, conn: Connection) -> None:
+    def _opened(self, of: int, by: int) -> None:
+        with self._opening:
+            self.open[of] += by
+            if not self.open[of]:
+                del self.open[of]
+
+    async def settled(self, of: int | None) -> None:
+        """Until all that a worker which has ended asked for is done (of: its process). Killed
+        just after it asked for a record to be kept, it had what it left half way put back before
+        that record was there; which then stood in the way of an Undo for good."""
+        until = time.monotonic() + SETTLES
+        while of in self.open and not self.closing and time.monotonic() < until:
+            await asyncio.sleep(0.01)
+
+    def _serve(self, conn: Connection, of: int) -> None:
         # How long this connection's last request waited for its turn, for the log.
         waited: float | None = None
         # The turn whose request has no answer yet, and its host.
@@ -88,11 +120,14 @@ class SlotServer:
                         self.limiter.slot(host, urgent=urgent, job=rest[0] if rest else None),
                         self.loop,
                     )
+                    self._opened(of, -1)
                     try:
                         token = turn.result()
                     except AskedToWait as error:
                         conn.send(str(error))
                         continue
+                    finally:
+                        self._opened(of, 1)
                     if sent is not None:  # one asked for and not answered: the worker went on
                         self.loop.call_soon_threadsafe(self.limiter.dropped, *sent)
                     sent = (host, token)
@@ -116,6 +151,7 @@ class SlotServer:
             if sent is not None:
                 with contextlib.suppress(RuntimeError):
                     self.loop.call_soon_threadsafe(self.limiter.dropped, *sent)
+            self._opened(of, -1)
             conn.close()
 
     async def _call(self, name: str, payload: Any) -> tuple[str, Any]:

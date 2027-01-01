@@ -5,7 +5,7 @@ service alone, with no browser asking for the next step."""
 import asyncio
 import hashlib
 import shutil
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +18,7 @@ from gexis_curator import jobs
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
-from gexis_curator.jobs import SCHEDULER_KEY
+from gexis_curator.jobs import SCHEDULER_KEY, Worker
 from gexis_curator.notify import NOTIFY_KEY
 
 Client = TestClient[web.Request, web.Application]
@@ -185,6 +185,29 @@ async def test_the_answer_comes_before_the_folders_are_looked_through(
     # Each folder was summed up as it was read: nothing is left for the screens to wait for.
     conn = client.app[JOBS_KEY].conn
     assert conn.execute("SELECT COUNT(*) FROM folders WHERE named IS NULL").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(("kills", "state"), [(2, "done"), (3, "failed")])
+async def test_a_library_is_listed_again_where_its_worker_was_killed(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch, kills: int, state: str
+) -> None:
+    """As one short of memory does: twice at most, as each album is. The check failed at once,
+    and said that the worker had stopped."""
+    client, music = setup
+    left, run = [kills], Worker.run
+
+    async def killed(self: Worker, kind: str, subject: str, params: Mapping[str, Any]) -> Any:
+        if kind == "listing" and left[0]:
+            left[0] -= 1
+            self.process.kill()
+        return await run(self, kind, subject, params)
+
+    monkeypatch.setattr(Worker, "run", killed)
+    job = (await (await add(client, music, load="load")).json())["job"]["id"]
+    await idle(client)
+    jobs = client.app[JOBS_KEY]
+    assert left == [0] and {u["state"] for u in jobs.results(job)} == {state}
+    assert len(jobs.results(job)) == (3 if state == "done" else 1)
 
 
 async def test_a_library_whose_folder_is_gone_keeps_its_index(setup: Setup) -> None:

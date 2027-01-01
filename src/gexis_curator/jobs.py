@@ -1632,7 +1632,7 @@ class Scheduler:
             del self.running[library]
             self.poke()
         if idle is not None:
-            await asyncio.to_thread(idle.stop)
+            await self._put_away(idle)
 
     async def _worked(self, library: str, job: dict[str, Any]) -> None:
         """A job from where it is to where it stops, and what it held let go of if it was
@@ -2125,10 +2125,15 @@ class Scheduler:
             if detail != STOPPED:
                 break
             if (stopped := self.workers.pop(key, None)) is not None:
-                await asyncio.to_thread(stopped.stop)
+                await self._put_away(stopped)
             if not last:
                 self._said(logging.WARNING, job, subject, "its worker stopped; once more")
         return outcome, detail
+
+    async def _put_away(self, old: Worker) -> None:
+        """A worker ended, with all it asked for done: another may take up what it was on."""
+        await asyncio.to_thread(old.stop)
+        await self.slots.settled(old.process.pid)
 
     async def _set_up_as(self, key: str, params: Mapping[str, Any]) -> None:
         """A worker is set up once, by what its first unit brings: where MusicBrainz is, the
@@ -2136,7 +2141,7 @@ class Scheduler:
         mirror address or key is used from the next unit and no restart is needed."""
         wanted = json.dumps([params.get(name) for name in SET_UP_BY], sort_keys=True, default=str)
         if self.set_up.get(key, wanted) != wanted and (old := self.workers.pop(key, None)):
-            await asyncio.to_thread(old.stop)
+            await self._put_away(old)
         self.set_up[key] = wanted
 
     def _lasting(self, job: dict[str, Any]) -> contextlib.AbstractContextManager[None]:
@@ -2195,21 +2200,29 @@ class Scheduler:
             for key in keys[1:]:
                 stopped = self.workers.pop(key, None)
                 if stopped is not None:
-                    await asyncio.to_thread(stopped.stop)
+                    await self._put_away(stopped)
 
     async def _list(self, library: str, number: int, job: dict[str, Any]) -> None:
         """What a check does before its first unit: the library's folders listed by its
         worker, and those with something to read made its units. Cut short by a restart, it
         is done again; paused meanwhile, what it found is kept."""
-        self.found[number] = {}
         self.current[number] = []
-        if library not in self.workers:
-            self.workers[library] = self._worker()
         params = {**job["params"], "job": number}
-        outcome, detail, _asked = await self.workers[library].run("listing", "", params)
-        found = self.found.pop(number, {})
-        if self.jobs.state(number) == "cancelled" or self.gone(library):
-            return
+        # As a unit is, it is done again where its worker was stopped under it (_asked).
+        for last in (False, False, True):
+            self.found[number] = {}
+            if library not in self.workers:
+                self.workers[library] = self._worker()
+            outcome, detail, _asked = await self.workers[library].run("listing", "", params)
+            found = self.found.pop(number, {})
+            if self.jobs.state(number) == "cancelled" or self.gone(library):
+                return
+            if detail != STOPPED or last or not self.going(number):
+                break
+            extra = {"job": number, **_library_of(job)}
+            log.warning("Job %d: what lists the library stopped; once more", number, extra=extra)
+            if (stopped := self.workers.pop(library, None)) is not None:
+                await self._put_away(stopped)
         listed, subjects = self.hooks[job["kind"]].listed, list[str]()
         assert listed is not None
         if outcome != "failed":
@@ -2223,7 +2236,7 @@ class Scheduler:
                 return
         if outcome == "failed":
             if detail == STOPPED:
-                await asyncio.to_thread(self.workers.pop(library).stop)
+                await self._put_away(self.workers.pop(library))
             elif (unlisted := self.hooks[job["kind"]].unlisted) is not None:
                 await unlisted(job)
             log.warning(
@@ -2320,7 +2333,7 @@ class Scheduler:
                         self.waiting[number] = pace.until or ""
                     old = self.workers.pop(key, None)
                     if old is not None:
-                        await asyncio.to_thread(old.stop)
+                        await self._put_away(old)
                     self.repaced.clear()
                     with contextlib.suppress(TimeoutError):
                         await asyncio.wait_for(self.repaced.wait(), timeout=30)
@@ -2344,7 +2357,7 @@ class Scheduler:
                     current = self.workers.get(key)
                     if current is not None and current.nice != pace.nice:
                         self.workers.pop(key)
-                        await asyncio.to_thread(current.stop)
+                        await self._put_away(current)
                     outcome, detail = await self._unit(
                         key, number, job, seq, subject, partial(self._worker, nice=pace.nice)
                     )
@@ -2379,7 +2392,7 @@ class Scheduler:
             for key in keys.values():
                 stopped = self.workers.pop(key, None)
                 if stopped is not None:
-                    await asyncio.to_thread(stopped.stop)
+                    await self._put_away(stopped)
 
     async def call(
         self, key: str, kind: str, subject: str, params: Mapping[str, Any]
@@ -2393,7 +2406,7 @@ class Scheduler:
                 return await worker.run(kind, subject, params)
             finally:
                 self.workers.pop(key, None)
-                await asyncio.to_thread(worker.stop)
+                await self._put_away(worker)
 
     async def ask(
         self, key: str, kind: str, subject: str, params: Mapping[str, Any]
@@ -2425,7 +2438,7 @@ class Scheduler:
         self.leaving.pop(key, None)
         worker = self.workers.pop(key, None)
         if worker is not None:
-            await asyncio.to_thread(worker.stop)
+            await self._put_away(worker)
 
     async def stop(self) -> None:
         """Stop with the service. The unit in progress is abandoned, and done again at
