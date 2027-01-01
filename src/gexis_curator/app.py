@@ -299,6 +299,8 @@ def _queue(
         scheduler.coming, scheduler.unwritten = app[ONE_KEY].coming, app[ONE_KEY].unwritten
         letting = letting_go.LettingGo(app[APPLY_KEY], app[artists.ARTISTS_KEY])
         scheduler.let_go = partial(letting.of, scheduler)
+        scheduler.finished.append(letting.ended)
+        scheduler.stopped.append(letting.ended)
         scheduler.missing = partial(letting_go.missing, app[JOBS_KEY], app[SERVICE_KEY].libraries)
         scheduler.at_now = undone_at(app[APPLY_KEY])
         app[SERVICE_KEY].libraries.on = scheduler.on

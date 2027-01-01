@@ -1102,6 +1102,15 @@ async def edit_albums(request: web.Request) -> web.Response:
             409,
             folder=busy[0],
         )
+    if going := service.jobs.undone_now(library["id"]).intersection(folders):
+        # It may get another folder by that, or other names in it.
+        return refuse(
+            "busy",
+            f"an Undo of {'this album' if len(folders) == 1 else 'an album here'} is under way. "
+            "Wait for it to finish, then edit again.",
+            409,
+            folder=min(going),
+        )
     # An album edited by hand and copied: its copy, which waits in the library's Identify, is
     # edited, not copied once more.
     copies = {f: service.waiting_copy(library["id"], f) for f in folders}

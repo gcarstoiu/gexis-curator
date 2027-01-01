@@ -526,6 +526,20 @@ class Jobs:
             out.setdefault(str(folder), []).append(str(action))
         return out
 
+    def undone_now(self, library: int) -> set[str]:
+        """The albums of a library that an Undo is under way for, or waits its turn to, by the
+        folders they have and go back to."""
+        rows = self.conn.execute(
+            "SELECT u.subject, json_extract(o.result, '$.to') FROM jobs j"
+            " JOIN units u ON u.job_id = j.id LEFT JOIN units o"
+            " ON o.job_id = json_extract(j.params, '$.of') AND o.subject = u.subject"
+            " WHERE j.kind = 'undo' AND j.state IN ('queued', 'running', 'paused')"
+            " AND u.state = 'pending' AND (json_extract(j.params, '$.library') = ?"
+            " OR json_extract(o.result, '$.into') = ?)",
+            (library, library),
+        ).fetchall()
+        return {str(folder) for row in rows for folder in row if folder is not None}
+
     def under_way(self, queue: str, kind: str, subject: str) -> int | None:
         """The job of a kind on a queue that still has this subject to do."""
         row = self.conn.execute(

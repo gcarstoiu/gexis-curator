@@ -8,8 +8,10 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import pytest
 from test_undo import ClientMaker, Curator, album, snapshot
 
+from gexis_curator import letting_go
 from gexis_curator.apply import APPLY_KEY
 from gexis_curator.jobs import SCHEDULER_KEY
 
@@ -148,3 +150,58 @@ async def test_two_albums_of_one_run_undone_one_after_the_other_are_both_undone(
     assert jobs[0] != jobs[1] == jobs[2]
     await undone(c, 2)
     assert snapshot(c.music) == before
+
+
+async def test_an_album_whose_undo_waits_or_goes_on_is_not_edited(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """The Undo gave it its old folder back before the edit came to it: that found no album by
+    the name it knew, and the album was being edited until the next start."""
+    c = curator(aiohttp_client, tmp_path)
+    for name in ("tide", "ebb"):
+        album(c.music / name, name.title())
+    await c.up()
+    await c.add()
+    job = await c.write(1, "tide", rename=True)
+    to = str((c.jobs.result(job, "tide") or {})["to"])
+    assert to != "tide" and c.jobs.undone_now(1) == set()
+    library = c.client.app[APPLY_KEY].libraries.found(1)
+    assert library is not None
+    c.jobs.add("1:you", "undo", ["tide"], {"library": 1, "of": job, "albums": 1})
+    assert c.jobs.undone_now(1) == {"tide", to}
+    typed = {"album": {"comments": "Typed"}, "write": True}
+    status, said = await c.asked("1/edit", {"folders": [to], **typed})
+    assert status == 409 and "an Undo of this album is under way" in said["message"]
+    assert (await c.asked("1/edit", {"folders": ["ebb"], **typed}))[0] == 202
+    c.client.app[SCHEDULER_KEY].poke()
+    await c.idle()
+    assert c.jobs.undone_now(1) == set() and "tide" in c.index(1)
+    assert (await c.asked("1/edit", {"folders": ["tide"], **typed}))[0] == 202
+    await c.idle()
+    assert c.states(1)["tide"] == "applied"
+
+
+async def test_an_album_that_no_job_has_any_more_is_free_a_moment_after_a_job_ends(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(letting_go, "AFTER", 0.3)
+    c = curator(aiohttp_client, tmp_path)
+    for name in ("tide", "ebb"):
+        album(c.music / name, name.title())
+    await c.up()
+    await c.add()
+    await c.write(1, "tide", "ebb", album={"comments": "Typed"})
+    before = c.states(1)
+    matches = c.client.app[APPLY_KEY].proposals
+    # Both taken, and the job of one only.
+    matches.take_up(1, ["tide", "ebb"])
+    waits = c.jobs.add("1:held", "edit", ["ebb"], {"library": 1, "album": {}, "tracks": {}})
+    c.jobs.set_state(waits, "paused")
+    assert c.states(1) == {"tide": "editing", "ebb": "editing"}
+    await asyncio.sleep(1)  # the time it is taken at is kept in whole seconds
+    await c.ask("1/scan", {})
+    for _ in range(200):
+        if c.states(1)["tide"] != "editing":
+            break
+        await asyncio.sleep(0.02)
+    assert c.states(1) == {"tide": before["tide"], "ebb": "editing"}
