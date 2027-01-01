@@ -2494,7 +2494,8 @@ def check_after(
     def done(scheduler: Any, job: dict[str, Any]) -> None:
         said = _WROTE.get(job["kind"])
         outcomes = job.get("outcomes") or {}
-        if not said or not any(outcomes.get(k) for k in said):
+        # An Undo may have taken later writes back and then left the album as it is.
+        if not said or not (any(outcomes.get(k) for k in said) or job.get("also")):
             return
         head = str(job["library"]).split(":")[0]
         library = service.libraries.get(int(head)) if head.isdigit() else None

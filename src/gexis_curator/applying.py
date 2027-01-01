@@ -3788,9 +3788,27 @@ def _landed(records: list[dict[str, Any]]) -> list[str]:
     return list(dict.fromkeys(landed))
 
 
+def _looked(subject: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    """Whether an album can go back once what was written to it later is undone, told before any
+    of that is: not where its copy is the only one left, or another album has its old folder."""
+    if why := _stays(subject, params, undoing.Roots(params.get("roots") or ())):
+        return {"results": [], "stays": why}
+    if params.get("copied"):
+        from . import replay
+
+        records, again = replay.beneath(params["records"], params.get("later") or [])
+        why = undoing.only_copy(records, params["copied"], undoing.Read(), again)
+        if why and undoing.copies(records):
+            return {"results": [], "stays": why, "only_copy": True}
+    return {"results": [], "looked": True}
+
+
 def undo_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An undo unit: put one album back as its records say, and read it again; and the
-    folder it was put together with, which keeps its own files (Phase 12)."""
+    folder it was put together with, which keeps its own files (Phase 12). look: nothing is
+    touched, and it says only whether the album could go back."""
+    if params.get("look"):
+        return _looked(subject, params)
     with _back_in_turn(subject, params, slots):
         kept = (params.get("left_empty") or {}).items()
         away = {folder: was for folder, was in kept if not os.path.isdir(folder)}

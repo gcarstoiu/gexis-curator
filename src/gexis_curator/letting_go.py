@@ -51,8 +51,9 @@ def missing(
     jobs: Jobs, libraries: Libraries, job: Mapping[str, Any], folder: str | None = None
 ) -> str | None:
     """Why nothing can be done in a job's library now: a folder that its next album (or this
-    one, folder) needs isn't there. A watched folder is empty whenever its albums went. Asks
-    the disk."""
+    one, folder; or the one it says itself, as the Undo of a later write does) needs isn't
+    there. A watched folder is empty whenever its albums went. Asks the disk."""
+    folder = job.get("subject") if folder is None else folder
     if folder is None and job["kind"] in ("apply", "undo"):
         unit = jobs.next_unit(job["id"])
         folder = unit[1] if unit is not None else None

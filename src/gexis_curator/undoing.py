@@ -387,22 +387,29 @@ def _kept_by_undo(records: Sequence[Record] | None) -> bool:
 
 
 def only_copy(
-    records: Sequence[Record], copied: Mapping[str, Any], read: Read | None = None
+    records: Sequence[Record],
+    copied: Mapping[str, Any],
+    read: Read | None = None,
+    again: Mapping[str, Sequence[Record]] | None = None,
 ) -> str:
     """Why the copies these records made stay, or '' (originals)."""
-    return originals(records, copied, read)[0]
+    return originals(records, copied, read, again)[0]
 
 
 def originals(
-    records: Sequence[Record], copied: Mapping[str, Any], read: Read | None = None
+    records: Sequence[Record],
+    copied: Mapping[str, Any],
+    read: Read | None = None,
+    again: Mapping[str, Sequence[Record]] | None = None,
 ) -> tuple[str, dict[str, Path]]:
     """Where the original of each copy these records made is; or why the copies stay, as one
     of them isn't there any more: all of them, so that no folder is left with a booklet that
     no album is listed for. copied: the library they came from (root, and whether it had
     albums), the album's folder in it, and the folders its files were in. read: reads the
     files whole, as before one is deleted; without it a few reads of each tell, as before a
-    click is answered."""
-    again = _rewritten(records)
+    click is answered. again: what was written since in place of a file they copied, by its
+    path, where later writes are to go first (replay.beneath); else by the same write."""
+    again = _rewritten(records) if again is None else again
     mine = [
         r
         for r in records
