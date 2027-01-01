@@ -34,6 +34,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Say when release candidate 39 is tagged, with the one mended line that brings Identify’s list back: tagged at George’s word, 31 December 2026 (#211).
 - [ ] Say whether release candidate 39 brought the list back.
 - [x] Say when release candidate 40 is tagged: what the check for faults of the same kind found: tagged at George’s word, 1 January 2027 (#212).
+- [ ] Say when release candidate 41 is tagged: with the album that failed for a service that had just gone down (#213), and his findings on 40.
 - [ ] Review Claude's calls in [0137](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0137-one-folder-never-takes-the-others), listed on its page.
 - [ ] Copy the albums of a real mixed folder with it, and say whether a file is on a wrong track, whether what is said of each album is true, and whether Undo takes back what he expects.
 - [ ] Review Claude's calls in [0132](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0132-names-count-and-every-album-is-told), [0133](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0133-refresh-finds-what-find-a-cover-finds), [0135](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0135-each-album-a-folder-of-its-own) and [0136](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0136-the-curator-waits-and-says-so), listed on their pages.

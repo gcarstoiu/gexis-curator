@@ -141,6 +141,7 @@ class SlotServer:
                         self.limiter.answered, host, status, wait, took, waited, given
                     )
                     waited, sent = None, None
+                    conn.send(GO)
                 elif message[0] == "call":
                     _, name, payload = message
                     done = asyncio.run_coroutine_threadsafe(self._call(name, payload), self.loop)
@@ -220,8 +221,12 @@ class SlotClient:
     def answered(
         self, host: str, status: int, wait: float | None = None, took: float | None = None
     ) -> None:
-        """What the host answered (0: nothing), its Retry-After, and how long it took."""
-        self._conn().send(("answered", host, status, wait, took))
+        """What the host answered (0: nothing), its Retry-After, and how long it took. Returns
+        once the service has it: what the unit came to would else be there first, and its album
+        fail for a service not known to be down yet."""
+        conn = self._conn()
+        conn.send(("answered", host, status, wait, took))
+        conn.recv()
 
     @contextlib.contextmanager
     def alone(self, what: str, shared: bool = False) -> Iterator[None]:
