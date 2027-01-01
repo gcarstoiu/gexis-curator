@@ -13,7 +13,7 @@
   import { icon, PATHS } from '../lib/actions.js';
   import {
     history, readHistory, readOlder, openRow, closeRow, moreItems, undoAction, pressKey, progressOf,
-    clockOf, dayName, whenSaid, actOf,
+    clockOf, dayName, whenSaid,
   } from '../lib/history.svelte.js';
 
   /** @typedef {import('../lib/history.svelte.js').Action} Action */
@@ -62,13 +62,13 @@
   /** @param {Action} a @param {Item} [item] */
   function ask(a, item) {
     const path = `/api/history/${a.id}/undo${item ? `?${new URLSearchParams({ key: item.key })}` : ''}`;
-    asking = { job: a.id, key: item?.key, path, title: item ? `Undo “${actOf(a.title)}” for ${item.title}?` : `Undo “${a.title}”?` };
+    asking = { job: a.id, key: item?.key, path, title: item ? `Undo “${a.act}” for ${item.title}?` : `Undo “${a.title}”?` };
   }
 
   /** Whether an Undo of this row is under way, or was pressed and isn't yet seen to be. @param {Action} a */
   const busy = (a) => a.undoing !== null || history.pressed.includes(pressKey(a.id));
   /** @param {Action} a @param {Item} item */
-  const itemBusy = (a, item) => busy(a) || history.pressed.includes(pressKey(a.id, item.key));
+  const itemBusy = (a, item) => item.undoing || history.pressed.some((p) => p === pressKey(a.id) || p === pressKey(a.id, item.key));
 
   /** @param {Action} a */
   async function toggle(a) {

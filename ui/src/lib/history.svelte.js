@@ -7,9 +7,9 @@ import { fail, failed, say } from './toast.svelte.js';
 import { albumName, whatWasLeft } from './applying.svelte.js';
 
 /**
- * @typedef {{ id: number, at: string, icon: string, title: string, line: string, opens: boolean, can: number, undone: number,
+ * @typedef {{ id: number, at: string, icon: string, title: string, act: string, line: string, opens: boolean, can: number, undone: number,
  *   undone_at: string | null, why: string | null, undoing: number | null }} Action
- * @typedef {{ key: string, title: string, artist: string, cover: string | null, can: boolean, undone_at: string | null, why: string | null }} Item
+ * @typedef {{ key: string, title: string, artist: string, cover: string | null, can: boolean, undone_at: string | null, undoing: boolean, why: string | null }} Item
  * @typedef {'reading' | 'read' | 'failed'} Phase
  */
 
@@ -64,6 +64,8 @@ export async function readHistory(library) {
     if (!isOk(status)) {
       // What was read before still holds.
       if (!history.actions.length) history.phase = 'failed';
+      // An older page asked for meanwhile was dropped for this one.
+      if (history.older === 'reading') history.older = '';
       return;
     }
     found.push(...data.actions);
@@ -208,10 +210,4 @@ export function whenSaid(iso) {
   if (gap === 0) return `today at ${clockOf(iso)}`;
   if (gap === 1) return `yesterday at ${clockOf(iso)}`;
   return `${dateOf(d)} at ${clockOf(iso)}`;
-}
-
-/** What an action was called, without the albums it was for: "Copy" of "Copy 4 albums into the library". @param {string} title */
-export function actOf(title) {
-  const cut = title.match(/^(.*?)(?:\s+(?:for|to|of|from|in))?\s+\d[\d,.]*\s/);
-  return cut?.[1] || title;
 }
