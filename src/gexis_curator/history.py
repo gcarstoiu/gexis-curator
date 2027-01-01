@@ -608,11 +608,15 @@ def _mixed_items(
     result = ctx.jobs.result(number, folder) or {}
     lies = _lies(ctx, number, folder) if folder in open_ else (lambda _place: False)
     out: list[Item] = []
+    others = (result.get("loose") or {}).get("others") or []
+    singles = [o for o in others if o.get("kind") == "single"]
     if isinstance(result.get("groups"), list):
         for group in result["groups"]:
             songs, went = group.get("kind") == "songs", int(group.get("went") or 0)
             to = group.get("to")
             home = (_went(own, source_for, result), str(to)) if to else None
+            if songs and len(singles) > 1:
+                home = None  # only the first of the folders they went to is told of them
             count = went or int(group.get("asked") or 0)
             state = "written" if went else "failed" if group.get("why") else "nothing"
             title = f"{count} single {'song' if count == 1 else 'songs'}" if songs else None

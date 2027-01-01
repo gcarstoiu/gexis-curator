@@ -976,11 +976,14 @@ async def test_health_says_all_it_played_and_a_deleted_duplicate_is_that(curator
 async def test_songs_that_went_to_several_folders_can_always_go_back(curator: Curator) -> None:
     """They have no folder of their own to be undone by: the action still offers its Undo."""
     lib = curator.library
-    songs = {"key": "loose", "kind": "songs", "asked": 3, "went": 3, "to": None, "why": None}
+    # Told by the first of the folders they went to.
+    songs = {"key": "loose", "kind": "songs", "asked": 3, "went": 3, "to": "A/One", "why": None}
+    others = [{"library": lib, "folder": f, "kind": "single"} for f in ("A/One", "B/Two")]
     stays = {"key": "b", "kind": "album", "title": "Kite Season", "artist": "Marram", "asked": 6}
     stays |= {"went": 0, "to": None, "why": "6 files are damaged, and stayed."}
     params = {"library": lib, "find": "sort", "what": ["sort"], "copies": True, "songs": 3}
     result = {"state": "applied", "mode": "copy", "what": "sort", "written": 3}
+    result["loose"] = {"home": None, "others": others}
     jobs = [
         put(
             curator,
