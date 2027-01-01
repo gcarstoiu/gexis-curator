@@ -971,3 +971,39 @@ async def test_health_says_all_it_played_and_a_deleted_duplicate_is_that(curator
     assert found[health]["line"] == "2 play, 1 is damaged, 2 don’t play"
     assert found[one]["line"] == "It doesn’t play"
     assert found[lyrics]["why"] == "Deleted since, as a duplicate"
+
+
+async def test_songs_that_went_to_several_folders_can_always_go_back(curator: Curator) -> None:
+    """They have no folder of their own to be undone by: the action still offers its Undo."""
+    lib = curator.library
+    songs = {"key": "loose", "kind": "songs", "asked": 3, "went": 3, "to": None, "why": None}
+    stays = {"key": "b", "kind": "album", "title": "Kite Season", "artist": "Marram", "asked": 6}
+    stays |= {"went": 0, "to": None, "why": "6 files are damaged, and stayed."}
+    params = {"library": lib, "find": "sort", "what": ["sort"], "copies": True, "songs": 3}
+    result = {"state": "applied", "mode": "copy", "what": "sort", "written": 3}
+    jobs = [
+        put(
+            curator,
+            "apply",
+            f"{lib}:you",
+            params,
+            [("Many", "done", {**result, "groups": groups})],
+            day(n),
+        )
+        for n, groups in ((3, [songs, stays]), (4, [songs]))
+    ]
+    conn = curator.client.app[JOBS_KEY].conn
+    for job in jobs:
+        conn.execute(
+            "INSERT INTO undo (job_id, library_id, folder, action, path_after, detail, images,"
+            " state, created) VALUES (?, ?, 'Many', 'copy', '/x/1.mp3', '{}', '[]', 'written', ?)",
+            (job, lib, day(4)),
+        )
+    found = {a["id"]: a for a in await rows(curator, query="&limit=200")}
+    assert [(found[j]["can"], found[j]["why"]) for j in jobs] == [(1, None), (1, None)]
+    (first, other), (alone,) = [await items(curator, j) for j in jobs]
+    assert (first["can"], first["why"]) == (False, "Goes back only with the whole action")
+    assert (other["can"], other["why"]) == (False, "6 files are damaged, and stayed.")
+    assert (alone["can"], alone["why"], alone["title"]) == (True, None, "3 single songs")
+    said = await curator.ask(f"/api/history/{jobs[1]}/undo?key={alone['key']}")
+    assert said["albums"] and said["songs"] == 3

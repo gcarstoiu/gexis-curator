@@ -149,6 +149,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Stop on a refresh, or on identifying, ends the wait for a busy service at once: a request says for which job it is since 0136 (`Limiter.slot`), so its wait can be ended.
 - [ ] An Undo of a Rename, after several others in random order, once said that two files weren't there any more, though none was lost (trial of 31 December 2026); not seen again in 26 tries. Look for it in the next trial.
 - [ ] Hold the trial (0134) with whatever is new before each release candidate; add a journey for each new screen.
+- [ ] Two disc folders renamed into one folder by a job each, the album then edited and renamed again, and the first disc’s Rename undone alone: the later records follow that disc, and two files of the other end up in its folder. No music is lost (found while History was built; older than it).
+- [ ] A deletion of duplicates stopped while it moves files into the folder that is kept can leave them, or a hidden one, there; it says that files may still be there.
 - [ ] Two disc folders renamed as albums of their own, with lyrics written in between, and undone in another order, can leave two lyrics files in the other disc’s folder (found while History was built; older than it).
 - [ ] A whole mixed folder edited where it is, and that undone, loses its rows in Identify until it is identified again (the same).
 - [ ] Songs put back into a mixed folder whose rest was renamed since keep that Rename from being undone (the same).

@@ -136,6 +136,7 @@ class Item:
     undoing: bool = False
     original: tuple[int, str] | None = None  # where it was before, if that is another place
     note: str | None = None  # why the last Undo of it left it as it is
+    whole: bool = False  # it can go back, but only with all else of its folder
 
 
 # ---- keys and cursors: opaque to the screens ----
@@ -558,7 +559,7 @@ def _apply_items(ctx: Context, job: dict[str, Any], units: list[Unit]) -> list[I
     for unit in units:
         state, folder = _state(unit), unit.subject
         if unit.groups == "array" or unit.loose == "object":
-            items += _mixed_items(ctx, job, unit, own, source_for, open_)
+            items += _offered(_mixed_items(ctx, job, unit, own, source_for, open_), folder in open_)
             continue
         went = _went(own, source_for, {"into": unit.into, "mode": unit.mode})
         items.append(
@@ -573,6 +574,23 @@ def _apply_items(ctx: Context, job: dict[str, Any], units: list[Unit]) -> list[I
                 why=_reason(unit) if state != "written" else None,
             )
         )
+    return items
+
+
+def _offered(items: list[Item], open_: bool) -> list[Item]:
+    """What a mixed folder came to, where something of it can still be put back (open_): what has
+    no Undo of its own, as songs that went to several folders, goes back with the whole action;
+    so that an action always offers what can be undone."""
+    if not open_:
+        return items
+    rest = [i for i in items if not i.can and not i.undone_at]
+    wrote = [i for i in rest if i.state == "written"]
+    # Where none of them says so, as of a write that broke off, any of them may be it.
+    for item in wrote or ([] if any(i.can for i in items) else rest):
+        item.whole = True
+    if len(items) == 1 and items[0].whole:
+        items[0].can, items[0].whole = True, False
+        items[0].key = _key(f=items[0].subject)
     return items
 
 
@@ -613,9 +631,7 @@ def _mixed_items(
                     state=state,
                     can=folder in open_ if alone and went else bool(home and lies(home)),
                     undone_at=ctx.back(number, folder, home),
-                    why=(ONLY_WHOLE if home is None and not alone and folder in open_ else None)
-                    if state == "written"
-                    else (group.get("why") or _reason(unit)),
+                    why=None if state == "written" else (group.get("why") or _reason(unit)),
                     title=title or group.get("title") or None,
                     artist=None if songs else group.get("artist"),
                     kind="songs" if songs else "album",
@@ -760,6 +776,8 @@ def _why(ctx: Context, job: Mapping[str, Any], item: Item) -> str | None:
     """Why an album or artist has no Undo that hasn't been put back; None for one that has."""
     if item.can or item.undone_at:
         return None
+    if item.whole:
+        return ONLY_WHOLE
     if item.why:
         return item.why
     if item.state != "written":
@@ -1092,7 +1110,7 @@ def action_of(ctx: Context, row: tuple[Any, ...], undoing: Under) -> dict[str, A
         items = items_of(ctx, job, units) if undoable else []
         _mark_undoing(ctx, job, items, undoing)
         icon = _icon(ctx, job)
-        can = sum(1 for i in items if i.can)
+        can = sum(1 for i in items if i.can or i.whole)
         undone = [i for i in items if i.undone_at and not i.can]
         wrote = any(i.state == "written" for i in items)
         name = job["name"]
@@ -1407,7 +1425,7 @@ async def ask_undo(request: web.Request) -> web.Response:
     chosen = [i for i in items if not parts or i.key == request.query["key"]]
     if parts and not chosen:
         return refuse("key", UNEXPECTED, 422)
-    here = [i for i in chosen if i.can]
+    here = [i for i in chosen if i.can or (i.whole and not parts)]
     # Named only where it is one.
     title = (await asyncio.to_thread(_titled, ctx, job, here[0]))[0] if len(here) == 1 else None
     if job["kind"] != "apply":
