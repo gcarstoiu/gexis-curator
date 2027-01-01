@@ -71,11 +71,12 @@ def test_a_pass_looks_at_what_the_library_has_once(monkeypatch: Any) -> None:
     reads: list[int] = []
     one = counting([])
     one.libraries = SimpleNamespace(landing=lambda library: {"id": 2}, summed=lambda _n: "")  # type: ignore[assignment]
-    monkeypatch.setattr(
-        LooseBook,
-        "_read_there",
-        lambda _s, _l, _h, number, _k: reads.append(number) or _Library("", {}, []),
-    )
+
+    def read(_s: Any, _l: Any, _h: Any, number: int, _k: Any) -> _Library:
+        reads.append(number)
+        return _Library("", {}, [])
+
+    monkeypatch.setattr(LooseBook, "_read_there", read)
     with one.one_pass():
         for _ in range(50):
             one._there({"id": 1}, True)
