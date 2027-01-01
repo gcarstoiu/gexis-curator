@@ -69,6 +69,8 @@
   });
   const stays = $derived(q?.stays ?? []);
   const later = $derived(q?.later ?? []);
+  /** Of one album, that what was done to others goes too: a track of it lies in theirs, say. */
+  const others = $derived(one && later.some((l) => l.title !== q?.title));
   /** Nothing can go back at all. */
   const nothing = $derived(phase === 'refused' || (!!q && q.albums === 0));
   const ready = $derived(phase === 'read' && !nothing);
@@ -102,11 +104,11 @@
     {:else if q}
       {#if !nothing}<p class="cq-sub us-p">{does}</p>{/if}
       {#if later.length}
-        <p class="cq-sub us-p">What was done to {one ? 'it' : 'them'} later is undone too:</p>
+        <p class="cq-sub us-p">{others ? 'What was done later is undone too, also to albums that share files with it:' : `What was done to ${one ? 'it' : 'them'} later is undone too:`}</p>
         <ul class="us-list" aria-label="Done later">
           {#each later as l, i (i)}
             <li>
-              {#if !one}<b>{l.title}</b>{/if}
+              {#if !one || later.length > 1 || l.title !== q.title}<b>{l.title}</b>{/if}
               <small>{listed(l.writes.map((w) => `${w.act} (${whenSaid(w.when)})`))}</small>
             </li>
           {/each}

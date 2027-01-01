@@ -3530,6 +3530,14 @@ def _asked_then(
     return Along(min(seen, now), {f: names for f, names in each.items() if names})
 
 
+def album_now(
+    service: ApplyService, of: dict[str, Any], folder: str, at: tuple[int, str]
+) -> tuple[int, str]:
+    """The folder an album has now that a job took out of a folder and left in one (at)."""
+    with at_once(service.proposals.conn):
+        return _Way.of(service, 1).now(of, folder, at)
+
+
 async def question(
     service: ApplyService,
     of: dict[str, Any],

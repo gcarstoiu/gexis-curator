@@ -6,11 +6,15 @@ in by hand for paging, age and size."""
 
 import json
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
+from albums_for_tests import MB, begin
+from albums_for_tests import idle as settled
 from loose_for_tests import begun, single
 from loose_for_tests import idle as loose_idle
+from test_each_album_goes import pressed, two
 from test_every_action import CHECKS, Curator, curator, folders_of, snapshot  # noqa: F401
 from test_refresh_artists import BAND, DUETS, KITE, NEW, OLD, ClientMaker, Setup, drawn, idle
 from test_refresh_artists import of as of_setup  # noqa: F401
@@ -859,3 +863,49 @@ async def test_an_artists_files_that_went_with_the_last_album_are_undone(curator
     await curator.idle()
     row = next(a for a in await rows(curator) if a["id"] == run)
     assert (row["can"], row["undone"], row["why"]) == (0, 1, None) and row["undone_at"]
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+@pytest.mark.parametrize("taken", [False, True])
+async def test_an_album_of_a_mixed_folder_is_followed_to_the_name_it_has(
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str, taken: bool
+) -> None:
+    """Its Undo was of whichever album had the folder it was copied to by now."""
+    mb = MB()
+    away, server = await begin(aiohttp_client, tmp_path, mb, {"Mixed": two(mb)}, mode=mode)
+    job, _ = await pressed(away)
+
+    async def edit(folder: str, album: dict[str, Any], **more: Any) -> None:
+        body = {"folders": [folder], "album": album, **more}
+        made = await away.client.post(f"/api/libraries/{away.home}/edit", json=body)
+        assert made.status == 202, await made.text()
+        await settled(away.client)
+
+    async def listed() -> list[dict[str, Any]]:
+        answer = await away.client.get(f"/api/history/{job}")
+        return list((await answer.json())["items"])
+
+    first, second = "Ann Example/2001 - First Light", "Bob Sample/2005 - Second Wind"
+    await edit(first, {"album": "Dawn"}, write=True)
+    await edit(first, {}, rename=True)
+    if taken:  # the second has the first one's folder now
+        named = {"album": "First Light", "albumartist": "Ann Example", "year": 2001}
+        await edit(second, named, write=True)
+        await edit(second, {}, rename=True)
+    theirs = {k: v for k, v in snapshot(away.new).items() if "Dawn" not in k}
+    one, other = await listed()
+    assert (one["title"], other["title"]) == ("Dawn", "First Light" if taken else "Second Wind")
+    path = f"/api/history/{job}/undo"
+    said = await (await away.client.get(path, params={"key": one["key"]})).json()
+    assert said["title"] == "Dawn" and said["files"] == 4
+    assert [w["act"] for w in said["later"][0]["writes"]] == ["Rename", "Edit"]
+    await away.client.post(path, json={"key": one["key"], "along": said["seen"]})
+    await settled(away.client)
+    after = snapshot(away.new)
+    assert {k: v for k, v in after.items() if "Dawn" not in k} == theirs  # the other as it was
+    gone = not any("Dawn" in k for k in after)
+    assert gone is not taken  # its old folder is another's: it stays, with why
+    one, other = await listed()
+    assert (one["can"], bool(one["undone_at"])) == (taken, not taken)
+    assert other["can"] and not other["undone_at"]
+    await server.close()
