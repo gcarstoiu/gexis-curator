@@ -4,14 +4,14 @@
      opened row in Identify, where an album written to before it is identified waits. -->
 <script>
   import { untrack } from 'svelte';
-  import ConfirmSheet from './ConfirmSheet.svelte';
+  import UndoSheet from '../history/UndoSheet.svelte';
   import { api, isOk } from '../../lib/api.js';
   import { current, lib } from '../../lib/library.svelte.js';
   import { albums } from '../../lib/albums.svelte.js';
   import { match } from '../../lib/matching.svelte.js';
   import { undoJob } from '../../lib/applying.svelte.js';
   import { startedOf } from '../../lib/jobNames.js';
-  import { say, failed, takeBack } from '../../lib/toast.svelte.js';
+  import { say, failed, sentence, takeBack } from '../../lib/toast.svelte.js';
   import { COLOR, icon } from '../../lib/actions.js';
   import { ofRefresh } from '../../lib/runs.svelte.js';
 
@@ -114,32 +114,11 @@
   /** A day and a time, inside a sentence. @param {string} iso */
   const dayOf = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).replace(' at ', ', ');
   const files = (/** @type {number} */ n) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'file' : 'files'}`;
-  /** What an Undo does, said before it starts. @param {Change} c */
-  const asks = (c) => {
-    if (c.copy && c.shared) {
-      return [
-        `${files(c.copy.files)} of ${title} are deleted from the library. The originals stay in ${c.copy.from}.`,
-        `${title} is in Identify again after it. Other albums copied from that folder stay.`,
-        'What was written to the copy since then has to be undone first.',
-      ];
-    }
-    if (c.copy) {
-      return [
-        `The copy is deleted from the library: ${files(c.copy.files)}. The original stays in ${c.copy.from}.`,
-        'What was written to the copy since then has to be undone first.',
-      ];
-    }
-    if (c.aside) return [`${c.aside.files === 1 ? 'The copy' : 'The copies'} in quarantine ${c.aside.files === 1 ? 'is' : 'are'} deleted: ${files(c.aside.files)}. ${c.aside.files === 1 ? 'The original stays' : 'The originals stay'} in ${c.aside.from}.`];
-    if (c.shared && (c.what === 'move' || c.what === 'sort')) {
-      return [
-        `${files(c.here ?? 0)} of ${title} go back to ${c.from}, with the tags and names they had.`,
-        `${title} is in Identify again after it. Other albums taken from that folder stay.`,
-        'What was written to this album since then has to be undone first.',
-      ];
-    }
-    if (c.what === 'move') return [`${title} leaves the library and goes back to ${c.from ? folderName(c.from) : 'the folder it came from'}, with the names it had there.`, 'What was written to it since then has to be undone first.'];
-    if (c.what === 'sort') return [`The files taken out of ${c.folder} go back to it, with the tags and names they had.`, 'What was written to any of them since then has to be undone first.'];
-    return [`Its files get back what they had before ${whenOf(c.when).replace(/^Today /, 'today at ').replace(/^Yesterday /, 'yesterday at ')}.`, 'A file changed since then is left as it is, and a message names it.'];
+  /** Where the service is asked what an Undo would do, and what it takes along. @param {Change} c */
+  const askPath = (c) => {
+    const library = current();
+    const album = /** @type {Record<string, string>} */ ((c.shared || c.sorted) && library ? { library: String(library.id), album: folder } : {});
+    return `/api/jobs/${c.job}/undo?${new URLSearchParams({ folder: c.folder, ...album })}`;
   };
   /** The question's heading. @param {Change} c */
   const undoTitle = (c) => {
@@ -149,20 +128,23 @@
     if (c.shared && c.what === 'sort') return `Put ${title} back in ${folderName(c.from ?? c.folder)}?`;
     return `Undo ${labelOf(c).split(' · ')[0]} for ${title}?`;
   };
-  async function undoChange() {
+  /** Sends the Undo, with what the question said it takes along; gives the service's words where it refuses. @param {number} along @returns {Promise<string | void>} */
+  async function undoChange(along) {
     const c = undoing;
-    undoing = null;
     if (!c) return;
     // Why it wasn't put back the last time is out of date once it is asked for again.
     const key = `undo:${c.job}:${c.folder}`;
     takeBack(key);
     const library = current();
-    const result = await undoJob(c.job, c.folder, (c.shared || c.sorted) && library ? { library: library.id, folder } : undefined);
-    if (isOk(result.status)) {
-      if (typeof result.data?.job?.id === 'number') pressed[key] = result.data.job.id;
-      say(`${startedOf(result.data.job, c.what === 'sort' && !c.shared ? c.folder : title)} · progress in Jobs`);
+    const result = await undoJob(c.job, c.folder, (c.shared || c.sorted) && library ? { library: library.id, folder } : undefined, along);
+    if (!isOk(result.status)) {
+      if (result.status === 0 || result.status >= 500) failed(result, `${title} wasn’t put back`, key);
+      else return sentence(result, `${title} wasn’t put back.`);
+      undoing = null;
+      return;
     }
-    else failed(result, `${title} wasn’t put back`, key);
+    if (typeof result.data?.job?.id === 'number') pressed[key] = result.data.job.id;
+    say(`${startedOf(result.data.job, c.what === 'sort' && !c.shared ? c.folder : title)} · progress in Jobs`);
     load();
   }
 </script>
@@ -195,13 +177,7 @@
 {/if}
 
 {#if undoing}
-  <ConfirmSheet
-    title={undoTitle(undoing)}
-    lines={asks(undoing)}
-    confirm={undoing.copy || undoing.aside?.files === 1 ? 'Delete the copy' : undoing.aside ? 'Delete the copies' : 'Undo'}
-    go={undoChange}
-    close={() => (undoing = null)}
-  />
+  <UndoSheet question={askPath(undoing)} title={undoTitle(undoing)} go={undoChange} close={() => (undoing = null)} />
 {/if}
 
 <style>
