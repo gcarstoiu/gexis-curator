@@ -47,6 +47,18 @@ jobs:
           ruff format --check .
           mypy
           python tools/check_spdx.py
+      # What the newest release promised other programs (openapi.yaml) still holds.
+      - name: The API's promises
+        if: matrix.part == 0
+        run: |
+          tag=$(git -c versionsort.suffix=-rc ls-remote --tags --refs --sort=-v:refname origin 'v*' \
+            | sed -n '1s|.*refs/tags/||p')
+          git fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+          if git show "$tag:src/gexis_curator/openapi.yaml" > "$RUNNER_TEMP/promised.yaml" 2>/dev/null; then
+            python tools/check_promise.py "$RUNNER_TEMP/promised.yaml"
+          else
+            echo "$tag has no description yet."
+          fi
       # What the health check decodes files with (native/hear.c), as the Dockerfile builds it.
       - name: Build curator-hear
         run: |

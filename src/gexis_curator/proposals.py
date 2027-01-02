@@ -68,7 +68,7 @@ from .body import (
 )
 from .checks import LOSSLESS, describe
 from .choosing import there
-from .counting import BROKEN_SAYS, COULDNT_SAYS, tally
+from .counting import BROKEN_SAYS, COULDNT_SAYS, stands_as, tally
 from .db import once_over, whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain, vanished
 from .keys import KeyService
@@ -2805,21 +2805,32 @@ def _listed(service: MatchService, library: int, states: tuple[str, ...] = ()) -
 
 async def folder_matches(request: web.Request) -> web.Response:
     """Library → Folders (decision 0073): every album of the library, by its folder, with
-    the release it uses or would use, where its files go, and the files that stay."""
+    the release it uses or would use, where its files go, and the files that stay. How many
+    stand as what goes with them, and alone with ?counts=1 (decision 0140)."""
     service = request.app[MATCH_KEY]
     library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
+    if request.query.get("counts"):
+        return web.json_response(await asyncio.to_thread(_standing_now, service, library["id"]))
+    goes = library["mode"] if library["source_for"] else None
     return await worked_out(
         request,
-        lambda: _matched(
-            service, library["id"], library["mode"] if library["source_for"] else None, False
-        ),
+        lambda: {
+            **_matched(service, library["id"], goes, False),
+            **_standing_now(service, library["id"]),
+        },
         lasting=True,
         # What it puts right is in the answer, and doesn't make the answer old.
         prelude=lambda: _kept_up(service, library["id"]),
         mark=lambda: service.standing_mark(library["id"]),
     )
+
+
+def _standing_now(service: MatchService, library: int) -> dict[str, Any]:
+    """How many of a library's folders stand as what, and how many wait in Identify."""
+    rows = service.standing(library).rows.values()
+    return {"identify": service.to_identify(library), "counts": Counter(stands_as(r) for r in rows)}
 
 
 def _in_doubt(found: Mapping[str, Any] | None) -> bool:
@@ -3214,6 +3225,7 @@ def _matched(
         )
     at = {r["folder"]: r for r in rows}
     for row in rows:
+        row["stands"] = stands_as(row)
         for pull in row["pulls"]:
             if pull["folder"] in at:
                 at[pull["folder"]]["gives"].append(

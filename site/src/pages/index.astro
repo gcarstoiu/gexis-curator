@@ -5,7 +5,8 @@ import { getCollection } from 'astro:content';
 import Sign from '../components/Sign.astro';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const held = new Set((await getCollection('docs')).map((d) => d.id));
+// The API page is a page of its own, not a file of docs/guide.
+const held = new Set([...(await getCollection('docs')).map((d) => d.id), 'api']);
 const ways = ([
   { to: 'install', sign: 'install', name: 'Install', says: 'One Docker container, its folders and its settings.', ground: '#7ed6bc', ink: '#0d2b24' },
   { to: 'home', sign: 'guide', name: 'Guide', says: 'Identify, Library, History and the rest, page by page.', ground: '#e0a758', ink: '#341f02' },

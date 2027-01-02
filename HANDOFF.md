@@ -1,6 +1,6 @@
 # Handoff
 
-As of 1 January 2027.
+As of 2 January 2027.
 
 ## Where we are
 
@@ -266,7 +266,13 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
   - `site/` makes the site, with Starlight: the frame, the menu and the search are its own components (`site/src/components`), the order of the pages is in `site/astro.config.mjs`. `site/plugins` turns what is written for GitHub too into the site's: links to `.md`, `> [!WARNING]` notes, pictures with a `-phone` sibling, and each `###` of the FAQ into a question that opens. A dead link or a picture without words stops the build.
   - `.github/workflows/site.yml` builds it on a pull request that changes it, and publishes with each release tag, also a candidate's. By hand, from main: `gh workflow run site.yml`.
   - The pictures are real screens with made-up music; how they are made again is in `~/projects/scratch/curator-docs/pictures` on R2D2. Every page, width and press is checked by `~/projects/scratch/curator-docs/sitecheck.py`.
-  - Still to come: the description of the API, as a file in the repository that a test compares with the app’s routes, and as a page of the site.
+- For release candidate 42, at George’s request: **the API is described, and 22 of its calls are promised to stay** ([0140](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0140-the-api-is-described-and-partly-promised)), which he decided on 2 January 2027. The database stays at schema 39.
+  - `src/gexis_curator/openapi.yaml` is written by hand. `tests/unit/test_openapi.py` compares it with the code: `calls_for_tests.py` reads each route, the query parameters asked for and the shape of the body out of the handlers and the functions they hand the request to. `tests/conftest.py` holds every answer any test gets against it. `test_program.py` is a program that uses nothing but the stable calls.
+  - `tools/check_promise.py` compares the stable calls with the newest release’s, in CI: they may take and answer more, never less.
+  - Identify’s list says how each folder stands in words made for programs (`stands`, `counting.stands_as`), how many there are of each (`counts`) and how many wait (`identify`); `?counts=1` gives the numbers alone.
+  - The site’s page is made from the file (`site/src/pages/api.astro`), and is published with the next release tag: until then the newest release hasn’t got all it describes.
+  - With it, ten small texts from the check of the guide (#217): every time and date of the screens comes from `ui/src/lib/when.js`, and a test lets no other file ask the browser for one.
+  - Open, for George: whether a page of the same kind comes into the curator, and may try calls that write; and keys for programs that aren’t at home.
 - The probes are on the branch `probe/marked-files` (`tools/marked_files.py`, `damaged_flac.py`, `damaged_bits.py`, `damaged_where.py`), not in main: delete it once they are of no more use.
 - Open: how likely damage is heard is a judgement, not tried with listeners.
 

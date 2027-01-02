@@ -128,6 +128,34 @@ def held(r: Mapping[str, Any]) -> bool:
     return (r.get("damage") or {}).get("how") in (WAITS, ASIDE) and chip(r) not in QUIET
 
 
+# What a folder stands as, in the words the API promises (decision 0140): by its chip.
+STANDS = {
+    "new": "new",
+    "sure": "match",
+    "pick": "pick",
+    "none": "no_match",
+    "failed": "failed",
+    "loose": "mixed",
+    "edited": "edited",
+    "stuck": "not_copied",
+    "ready": "ready",
+    GONE: "copy_gone",
+    "way": "working",
+    "kept": "kept",
+    "done": "in_library",
+}
+
+
+def stands_as(r: Mapping[str, Any]) -> str:
+    """How a row stands, for programs: a damaged album that is set aside or waits for a choice
+    is that before all else, as it is in no other count."""
+
+    def word() -> str:
+        return "damaged" if held(r) else STANDS[chip(r)]
+
+    return alone(word, _failed, log, "How an album stands couldn't be told")
+
+
 def _failed(_error: Exception) -> str:
     return "failed"
 

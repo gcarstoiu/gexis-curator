@@ -22,11 +22,12 @@ const items = toc?.items ?? [];
   let now = -1;
   const spy = () => {
     const edge = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + 24;
-    let on = Math.max(0, parts.findLastIndex((e) => e.getBoundingClientRect().top < edge));
+    // A part that is hidden (the API page's groups, while only its stable calls show) is passed by none.
+    let on = Math.max(0, parts.findLastIndex((e) => e.getClientRects().length > 0 && e.getBoundingClientRect().top < edge));
     // At the page's end the last parts never reach the top: the one asked for, or the last.
     if (scrollY > 40 && innerHeight + scrollY > document.documentElement.scrollHeight - 4) {
-      const asked = parts.findIndex((e) => `#${e.id}` === location.hash);
-      on = Math.max(on, asked >= 0 && asked >= on ? asked : parts.length - 1);
+      const asked = parts.findIndex((e) => `#${e.id}` === location.hash && e.getClientRects().length > 0);
+      on = Math.max(on, asked >= 0 && asked >= on ? asked : parts.findLastIndex((e) => e.getClientRects().length > 0));
     }
     if (on === now) return;
     now = on;

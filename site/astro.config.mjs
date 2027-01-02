@@ -7,6 +7,7 @@ import starlight from '@astrojs/starlight';
 import { notesAndPictures, questions } from './plugins/guide.mjs';
 import { licences } from './plugins/licences.mjs';
 import { followLinks, pageLinks } from './plugins/links.mjs';
+import { openapiFile } from './plugins/openapi.mjs';
 
 const base = '/gexis-curator';
 const part = (name) => `./src/components/${name}.astro`;
@@ -33,9 +34,11 @@ export default defineConfig({
         group('Looking after the music', ['refresh', 'covers', 'artists', 'lyrics', 'sound', 'health', 'duplicates']),
         group('Setting it up', ['libraries', 'services', 'plugins', 'access']),
         group('Help', ['faq', 'problems', 'whats-new']),
+        group('For programs', [{ label: 'API', link: '/api/' }]),
       ],
     }),
     licences(),
+    openapiFile(),
     followLinks({ base }),
   ],
 });

@@ -139,6 +139,10 @@ Yes, by default. **Ask for the password at home** in **Settings → Access** is 
 
 Remove the file `password` from the curator's data folder, then open the page and set a new one. Every login ends, and the libraries, the changes waiting to be written and the undo records are kept. It needs at least 15 characters. See [Access](access.md#a-forgotten-password).
 
+### Can other programs use the curator?
+
+Yes: a dashboard, a home automation or a script can read what the curator knows, start a check or Identify, use a match and undo an action. The calls are described on the API page of this site, with those marked that keep working after an update. See [Access](access.md#programs-of-your-own).
+
 ## Running it
 
 ### How do I install it, and on what?
