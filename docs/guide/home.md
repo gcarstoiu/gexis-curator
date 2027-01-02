@@ -7,6 +7,8 @@ Home shows how the library stands, as of the last check. Open it to see what the
 
 On a phone, **Now**, **To do** and **Health** come first, then the figures.
 
+![Home: tiles with albums, tracks, hours of music and size on disk, cards for formats and sample rates, and beside them the jobs running now and what is left to do.](pictures/home.webp "Home, while covers are looked up. The music in the pictures of this guide is made up.")
+
 ## The library
 
 The figures fill the page. At the top are tiles: albums, tracks, how much music there is (in hours, or minutes for a small library), its size on disk, and the share that is lossless and the share that is hi-res (more than 16 bits or above 48 kHz). Below them are cards:

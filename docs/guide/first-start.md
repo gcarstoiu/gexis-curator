@@ -27,6 +27,8 @@ Anyone who can open the page can change your library, so each browser is asked f
    - **Build a clean copy** leaves the originals untouched, and works on a copy of each identified album in another folder. That needs room for both.
 3. For a move or a copy, **Browse** again for the other folder. It must be mounted with write access and lie outside the one the music is in. It is the library from then on: see [Libraries](libraries.md#what-happens-to-the-files).
 
+![Step 2 of the first start: the folder, the three choices for what happens to the files with Build a clean copy chosen, and where the copy goes.](pictures/first-start.webp "The second step, with Build a clean copy chosen.")
+
 If no folder is mounted into the container, the step says so: add your music folder to the container, then open the page again ([Install](install.md#folders)).
 
 ## 3. Profile

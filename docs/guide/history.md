@@ -5,12 +5,16 @@ description: History lists everything done to the library, newest first, and Und
 
 **History**, in the menu, lists everything done so far, by day, the newest first: what you started, and what a watched folder did by itself. Use it to see what was changed, and to take a change back. Each line says what it was, what came of it, and when. **Show older** reads further back.
 
+![History: what was done today and yesterday, each line with Undo, and one line opened to its four albums.](pictures/history.webp "History, with one action opened to its albums.")
+
 ## Undo from History
 
 1. Tap a line to see its albums (or artists). Lines that have nothing to list don't open.
 2. Press **Undo**: on the line, for the whole action, or on an album, for that album alone.
 3. The sheet asks first, and says what it will do: what the files get back, or how many copies are deleted and where the originals are. It also lists what was done to those albums later, if that goes too, and which albums stay as they are, with why.
 4. Press **Undo** to go ahead, or **Cancel**. Progress shows on the line.
+
+![The question before an Undo: how many files of the copy are deleted, that the original stays, and the covers looked up later that are undone too.](pictures/undo.webp "Undo asks first, and lists what goes with it.")
 
 - What you undid stays in the list, with when.
 - Where there is no **Undo**, the line says why: no files were changed (as by Identify's look-ups); they were deleted for good; a copy was deleted since as a duplicate; it goes back only with the whole action; its record couldn't be read; or its undo records were cleared in **Settings → Undo**.

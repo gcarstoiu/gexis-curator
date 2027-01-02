@@ -14,6 +14,8 @@ The **Library** page lists the albums of the library shown that are identified: 
 - **What each album could use** shows as small icons on its card, and in the list's **Could use** column.
 - **Select** lets you tap albums to act on them together; **Done** ends it.
 
+![Library: the row of actions, each with how many albums could use it, above the albums shown as covers.](pictures/library.webp "Library as covers. The small icons say what each album could use.")
+
 ## Library's actions
 
 In one row above the albums, **Could use**: **Rename**, **Covers**, **Clean up**, **Sound**, **Lyrics**, **Artist pictures** and **Health check**, each with how many albums need it, then **Duplicates** (see [Duplicates](duplicates.md)) and **Refresh all** (see [Refresh](refresh.md)). They act on the albums shown, after search and filter; once albums are selected, on those, in a panel that stays in view while you select. Each acts only on the albums that need it, and its sheet says first what it will do. **Start** is your go-ahead: each album is written as soon as something is found for it. All of them can run at the same time (see [Start, and see what came of it](#start-and-see-what-came-of-it)). With albums selected, **Edit together** changes their album artist, genre or year, and writes it into their files at once; **Select all N shown** takes all the albums shown.
@@ -35,6 +37,8 @@ In one row above the albums, **Could use**: **Rename**, **Covers**, **Clean up**
 An album opens on a page of its own, as an artist does. The search, the filters, the actions for several albums and **New library** are on Library's list alone. **‹** at the top, or the browser's Back, returns to the same place in the list.
 
 The page shows the album's cover, its tag (**Identified**, or **Edited** for one added by hand), its release, its folder, its sound (format, bit depth and sample rate, bit rate; the range of its tempos, its moods and how many tracks have lyrics) and its tracks, each with its tempo, key, moods and whether it has synced (S) or plain (P) lyrics. A track opens on every tag it has, its audio and loudness, the old tags other programs left, and its lyrics, also those in a file beside it; **Edit this track** opens Edit there. **Edit**, **Identify again** and **Refresh** come first. Files that don't play are named with why.
+
+![An album’s page: its cover, release and folder, and for each action what the album has and a button.](pictures/album.webp "An album’s page.")
 
 **For this album** lists the same actions, each saying what the album has, such as "No front cover yet", "Analysed" or "In 2 disc folders; Rename puts them in one", with its button:
 

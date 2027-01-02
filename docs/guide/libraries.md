@@ -20,6 +20,8 @@ A profile holds:
 - how sure the sound analysis must be before a value is written;
 - the release types artist pages list.
 
+![A profile in Settings: the players that read the files, tracks with several artists, the ID3 version for MP3.](pictures/profile.webp "A profile, in Settings.")
+
 **Making profiles:**
 - **New profile** and **Make a copy** start from an existing profile, with every setting the same, under a name you give. **New library** offers the same as **A new profile**.
 - **Rename** changes a profile's name.

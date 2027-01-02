@@ -15,6 +15,8 @@ The actions in Library fill gaps: an album with a cover, or a track with synced 
 3. Tick **Replace what I chose or typed myself too** if you want even those replaced (see below).
 4. Press **Refresh**.
 
+![The sheet of Refresh: covers, artist pictures, biographies, lyrics, titles and sound, each with its sources and a tick, and how long it takes.](pictures/refresh.webp "Refresh for the whole library.")
+
 What can be asked again:
 
 | Kind | Asked of |

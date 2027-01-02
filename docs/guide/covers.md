@@ -14,6 +14,8 @@ The curator finds front covers for albums that have none, and lets you choose on
 3. **Start** is the only go-ahead. Each album's cover is written as soon as it is found; the sheet counts how far it is, and you can close it while it goes on.
 4. When it is done, the sheet says what was written, what wasn't and why. **Undo** puts back everything it wrote, and each album's **Changes** puts back one.
 
+![The sheet of Covers before it starts: the sources in order, for which albums, what changes, how long it takes and how it is undone.](pictures/action.webp "The sheet of Covers, before anything is asked or written.")
+
 For each album, the sources are asked in your order, and the first that has a good cover is used. A cover is looked for by the MusicBrainz release the album's files name; an album whose files name none gets nothing, so identify it first.
 - **Cover Art Archive:** the release's front cover, at 1200 pixels, else at 500, else the original. Where the release's is under 1000 pixels on its shorter side, the front cover of the album's release group is used instead if it has a quarter more pixels.
 - **fanart.tv and TheAudioDB:** where their keys are set, by the album's release group.

@@ -21,6 +21,8 @@ A song that wasn't recognised by its sound, or was taken for one of another albu
    - **Your files on it:** every track beside your file, with the folder it is in. Press one to give it another file, any of the folder's, or to say that it is missing. If the file is on another track, the two swap.
 4. Press **Copy** (at the bottom). The group leaves the list, and the next one opens. Files on none of the tracks stay, among the single songs. **Leave all here** keeps the group's files where they are, and nothing more is asked about them. Both have **Undo** in the message.
 
+![A mixed folder: on the left its complete albums and the rest, on the right an album being worked on, with the version chosen and two of its eleven tracks missing.](pictures/mixed-folder.webp "A mixed folder, with one of its albums being sorted.")
+
 What you copied stands beside the list: under **On their way** until it is written, then under **Copied** (press **Show** to see it), with how many of its files went. Where not all did, it is under **Not copied**, with why, such as files of the same names being there already. Each album has its own **Undo**, there and in its **Changes** in Library, which takes back that album and nothing else; one still being written is put back once it is. See [Put back](history.md#put-back).
 
 A group can also be **missing from an album in Library**: tracks that an album you have lacks. They go into that album's folder, with the tags its other tracks have, your own edits included. Only albums the curator identified are looked at, and not those of disc folders.

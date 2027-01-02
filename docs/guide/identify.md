@@ -10,6 +10,8 @@ description: Identify looks up each folder of the library on MusicBrainz, and yo
 3. Each folder ends in one of the states below. Open its row to see the releases it could be, with their scores, and the tracks of the one chosen beside the folder's files.
 4. **Use** writes the release's tags into the files, at once, and the album moves to Library. Names, covers and the rest are done there.
 
+![Identify: labels counting the folders in each state, a banner with the albums ready to copy, and a list of folders with the release each was identified as.](pictures/identify.webp "Identify’s list, with folders in several states.")
+
 ## The list
 
 The labels at the top count the folders in each state. They are in two lines. **Releases** counts folders: **To do**, then each state, **Not identified**, **Match found**, **Has MusicBrainz ID**, **Copy no longer in the library**, **Pick a release**, **Mixed folders**, **No match**, **Couldn’t be looked up**, **Edited**, **Not written**, **Damaged**, **Duplicates**, **Kept copies**, **On their way** and **In Library**. A state shows once it has any folders. **Tracks** counts single files, when there are any: **Damaged** and **Don’t play**.
@@ -31,6 +33,8 @@ Where the library's music comes from another folder ([Libraries](libraries.md)),
 - **Mixed folders:** folders that hold songs of many albums. Each opens on a screen of its own; see [Mixed folders](mixed-folders.md).
 - **Same release twice:** two folders matched one release, and the library's profile says to wait for you; see below.
 - **In Library:** the folders already identified; **Open in Library** goes to the album. If files came into the folder after it was copied, the row says so, and **Identify again** looks at the folder as it is now.
+
+![A row opened under Pick a release: five releases it could be with their scores, and the tracks of the one chosen beside the folder’s files.](pictures/identify-open.webp "A row opened under Pick a release: the releases it could be, and the tracks of the one chosen beside the folder’s files.")
 
 An opened folder that had something written to it, such as an edit, shows its **Changes**, each with **Undo** (see [Put back](history.md#put-back)). Under **Pick a release** and **No match**, **Identify all N again…** looks for all the folders shown again, such as after an update that finds more.
 

@@ -13,6 +13,8 @@ A release that is in more than one folder takes room twice, and shows twice in y
 
 The copy to keep is chosen for you: every track first, then lossless, then the higher resolution or bit rate, then one that is in Library already. Each copy shows **Keep**, **Delete**, or **Can't go**, with what it has and what it lacks.
 
+![Duplicates: one release in two folders, the first marked Keep and the second Delete, each with its format, tracks and size.](pictures/duplicates.webp "Two copies of one release, the one to keep chosen.")
+
 - Tap another copy to keep it instead. Of three or more copies, tap each you want to keep.
 - A track known not to play counts as missing, and is named on its copy; a **Health check** before finds what is damaged inside.
 - What a copy has that the kept one lacks is said on it, and files only it has can move into the kept one first: tick **Move … into the copy kept first**.

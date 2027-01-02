@@ -5,6 +5,8 @@ description: Jobs shows what runs and what waits, with how far each has got, and
 
 **Jobs**, in the menu, shows what runs now and what waits to run: every check, identifying, look-up and write, while it lasts. Use it to see how far something has got, to pause or cancel it, and to see why it waits. Finished jobs aren't listed there: they are in [History](history.md), with **Undo**. When nothing runs, the page says so and names the last job that ended.
 
+![Jobs: under Now, covers being looked up with a bar and how long is left; under Up next, two albums waiting to be tagged and copied.](pictures/jobs.webp "Jobs, with one running and two waiting.")
+
 Each thing you start is one row with every job it takes: a check with its health report, identifying with the writing of the matches it found, and each look at a watched folder with its check, identifying and writing, marked **Watched folder**. A row opens one report for all its jobs, then **Its jobs**, each of which opens its own. Each job is named by what it does, such as "Write lyrics to 3 albums", and the log uses the same names.
 
 - **Now** is what runs, with a bar for how far it has got and what it is on at the moment. Opened, it also shows a table for each outside service it asks: done, left, pace and time left.
