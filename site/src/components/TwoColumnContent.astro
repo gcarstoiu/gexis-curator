@@ -1,0 +1,11 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+const { toc, entry } = Astro.locals.starlightRoute;
+const start = Boolean(entry.data.hero);
+---
+{start ? <slot /> : (
+  <div class:list={['doc', { 'doc--toc': toc }]}>
+    <slot name="right-sidebar" />
+    <div class="col"><slot /></div>
+  </div>
+)}

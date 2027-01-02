@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="gexis curator">
+  <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+  <!-- The curator's icon, option A as George picked it on 16 December 2026 (decision 0038):
+       a record and its tag on a tile in the curator's teal, solid shapes so it reads at 16 px. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8fe3c9"/>
+      <stop offset="1" stop-color="#3fae8f"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#tile)"/>
+  <circle cx="56" cy="62" r="34" fill="#fff"/>
+  <circle cx="56" cy="62" r="11" fill="#123038"/>
+  <circle cx="56" cy="62" r="3.5" fill="#fff"/>
+  <path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/>
+  <circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/>
+</svg>

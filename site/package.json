@@ -1,0 +1,20 @@
+{
+  "name": "gexis-curator-site",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The curator's documentation site, built from docs/guide and published on GitHub Pages.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "7.3.0",
+    "@astrojs/starlight": "0.43.4",
+    "@fontsource-variable/bricolage-grotesque": "5.3.2",
+    "@fontsource-variable/nunito-sans": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "astro": "7.5.8"
+  }
+}

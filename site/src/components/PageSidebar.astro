@@ -1,0 +1,44 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+// "On this page": beside the text, or folded above it where there is no room beside.
+const { toc } = Astro.locals.starlightRoute;
+const items = toc?.items ?? [];
+---
+{items.length > 1 && (
+  <details class="toc-m" data-pagefind-ignore>
+    <summary>On this page <span></span><i class="ch"></i></summary>
+    <ul>{items.map((i) => <li><a href={`#${i.slug}`}>{i.text}</a></li>)}</ul>
+  </details>
+  <aside class="toc" aria-label="On this page">
+    <b>On this page</b>
+    <ul>{items.map((i) => <li><a href={`#${i.slug}`}>{i.text}</a></li>)}</ul>
+  </aside>
+)}
+
+<script>
+  const beside = [...document.querySelectorAll<HTMLAnchorElement>('.toc a')];
+  const folded = document.querySelector<HTMLDetailsElement>('.toc-m');
+  const parts = beside.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1)))).filter((e) => e !== null);
+  let now = -1;
+  const spy = () => {
+    const edge = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + 24;
+    let on = Math.max(0, parts.findLastIndex((e) => e.getBoundingClientRect().top < edge));
+    // At the page's end the last parts never reach the top: the one asked for, or the last.
+    if (scrollY > 40 && innerHeight + scrollY > document.documentElement.scrollHeight - 4) {
+      const asked = parts.findIndex((e) => `#${e.id}` === location.hash);
+      on = Math.max(on, asked >= 0 && asked >= on ? asked : parts.length - 1);
+    }
+    if (on === now) return;
+    now = on;
+    beside.forEach((a, i) => a.toggleAttribute('data-on', i === on));
+    if (folded) folded.querySelector('summary span')!.textContent = on ? beside[on].textContent : '';
+  };
+  if (parts.length) {
+    addEventListener('scroll', spy, { passive: true });
+    addEventListener('resize', spy);
+    folded?.addEventListener('click', (e) => {
+      if ((e.target as Element).closest('a')) folded.open = false;
+    });
+    spy();
+  }
+</script>

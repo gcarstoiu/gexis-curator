@@ -1,0 +1,119 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The search: Pagefind's index, made with the site and read from it alone, in a sheet of our own.
+import Sign from './Sign.astro';
+const index = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/pagefind/pagefind.js`;
+---
+<dialog id="search" aria-label="Search" data-index={index}>
+  <div class="sq">
+    <Sign of="find" />
+    <input type="search" placeholder="Search" aria-label="Search the pages" autocomplete="off" spellcheck="false" aria-controls="hits" />
+    <button class="b" type="button" data-close>Close</button>
+  </div>
+  <div id="hits" aria-live="polite"></div>
+</dialog>
+
+<script>
+  type Part = { title: string; url: string; excerpt: string };
+  type Page = { url: string; excerpt: string; meta: { title: string }; sub_results: Part[] };
+  type Pagefind = {
+    options(o: object): Promise<void>;
+    debouncedSearch(q: string, o?: object, ms?: number): Promise<{ results: { data(): Promise<Page> }[] } | null>;
+  };
+
+  const sheet = document.querySelector<HTMLDialogElement>('#search')!;
+  const input = sheet.querySelector('input')!;
+  const hits = sheet.querySelector<HTMLElement>('#hits')!;
+  let index: Promise<Pagefind> | undefined;
+  let on = 0;
+
+  const say = (text: string) => {
+    const p = document.createElement('p');
+    p.className = 'none';
+    p.textContent = text;
+    hits.replaceChildren(p);
+  };
+  const links = () => [...hits.querySelectorAll('a')];
+  const pick = (by: number) => {
+    const all = links();
+    if (!all.length) return;
+    on = (on + by + all.length) % all.length;
+    all.forEach((a, i) => a.toggleAttribute('data-on', i === on));
+    if (by) all[on].scrollIntoView({ block: 'nearest' });
+  };
+
+  /** One hit. Pagefind's excerpt is escaped text with its own <mark>s. */
+  const hit = (part: Part) => {
+    const a = document.createElement('a');
+    a.href = part.url;
+    const b = document.createElement('b');
+    b.textContent = part.title;
+    const span = document.createElement('span');
+    span.innerHTML = `${/^[^A-Z<“‘]/.test(part.excerpt) ? '… ' : ''}${part.excerpt}${/[.!?]$/.test(part.excerpt) ? '' : ' …'}`;
+    a.append(b, span);
+    return a;
+  };
+
+  const look = async () => {
+    const q = input.value.trim();
+    if (!q) return say('Type a word, such as copy, key or password.');
+    try {
+      index ??= (import(/* @vite-ignore */ sheet.dataset.index!) as Promise<Pagefind>).then(async (p) => {
+        await p.options({ excerptLength: 22 });
+        return p;
+      });
+      const found = await (await index).debouncedSearch(q, {}, 120);
+      if (!found || q !== input.value.trim()) return; // typed on meanwhile
+      const pages = await Promise.all(found.results.slice(0, 7).map((r) => r.data()));
+      if (q !== input.value.trim()) return;
+      if (!pages.length) return say(`Nothing found for “${q}”.`);
+      hits.replaceChildren(
+        ...pages.flatMap((page) => {
+          const h = document.createElement('h3');
+          h.textContent = page.meta.title;
+          const parts = page.sub_results.length ? page.sub_results.slice(0, 3) : [{ title: page.meta.title, url: page.url, excerpt: page.excerpt }];
+          return [h, ...parts.map(hit)];
+        }),
+      );
+      hits.scrollTop = 0;
+      on = 0;
+      pick(0);
+    } catch {
+      index = undefined;
+      say('The search couldn’t be loaded. Reload the page to try again.');
+    }
+  };
+
+  const open = () => {
+    document.querySelector<HTMLDialogElement>('#menu')?.close();
+    if (sheet.open) return;
+    sheet.showModal();
+    input.value = '';
+    look();
+    input.focus();
+  };
+  document.querySelectorAll('[data-find]').forEach((b) => b.addEventListener('click', open));
+  input.addEventListener('input', look);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      pick(e.key === 'ArrowDown' ? 1 : -1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      links()[on]?.click();
+    } else if (e.key === 'Escape') {
+      e.preventDefault(); // some browsers only empty the field at first
+      sheet.close();
+    }
+  });
+  hits.addEventListener('click', (e) => {
+    if ((e.target as Element).closest('a')) sheet.close();
+  });
+  addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      sheet.open ? sheet.close() : open();
+    }
+  });
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelectorAll('kbd').forEach((k) => (k.textContent = '⌘ K'));
+</script>

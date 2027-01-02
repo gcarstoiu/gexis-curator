@@ -1,0 +1,23 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The head of the start page.
+import { COVERS } from '../drawn';
+import Mark from './Mark.astro';
+import Sign from './Sign.astro';
+---
+<section class="hero">
+  <div>
+    <h1 id="_top">The curator identifies, tags and organises your music library, so that every player shows it complete.</h1>
+    <p>One Docker install, one web page. For Gexis Player, Lyrion, Jellyfin, Plex and others.</p>
+    <button type="button" class="big" data-find><Sign of="find" /><span>Search the guide</span><kbd>Ctrl K</kbd></button>
+  </div>
+  <div class="pic" role="img" aria-label="Three folders with untidy names go through the curator and come out as three albums with their titles, artists and covers.">
+    <div class="mess">{['harbour_lights_(rip)', 'TIN KITES [1]', 'New Folder 7'].map((t) => <span><Sign of="folder" />{t}</span>)}</div>
+    <div class="via"><i></i><Mark /><i></i></div>
+    <div class="neat">
+      {COVERS.map((c) => (
+        <div><svg viewBox="0 0 200 200" aria-hidden="true"><rect width="200" height="200" fill={c.ground} /><Fragment set:html={c.shapes} /></svg><b>{c.title}</b><small>{c.artist}</small></div>
+      ))}
+    </div>
+  </div>
+</section>

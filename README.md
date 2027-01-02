@@ -21,7 +21,7 @@ docker run -d --name gexis-curator \
   ghcr.io/gcarstoiu/gexis-curator:0.1.0
 ```
 
-Then open `http://<server address>:8484`. The [guide](https://github.com/gcarstoiu/gexis-curator/wiki/Guide) covers installing, first start, everyday use, libraries, services and keys, plugins and access.
+Then open `http://<server address>:8484`. The [guide](https://gcarstoiu.github.io/gexis-curator/) covers installing, first start, everyday use, libraries, services and keys, plugins and access, and has an [FAQ](https://gcarstoiu.github.io/gexis-curator/faq/).
 
 ## For contributors
 
@@ -30,7 +30,8 @@ Then open `http://<server address>:8484`. The [guide](https://github.com/gcarsto
 | File | What it holds |
 | --- | --- |
 | [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Roadmap) (wiki) | The phases, and the outcomes we pursue by priority (Must, Should, Could, Not now) |
-| [Guide](https://github.com/gcarstoiu/gexis-curator/wiki/Guide) (wiki) | The user guide |
+| [docs/guide](docs/guide) | The user guide and its FAQ, published as [a site](https://gcarstoiu.github.io/gexis-curator/) with each release ([decision 0139](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0139-the-guide-is-a-site-of-its-own)) |
+| [site](site) | What makes the site of it: `npm ci && npm run build` in there |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | The plugin approach and the test tiers |
 | [Decisions](https://github.com/gcarstoiu/gexis-curator/wiki/Decisions) (wiki) | Every decision: George's as short records, Claude's technical ones as one line each |
 | [HANDOFF.md](HANDOFF.md) | Where the project stands now and what comes next |

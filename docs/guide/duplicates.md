@@ -23,6 +23,10 @@ The copy to keep is chosen for you: every track first, then lossless, then the h
 
 **Delete … copies…** asks first, listing each folder that goes with its files and size, and what it means: the players no longer find the files after their next scan, a playlist that holds one of these tracks points at a file that is gone, and the folder's own **Changes** go with it. **Every file in the folder goes, not only the music.** A file the curator can't delete, read-only or in use, stays where it is, and a message names it.
 
-**Delete can't be undone; only a backup brings the files back.** It works only once you tick **I understand these files can't be brought back**. Just before each copy goes, the curator checks that the kept one is there and can be read, and that nothing has changed. If anything has, that copy isn't touched and a message says why.
+> [!WARNING]
+> **Delete can't be undone**
+> Only a backup brings the files back.
+
+It works only once you tick **I understand these files can't be brought back**. Just before each copy goes, the curator checks that the kept one is there and can be read, and that nothing has changed. If anything has, that copy isn't touched and a message says why.
 
 Delete isn't offered in a folder the curator can't write to, a watched folder, or the folder a library's music comes from.

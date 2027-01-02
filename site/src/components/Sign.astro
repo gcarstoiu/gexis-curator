@@ -1,0 +1,7 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { SIGNS } from '../drawn';
+interface Props { of: keyof typeof SIGNS; weight?: number }
+const { of, weight = 1.8 } = Astro.props;
+---
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={weight} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={SIGNS[of]} />

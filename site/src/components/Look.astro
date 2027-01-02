@@ -1,0 +1,49 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Light or dark, as Starlight keeps it ("starlight-theme"); Auto follows the device.
+import Sign from './Sign.astro';
+---
+<site-look>
+  <label class="look">
+    <Sign of="look" />
+    <select aria-label="Light or dark" autocomplete="off">
+      <option value="auto">Auto</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </label>
+</site-look>
+
+<script>
+  const KEY = 'starlight-theme';
+  const light = matchMedia('(prefers-color-scheme: light)');
+  const kept = () => {
+    try {
+      const v = localStorage.getItem(KEY);
+      return v === 'light' || v === 'dark' ? v : 'auto';
+    } catch {
+      return 'auto';
+    }
+  };
+  const show = (v: string) => {
+    document.documentElement.dataset.theme = v === 'auto' ? (light.matches ? 'light' : 'dark') : v;
+    document.querySelectorAll<HTMLSelectElement>('site-look select').forEach((s) => (s.value = v));
+  };
+  light.addEventListener('change', () => show(kept()));
+  customElements.define(
+    'site-look',
+    class extends HTMLElement {
+      connectedCallback() {
+        const select = this.querySelector('select')!;
+        select.value = kept();
+        select.addEventListener('change', () => {
+          const v = select.value;
+          try {
+            localStorage.setItem(KEY, v === 'auto' ? '' : v);
+          } catch {}
+          show(v);
+        });
+      }
+    },
+  );
+</script>

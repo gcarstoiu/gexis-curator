@@ -262,6 +262,11 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
   - An Undo that waits behind another follows its album to the folder that gives it (`Jobs.rehoused`, `Jobs.follow`). `undo_told` in the settings holds the last number a question named, which no record is given again.
   - The trial of it is `c8/walk3.py` and `c8/hist.py` in the kit: Undos pressed in History on the way, its list compared with the jobs and the records, and at the end everything undone from it, the oldest first.
 - Release candidate 41 is tagged on 2 January 2027 on f7f48dc at George’s word, with #213 and #214: a draft release with its two source archives, and the image 0.1.0-rc.41 on ghcr. The image was started with an empty `/config` and no network; and over data of release candidate 38, which 39 opened and was killed on a moment after two albums were asked for: all lists were read, what could go was copied, and the first of those copies was undone from History. 40 opened it and undid the songs, 39 read it, and 41 copied them again, with no error in any log. Not tried in the image: an Undo that takes later changes along, which the walks tried from the source.
+- At George’s request and from a drawing he approved on 2 January 2027: **the guide is a site of its own** ([0139](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0139-the-guide-is-a-site-of-its-own)), at <https://gcarstoiu.github.io/gexis-curator/>. Its pages are `docs/guide/*.md`, moved from the wiki and checked against release candidate 41; a page that says what the app does changes in the pull request that changes the app.
+  - `site/` makes the site, with Starlight: the frame, the menu and the search are its own components (`site/src/components`), the order of the pages is in `site/astro.config.mjs`. `site/plugins` turns what is written for GitHub too into the site's: links to `.md`, `> [!WARNING]` notes, pictures with a `-phone` sibling, and each `###` of the FAQ into a question that opens. A dead link or a picture without words stops the build.
+  - `.github/workflows/site.yml` builds it on a pull request that changes it, and publishes with each release tag, also a candidate's. By hand, from main: `gh workflow run site.yml`.
+  - The pictures are real screens with made-up music; how they are made again is in `~/projects/scratch/curator-docs/pictures` on R2D2. Every page, width and press is checked by `~/projects/scratch/curator-docs/sitecheck.py`.
+  - Still to come: the description of the API, as a file in the repository that a test compares with the app’s routes, and as a page of the site.
 - The probes are on the branch `probe/marked-files` (`tools/marked_files.py`, `damaged_flac.py`, `damaged_bits.py`, `damaged_where.py`), not in main: delete it once they are of no more use.
 - Open: how likely damage is heard is a judgement, not tried with listeners.
 
@@ -269,7 +274,7 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
 
 - the library settings ([0037](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0037-libraries-changed-through-sheets)), in which a clean copy's duplicate tracks were found and fixed;
 - licences: pull request #30, [0036](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0036-debian-sources-with-each-release), and the section below;
-- the user guide, [Guide](https://github.com/gcarstoiu/gexis-curator/wiki/Guide), and a README that no longer says planning;
+- the user guide, now in [docs/guide](docs/guide) ([0139](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0139-the-guide-is-a-site-of-its-own)), and a README that no longer says planning;
 - from George's look at rc.3 and rc.4: folders the curator makes take the library's permissions (#47), the preview's Artwork tab shows covers (#49), and, at his request, the threshold and what sure matches do are settings in Settings → Matching, with the app's texts no longer citing development records ([0041](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0041-matching-settings), #51; Claude's calls there wait for his review).
 
 Still open in Phase 18:

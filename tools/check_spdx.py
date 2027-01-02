@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 LINE = "SPDX-License-Identifier: GPL-3.0-or-later"
-SUFFIXES = {".c", ".py", ".js", ".mjs", ".svelte", ".css", ".html", ".sh"}
+SUFFIXES = {".c", ".py", ".js", ".mjs", ".ts", ".svelte", ".astro", ".css", ".html", ".sh"}
 NAMES = {"Dockerfile"}
 # The approved design is kept as exported, for reference (design/README.md).
 SKIPPED = ("design/",)

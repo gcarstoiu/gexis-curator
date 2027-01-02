@@ -7,7 +7,7 @@ A folder can hold songs of many albums: whole albums side by side, single songs,
 
 The curator takes a folder for one when its files name three albums or more, none of them alone explaining it, and no release does. Without album tags, it goes by the artists.
 
-Each song is then recognised on its own: by its sound, with an AcoustID key, else by its tags. Its album is the one its tag names, if the song is on it; otherwise the earliest official album that isn't a compilation or a live one. That takes about two look-ups for each song, so with MusicBrainz's own servers, which allow one a second, 1,000 songs take more than half an hour.
+Each song is then recognised on its own: by its sound, with an AcoustID key, else by its tags. Its album is the one its tag names, if the song is on it; otherwise the earliest official album that isn't a compilation or a live one. That takes about two look-ups for each song, so with MusicBrainz's own servers, which the curator asks once every 2 seconds, 1,000 songs take more than an hour.
 
 A song that wasn't recognised by its sound, or was taken for one of another album, is put on the track it is called as, where its name, number, length, tags and subfolder fit; it is marked **Known by its name**. A name that says another artist never is.
 

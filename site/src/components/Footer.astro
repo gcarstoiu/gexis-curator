@@ -1,0 +1,12 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Under a page's text: the pages before and after it.
+const { pagination, entry } = Astro.locals.starlightRoute;
+const { prev, next } = pagination;
+---
+{!entry.data.hero && (prev || next) && (
+  <nav class="turn" aria-label="Pages beside" data-pagefind-ignore>
+    {prev ? <a href={prev.href} rel="prev"><small>Before</small><b>{prev.label}</b></a> : <span />}
+    {next && <a class="to" href={next.href} rel="next"><small>Next</small><b>{next.label}</b></a>}
+  </nav>
+)}

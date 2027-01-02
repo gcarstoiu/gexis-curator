@@ -14,8 +14,11 @@ description: History lists everything done to the library, newest first, and Und
 
 - What you undid stays in the list, with when.
 - Where there is no **Undo**, the line says why: no files were changed (as by Identify's look-ups); they were deleted for good; a copy was deleted since as a duplicate; it goes back only with the whole action; its record couldn't be read; or its undo records were cleared in **Settings → Undo**.
-- An Undo of a copy or a move also undoes what was done to those albums afterwards, as the files it was done to go. The question lists it: look whether something you typed is among it.
-- An Undo of anything else, such as Clean up, lyrics or a cover, leaves what was done later as it is where that can be done. Where it can't, the question lists what goes with it.
+- An Undo of anything but a copy or a move, such as Clean up, lyrics or a cover, leaves what was done later as it is where that can be done. Where it can't, the question lists what goes with it.
+
+> [!WARNING]
+> **Before you undo a copy or a move**
+> It also undoes what was done to those albums afterwards, as the files it was done to go. The question lists it: look whether something you typed is among it.
 
 What an Undo does to the files is under [Put back](#put-back).
 

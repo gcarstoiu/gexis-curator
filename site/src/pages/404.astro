@@ -1,0 +1,9 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What GitHub Pages shows for an address that isn't there.
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<StarlightPage hasSidebar={true} headings={[]} frontmatter={{ title: 'This page isn’t here', description: 'An address the guide doesn’t have.', tableOfContents: false, pagefind: false, prev: false, next: false }}>
+  <p>It may have been renamed. Look for it in the menu or with the search, or go to the <a href={`${base}/`}>start page</a>.</p>
+</StarlightPage>
