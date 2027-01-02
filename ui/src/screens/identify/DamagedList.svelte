@@ -10,6 +10,7 @@
   import { mmss } from '../../lib/tags.js';
   import QuarantineSheet from '../shared/QuarantineSheet.svelte';
   import { answerTo } from '../../lib/live.svelte.js';
+  import { dayAndTime } from '../../lib/when.js';
 
   /** @typedef {import('../../lib/damage.svelte.js').DamagedAlbum} DamagedAlbum */
   /** @typedef {import('../../lib/damage.svelte.js').DamagedFile} DamagedFile */
@@ -135,7 +136,7 @@
     const inside = (f.places ?? []).map(([at, took]) => [at / length, took / length]);
     return [...inside, ...(f.of ? [[(f.have ?? 0) / f.of, 1 - (f.have ?? 0) / f.of]] : [])];
   };
-  const when = (/** @type {string} */ iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const when = (/** @type {string} */ iso) => dayAndTime(iso);
 </script>
 
 {#if !data}

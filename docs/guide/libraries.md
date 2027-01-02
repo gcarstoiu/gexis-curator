@@ -73,8 +73,8 @@ If a check finds no music in a library that had albums, nothing is forgotten: Ho
 A folder can hold songs of many albums; [Mixed folders](mixed-folders.md) says what Identify makes of it. Where the songs go that make up no album is set in **Settings → Libraries**, under **Single songs**:
 
 - **Each in its own album:** every track goes to its album's folder, with that album's tags. This is the choice at first. A song that MusicBrainz has on no album stays where it is until you choose another way for it.
-- **Keep them together:** one collection by Various Artists, in the folder they are in.
-- **By artist:** each artist gets a folder called Loose tracks.
+- **One collection:** one collection by Various Artists, in the folder they are in.
+- **One folder for each artist:** each artist gets a folder called Loose tracks.
 
 In Identify you can choose another way for any of them. What was written already stays as it is.
 

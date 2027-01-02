@@ -5,6 +5,7 @@ import { api, isOk } from './api.js';
 import { lib, pokeJobs } from './library.svelte.js';
 import { fail, failed, say } from './toast.svelte.js';
 import { albumName, whatWasLeft } from './applying.svelte.js';
+import { clockTime, dayText, weekdayText } from './when.js';
 
 /**
  * @typedef {{ id: number, at: string, icon: string, title: string, act: string, line: string, opens: boolean, can: number, undone: number,
@@ -191,10 +192,8 @@ export function progressOf(ids) {
   };
 }
 
-// What is shown of a time, by the browser's own clock.
-const TIME = /** @type {Intl.DateTimeFormatOptions} */ ({ hour: '2-digit', minute: '2-digit' });
 /** @param {string} iso */
-export const clockOf = (iso) => new Date(iso).toLocaleTimeString('en-GB', TIME);
+export const clockOf = (iso) => clockTime(iso);
 
 /** @param {Date} d @param {Date} [now] */
 function dayDiff(d, now = new Date()) {
@@ -204,7 +203,7 @@ function dayDiff(d, now = new Date()) {
 }
 
 /** 30 December, with the year where it isn't this one. @param {Date} d */
-const dateOf = (d) => `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'long' })}${d.getFullYear() === new Date().getFullYear() ? '' : ` ${d.getFullYear()}`}`;
+const dateOf = (d) => dayText(d, true);
 
 /** A day's heading: Today, Yesterday, else Wednesday 30 December, with the year where it isn't this one. @param {string} iso */
 export function dayName(iso) {
@@ -212,7 +211,7 @@ export function dayName(iso) {
   const gap = dayDiff(d);
   if (gap === 0) return 'Today';
   if (gap === 1) return 'Yesterday';
-  return `${d.toLocaleDateString('en-GB', { weekday: 'long' })} ${dateOf(d)}`;
+  return `${weekdayText(d)} ${dateOf(d)}`;
 }
 
 /** A time inside a sentence: today at 13:05, yesterday at 21:15, 30 December at 19:12. @param {string} iso */

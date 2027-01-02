@@ -173,7 +173,7 @@ export function region(code) {
 
 // beets' penalty names, as the review queue says them.
 const PENALTIES = /** @type {Record<string, string>} */ ({
-  album: 'title', artist: 'artist', album_id: 'release', tracks: 'number of tracks', track_title: 'track titles',
+  album: 'title', artist: 'artist', album_id: 'release', tracks: 'tracks', track_title: 'track titles',
   track_length: 'lengths', track_index: 'track numbers', track_id: 'recordings', year: 'year',
   country: 'country', label: 'label', catalognum: 'catalogue number', media: 'format', mediums: 'discs',
   missing_tracks: 'missing tracks', unmatched_tracks: 'unmatched files', albumdisambig: 'edition',

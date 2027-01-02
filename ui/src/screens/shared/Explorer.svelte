@@ -153,7 +153,7 @@
       <p class="cq-hint ex-empty">{purpose === 'cover' ? 'No folders or images here. Go up, or upload an image from this device instead.' : 'No folders inside.'}</p>
     {/if}
     {#if shown && atRoot && !rows.length}
-      <p class="cq-hint ex-empty">No folder is mounted into the container yet. Add your music folder in the container template, then open this page again.</p>
+      <p class="cq-hint ex-empty">No folder the curator can use is mounted yet. Mounts under system paths such as /opt and /var are left out: mount your music at another path, such as /music, then open this page again.</p>
     {/if}
   </div>
 

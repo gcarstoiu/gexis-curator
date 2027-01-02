@@ -4,6 +4,7 @@
 // page they left, which then asks whether the key was approved.
 import { api, isOk } from './api.js';
 import { sentence } from './toast.svelte.js';
+import { clockTime } from './when.js';
 
 /** Set as the browser leaves Settings for acoustid.org, so that Settings opens where it was. */
 const LEFT = 'curator.acoustid';
@@ -27,7 +28,7 @@ export const UNKNOWN = 'AcoustID doesn’t know this key. Copy it again from aco
 /** @param {string} iso @returns {string} the time of day it ends, as 12:15 */
 function until(iso) {
   const time = new Date(iso);
-  return Number.isNaN(time.getTime()) ? '' : time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(time.getTime()) ? '' : clockTime(time);
 }
 
 /**

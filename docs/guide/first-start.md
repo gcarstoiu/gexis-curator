@@ -29,7 +29,7 @@ Anyone who can open the page can change your library, so each browser is asked f
 
 ![Step 2 of the first start: the folder, the three choices for what happens to the files with Build a clean copy chosen, and where the copy goes.](pictures/first-start.webp "The second step, with Build a clean copy chosen.")
 
-If no folder is mounted into the container, the step says so: add your music folder to the container, then open the page again ([Install](install.md#folders)).
+If no folder the curator can use is mounted, the step says so. Mounts under system paths such as `/opt` and `/var` are left out, so mount the music at another path, such as `/music`, then open the page again ([Install](install.md#folders)).
 
 ## 3. Profile
 

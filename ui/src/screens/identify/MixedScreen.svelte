@@ -512,7 +512,7 @@
           <footer>
             <p>{#if busy}<Asking what="Looking it up…" />{:else}{says}{/if}</p>
             <button type="button" class="cq-btn cq-btn--quiet" disabled={busy || settling || !inIt} onclick={leave}>Leave {inIt === 1 ? 'it' : `all ${inIt.toLocaleString('en-GB')}`} here</button>
-            <button type="button" class="cq-btn cq-btn--primary" disabled={busy || settling || !!fault || !goesNow || unknown} onclick={take}>{act} {count(goesNow, byOne ? 'song' : 'file')}{#if group?.title && !byOne}<span class="mx-as">{group.kind === 'home' ? 'into' : 'as'} {group.title}</span>{/if}</button>
+            <button type="button" class="cq-btn cq-btn--primary" disabled={busy || settling || !!fault || !goesNow || unknown} onclick={take}><span class="mx-label">{act} {count(goesNow, byOne ? 'song' : 'file')}{#if group?.title && !byOne}{' '}<span class="mx-as">{group.kind === 'home' ? 'into' : 'as'} {group.title}</span>{/if}</span></button>
           </footer>
         </div>
       {/if}
@@ -572,7 +572,8 @@
   .mx-songs > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; padding: 9px 0; border-top: 1px solid var(--line-faint); font-size: 15px; }
   .mx-songs > div:first-child { border-top: 0; }
   footer .cq-btn--primary { margin-left: auto; }
-  .mx-as { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* One label in one piece, so the only gap before "as" is the space in the text. */
+  .mx-as { display: inline-block; vertical-align: bottom; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   footer { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 0 -24px; padding: 14px 24px; border-top: 1px solid var(--line-strong); border-radius: 0 0 20px 20px; background: #1d2e39; }
   footer p { flex: 1 1 150px; margin: 0; font-size: 15px; color: var(--ink-body); }
   /* A message stands over the footer, not on its buttons. */

@@ -51,6 +51,7 @@ def test_a_proxys_answer_is_no_sign_of_life() -> None:
     said = run(
         "const go = () => {}; const session = {}; let read = 0;",
         "globalThis.fetch = async () => ({ status: 502, headers: { get: () => null }, text: async () => 'Bad Gateway' });",  # noqa: E501
+        module("when.js"),
         live,
         module("api.js"),
         "whenBack(() => { read += 1; void api('/api/jobs'); });",
@@ -169,3 +170,36 @@ def test_a_list_that_wasnt_read_is_asked_for_whole_again() -> None:
     text = module("matching.svelte.js")
     body = text.split("const loadProposals")[1].split("});")[0]
     assert body.index("match.loaded = true") < body.index("Not read")
+
+
+def test_times_and_dates_are_written_one_way_on_every_screen() -> None:
+    """The 24-hour clock and the day as 2 January, whatever the browser's language; and no
+    screen asks the browser for its own way of writing one."""
+    out = run(
+        module("when.js"),
+        "const at = new Date(2027, 0, 2, 9, 5, 7);",
+        "console.log(JSON.stringify([clockTime(at), clockSeconds(at), dayText(at),",
+        "dayText(at, true),",
+        "dayText(new Date(2020, 11, 30), true), dayText(new Date(2020, 11, 30)), dayAndTime(at),",
+        "clockTime(new Date(2027, 0, 2, 0, 0)),",
+        "clockTime(new Date(2027, 0, 2, 23, 59)), weekdayText(at)]));",
+    )
+    year = "2027" if out[3].endswith("2027") else ""
+    assert out[:3] == ["09:05", "09:05:07", "2 January"]
+    assert out[3] in {"2 January", f"2 January {year}"}
+    assert out[4:] == [
+        "30 December 2020",
+        "30 December",
+        "2 January, 09:05",
+        "00:00",
+        "23:59",
+        "Saturday",
+    ]
+    asked = re.compile(
+        r"toLocale(Time|Date)String|Intl\.DateTimeFormat|toLocaleString\([^)]*(hour|day|month)"
+    )
+    strays = [
+        str(p.relative_to(LIB.parent)) for p in LIB.parent.rglob("*")
+        if p.suffix in {".js", ".svelte"} and p.name != "when.js" and asked.search(p.read_text())
+    ]  # fmt: skip
+    assert strays == []

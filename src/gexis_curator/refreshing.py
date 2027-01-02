@@ -25,6 +25,7 @@ from .artists import UNREAD, ArtistService
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .counting import COULDNT_SAYS as COULDNT
 from .jobs import SCHEDULER_KEY, WITHOUT
+from .limits import INTERVALS
 from .lyrics import LYRICS_KEY, LyricsService
 from .proposals import MATCH_KEY, MatchService
 from .sound import SOUND_KEY, SoundService
@@ -164,7 +165,7 @@ class RefreshService:
             ("covers", len(folders), "album", 2.0, named(*covers), "" if covers else none),
             ("pictures", len(whom), "artist", artist + 3, pictures, "" if pictures else none),
             ("biographies", len(whom), "artist", artist + 1, bios, "" if bios else none),
-            ("lyrics", tracks, "track", 1.0, ["LRCLIB"], lyrics),
+            ("lyrics", tracks, "track", INTERVALS["lrclib.net"], ["LRCLIB"], lyrics),
             ("tags", len(folders), "album", 0.3 if mirror else 2.0, ["MusicBrainz"], asks),
             ("sound", tracks, "track", heard, [], ""),
         ]

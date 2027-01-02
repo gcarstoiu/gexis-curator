@@ -15,6 +15,7 @@ from gexis_curator import refreshing
 from gexis_curator.apply import album_history
 from gexis_curator.fresh import FRESH_KEY
 from gexis_curator.jobs import SCHEDULER_KEY
+from gexis_curator.limits import INTERVALS
 from gexis_curator.refreshing import REFRESH_KEY
 
 __all__ = ["made"]
@@ -60,6 +61,8 @@ async def test_a_refresh_is_put_together_from_its_jobs(made: Made, tmp_path: Pat
     ]
     assert kinds["covers"]["from"] == ["Cover Art Archive"]
     assert kinds["lyrics"]["off"] == "Turned off in the library’s profile"
+    # About as long as the limiter keeps LRCLIB apart: its own gap, not a number of the plan's.
+    assert kinds["lyrics"]["seconds"] == round(4 * INTERVALS["lrclib.net"])
     before = curator.snapshot()
     tell(
         releases={
