@@ -2,6 +2,8 @@
 // Whether the service's events reach the screens (events.svelte.js): while they do, the
 // screens hear of changes at once and ask for them less often.
 
+import { clockTime } from './when.js';
+
 export const live = $state({ connected: false });
 
 /** How long the screens wait between asks while nothing runs: longer while events arrive. */
@@ -45,7 +47,7 @@ async function bodyOf(r) {
 export const whenBack = (fn) => void readAgain.push(fn);
 
 /** A time of day as 08:09. @param {number} at */
-const timeOf = (at) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const timeOf = (at) => clockTime(at);
 
 /** Every call tells here whether the curator answered it at all (api.js). @param {boolean} got */
 export function answered(got) {

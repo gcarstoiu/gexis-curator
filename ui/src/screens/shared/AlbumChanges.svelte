@@ -14,6 +14,7 @@
   import { say, failed, sentence, takeBack } from '../../lib/toast.svelte.js';
   import { COLOR, icon } from '../../lib/actions.js';
   import { ofRefresh } from '../../lib/runs.svelte.js';
+  import { clockTime, dayAndTime, dayText } from '../../lib/when.js';
 
   /** @type {{ folder: string, title: string, quiet?: boolean }} */
   let { folder, title, quiet = false } = $props();
@@ -104,15 +105,15 @@
   const whenOf = (iso) => {
     const d = new Date(iso);
     const today = new Date();
-    const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const time = clockTime(d);
     if (d.toDateString() === today.toDateString()) return `Today ${time}`;
     const y = new Date(today);
     y.setDate(today.getDate() - 1);
     if (d.toDateString() === y.toDateString()) return `Yesterday ${time}`;
-    return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+    return dayText(d);
   };
   /** A day and a time, inside a sentence. @param {string} iso */
-  const dayOf = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).replace(' at ', ', ');
+  const dayOf = (iso) => dayAndTime(iso);
   const files = (/** @type {number} */ n) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'file' : 'files'}`;
   /** Where the service is asked what an Undo would do, and what it takes along. @param {Change} c */
   const askPath = (c) => {

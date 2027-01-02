@@ -11,6 +11,7 @@ import { say, failed } from './toast.svelte.js';
 import { nameOf, saidOf } from './jobNames.js';
 import { actionOf } from './runs.svelte.js';
 import { change } from '../screens/home/home.js';
+import { clockTime, dayAndTime, dayText } from './when.js';
 
 /** @typedef {import('./library.svelte.js').Job} Job */
 /** @typedef {import('./library.svelte.js').Library} Library */
@@ -113,8 +114,7 @@ export const waitsFor = (j) => [...new Set([...(j.services ?? []).filter((s) => 
 /** A time today as 14:20, another day's with its date. @param {string} iso */
 export function clock(iso) {
   const at = new Date(iso);
-  const time = at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  return at.toDateString() === new Date().toDateString() ? time : `${at.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, ${time}`;
+  return at.toDateString() === new Date().toDateString() ? clockTime(at) : dayAndTime(at);
 }
 
 /** What keeps a job from going on, for a sheet that waits for it; nothing where it runs. A sheet
@@ -256,12 +256,12 @@ export function day(j) {
 
 /** A job's time as its row shows it. @param {Job} j */
 export function stamp(j) {
-  const time = (/** @type {string | null} */ iso) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '');
+  const time = (/** @type {string | null} */ iso) => (iso ? clockTime(iso) : '');
   if (j.state === 'running') return `since ${time(j.started)}`;
   if (j.state === 'paused') return 'paused';
   if (j.state === 'queued') return 'waits';
   const at = j.finished ?? j.started ?? j.created;
-  return day(j) === 'earlier' ? new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : time(at);
+  return day(j) === 'earlier' ? dayText(at) : time(at);
 }
 
 /** The watched folder's line, as Home says it. */
@@ -399,7 +399,7 @@ export function groupStamp(g) {
   if (g.state === 'waiting') return 'waits';
   if (g.state === 'live') {
     const at = g.root.started ?? g.now?.started;
-    return at ? `since ${new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : stamp(g.now ?? g.root);
+    return at ? `since ${clockTime(at)}` : stamp(g.now ?? g.root);
   }
   return stamp(g.end);
 }

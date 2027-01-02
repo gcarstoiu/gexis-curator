@@ -10,6 +10,7 @@ import { route } from './router.svelte.js';
 import { session } from './session.svelte.js';
 import { nameOf, startedOf } from './jobNames.js';
 import { readStored, writeStored } from './stored.js';
+import { dayAndTime } from './when.js';
 
 /**
  * @typedef {{ names: string[], shows: Record<string, string[]>, album: Record<string, string[]> | null }} Outcome
@@ -280,7 +281,7 @@ export function stillLoading() {
 export function when(iso) {
   if (!iso) return '';
   const date = new Date(iso);
-  return `${date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+  return dayAndTime(date);
 }
 
 /** A job that identifies, writes or puts back albums on its library's own queue, or works out

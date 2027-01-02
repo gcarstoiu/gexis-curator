@@ -2,8 +2,7 @@
 <!-- The Jobs page as one timeline of groups (rc.11 findings, option A on the canvas page
      "rc.11 findings", version 151; the timeline itself from rc.10's option A, version 147):
      one group for each thing started, by a person or by a watched folder, with every job it
-     took. What runs now, what waits, then what finished today, yesterday and earlier, newest
-     first. A group opens one report for all its jobs, then its jobs, each of which opens its
+     took. What runs now and what waits; what finished is in History. A group opens one report for all its jobs, then its jobs, each of which opens its
      own: an apply's (Phase 6), a match's (Phase 8, M11), and for the other jobs what their
      units came to. -->
 <script>
@@ -26,6 +25,7 @@
   import RunCame from './shared/RunCame.svelte';
   import ListWait from './shared/ListWait.svelte';
   import HealthCame from './shared/HealthCame.svelte';
+  import { clockTime } from '../lib/when.js';
 
   /** @typedef {import('../lib/library.svelte.js').Job} Job */
   /** @typedef {import('../lib/jobs.svelte.js').Group} Group */
@@ -221,7 +221,7 @@
   let back = $state(/** @type {Back | null} */ (null));
   /** @param {Job} job @param {string} [folder] @param {string} [label] */
   const askBack = (job, folder, label) => (back = { job, folder, label });
-  const backAt = (/** @type {Job} */ j) => new Date(j.started ?? j.created).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const backAt = (/** @type {Job} */ j) => clockTime(j.started ?? j.created);
   const backHow = $derived(back ? (back.folder ? (back.label ?? albumName(back.folder)) : plural(undo.jobs[back.job.id]?.albums ?? count(back.job.id, 'applied'))) : '');
 
   /** @param {Job} j @param {string} [folder] @param {string} [label] */

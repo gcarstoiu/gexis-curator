@@ -12,6 +12,7 @@
   import { onTop } from '../../lib/onTop.js';
   import NotRead from './NotRead.svelte';
   import { jobsView } from '../../lib/jobs.svelte.js';
+  import { clockSeconds, clockTime, dayAndTime, dayText } from '../../lib/when.js';
   import { KEEP, diag, diagView, loadStatus, loadLog, setDebug, openAlbum, size } from '../../lib/diagnostics.svelte.js';
 
   /** @typedef {import('../../lib/diagnostics.svelte.js').Entry} Entry */
@@ -64,11 +65,11 @@
     }, 300);
   });
 
-  const at = (/** @type {string | null | undefined} */ iso) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '–');
+  const at = (/** @type {string | null | undefined} */ iso) => (iso ? clockTime(iso) : '–');
   /** A message with any machine time in it as the reader's own time. @param {string} text */
   const said = (text) =>
     text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?/g, (iso) =>
-      new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
+      dayAndTime(iso),
     );
   /** Newest first by time, then number. @template {{ time: string, seq: number }} T @param {T[]} list */
   const newestFirst = (list) => [...list].sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : b.seq - a.seq));
@@ -77,8 +78,8 @@
   function when(iso) {
     const d = new Date(iso);
     const today = new Date();
-    if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+    if (d.toDateString() === today.toDateString()) return clockSeconds(d);
+    return dayAndTime(d);
   }
   /** @param {number} seconds */
   function lasted(seconds) {
@@ -159,7 +160,7 @@
         note: `${w.found ? `Found ${w.found} ${w.found === 1 ? 'album' : 'albums'}` : 'Nothing new'}${w.next ? ` · next look at ${at(w.next)}` : ''}`,
       })),
       { label: 'Mood and style models', value: s.models === 'ready' ? 'downloaded' : s.models === 'downloading' ? 'downloading' : 'not downloaded', off: s.models !== 'ready' },
-      { label: 'Log', value: size(Number(s.log?.bytes ?? 0)), note: s.log?.oldest ? `From ${new Date(s.log.oldest).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}` : '' },
+      { label: 'Log', value: size(Number(s.log?.bytes ?? 0)), note: s.log?.oldest ? `From ${dayText(s.log.oldest)}` : '' },
     ];
     return [
       { title: 'The curator', rows: curator },

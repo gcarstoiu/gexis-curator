@@ -171,7 +171,7 @@
         </div>
       {:else}
         {#if linkMsg}<p class="cq-fielderr" role="alert">{linkMsg}</p>{/if}
-        <p>From 1 January 2027 AcoustID needs a key of your own. Connecting opens acoustid.org: approve there, and it brings you back here with the key.</p>
+        <p>AcoustID needs a key of your own. Connecting opens acoustid.org: approve there, and it brings you back here with the key.</p>
         <div class="cq-row">
           <button type="button" class="cq-btn cq-btn--primary" onclick={() => connecting.leave('/start')}>Connect with AcoustID</button>
           <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (connecting.cancel(), (pasting = true))}>Paste a key</button>

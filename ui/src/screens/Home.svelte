@@ -667,7 +667,7 @@
               <button type="button" class="hc-check" disabled={!c.n && !c.error} onclick={() => show(c.id)}>
                 <span class="ho-dot {c.n || c.error ? 'is-warn' : 'is-match'}"></span>
                 <span>{c.title}</span>
-                <span class="hc-check__n {c.n ? '' : 'is-ok'}">{c.error ? 'failed' : c.n ? fmt(c.n) : 'none'}</span>
+                <span class="hc-check__n {c.n ? '' : 'is-ok'}">{c.error ? 'couldn’t run' : c.n ? fmt(c.n) : 'none'}</span>
               </button>
             {/each}
           </div>

@@ -59,7 +59,7 @@
   <div class="cq-stack" style="gap: 14px;">
     <span class="cq-label">Folder</span>
     {#if mounts === 0}
-      <p class="cq-fielderr" role="alert">No folder is mounted into the container yet. Add your music folder in the container template, then open this page again.</p>
+      <p class="cq-fielderr" role="alert">No folder the curator can use is mounted yet. Mounts under system paths such as /opt and /var are left out: mount your music at another path, such as /music, then open this page again.</p>
     {/if}
     <div class="pk-field {folder ? '' : 'is-empty'}">
       <span class="cq-stack" style="gap: 2px; min-width: 0;"

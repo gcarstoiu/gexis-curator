@@ -209,7 +209,7 @@
           type="text"
           label="AcoustID"
           value={acoustid.set ? `•••• •••• ${acoustid.end}` : 'None'}
-          note={acoustid.set ? 'Connected. AcoustID needs it for fingerprint lookups from 1 January 2027.' : 'Files with wrong or missing tags can’t be identified until a key is added.'}
+          note={acoustid.set ? 'Connected. AcoustID needs it for fingerprint lookups.' : 'Files with wrong or missing tags can’t be identified until a key is added.'}
           marks="N"
           onTap={() => (keySheet = 'open')}
         />

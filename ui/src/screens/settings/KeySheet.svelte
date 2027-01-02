@@ -82,7 +82,7 @@
       <h2 id="ks-title" class="cq-h2">AcoustID</h2>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
-    <p class="cq-sub" style="margin: 0;">AcoustID recognises files whose tags are wrong or missing. From 1 January 2027 it needs your own key.</p>
+    <p class="cq-sub" style="margin: 0;">AcoustID recognises files whose tags are wrong or missing. It needs your own key.</p>
     <div class="cq-li" style="padding-top: 0;">
       <div class="cq-li__main"><span class="cq-li__meta">Now</span><span class="cq-li__title {shown.set ? 'cq-ok' : 'cq-warn'}">{shown.set ? `Connected · •••• ${shown.end}` : 'No key'}</span></div>
     </div>
