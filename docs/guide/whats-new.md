@@ -7,7 +7,7 @@ What changed in the curator, the newest first. The first release, 0.1.0, is bein
 
 ## Release candidate 42, January 2027
 
-- Programs of your own can use the curator: every call is described on the API page of this site, and 22 of them are promised to keep working after an update. See [Access](access.md#programs-of-your-own).
+- Programs of your own can use the curator: every call is described on the [API page](https://gcarstoiu.github.io/gexis-curator/api/), and 22 of them are promised to keep working after an update. See [Access](access.md#programs-of-your-own).
 - Times and dates look alike on every screen, as 11:42 and 2 January.
 - Under **Pick a release**, a release that differs in its tracks no longer says that it differs in their number.
 - First start says why a music folder under a system path, such as `/opt`, can't be chosen.

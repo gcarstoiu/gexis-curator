@@ -29,4 +29,4 @@ Remove the file `password` in the curator's data folder (`/config/password` insi
 
 ## Programs of your own
 
-A program of yours can ask the curator what the page asks it, and start what the page starts. It logs in as a browser does, or is let in at home without the password where that is switched on. Which calls there are, and which of them keep working after an update, is on the API page of this site.
+A program of yours can ask the curator what the page asks it, and start what the page starts. It logs in as a browser does, or is let in at home without the password where that is switched on. Which calls there are, and which of them keep working after an update, is on the [API page](https://gcarstoiu.github.io/gexis-curator/api/).

@@ -141,7 +141,7 @@ Remove the file `password` from the curator's data folder, then open the page an
 
 ### Can other programs use the curator?
 
-Yes: a dashboard, a home automation or a script can read what the curator knows, start a check or Identify, use a match and undo an action. The calls are described on the API page of this site, with those marked that keep working after an update. See [Access](access.md#programs-of-your-own).
+Yes: a dashboard, a home automation or a script can read what the curator knows, start a check or Identify, use a match and undo an action. The calls are described on the [API page](https://gcarstoiu.github.io/gexis-curator/api/), with those marked that keep working after an update. See [Access](access.md#programs-of-your-own).
 
 ## Running it
 
