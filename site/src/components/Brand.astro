@@ -1,0 +1,6 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Mark from './Mark.astro';
+const home = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/`;
+---
+<a class="brand" href={home} aria-label="curator, overview"><Mark /><span translate="no">curator</span></a>

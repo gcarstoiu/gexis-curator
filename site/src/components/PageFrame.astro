@@ -1,0 +1,57 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The frame of every page: the top bar, the pages at the side, and the foot; the phone's menu
+// and the search are sheets over it.
+import { REPOSITORY } from '../drawn';
+import Brand from './Brand.astro';
+import Look from './Look.astro';
+import Nav from './Nav.astro';
+import Search from './Search.astro';
+import Sign from './Sign.astro';
+---
+<header class="hd"><slot name="header" /></header>
+<div class="whole">
+  <div class="side"><slot name="sidebar" /></div>
+  <script is:inline>
+    (() => {
+      const side = document.querySelector('.side'), on = side?.querySelector('[aria-current]');
+      if (on && on.offsetTop + 60 > side.clientHeight) side.scrollTop = on.offsetTop - side.clientHeight / 2;
+    })();
+  </script>
+  <div class="page">
+    <div class="grow"><slot /></div>
+    <footer class="foot"><p>The pages describe the newest release. Free software, GPL-3.0, on <a href={REPOSITORY}>GitHub</a>.</p><p>The music in the pictures is made up.</p></footer>
+  </div>
+</div>
+<dialog id="menu" aria-label="Menu" tabindex="-1">
+  <div class="mh"><Brand /><button class="ib" type="button" data-close aria-label="Close"><Sign of="close" /></button></div>
+  <Nav />
+  <div class="mfoot"><a href={REPOSITORY}>GitHub</a><Look /></div>
+</dialog>
+<Search />
+
+<script>
+  const menu = document.querySelector<HTMLDialogElement>('#menu')!;
+  document.querySelector('[data-menu]')?.addEventListener('click', () => {
+    menu.showModal();
+    menu.focus();
+    menu.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  });
+  for (const sheet of document.querySelectorAll('dialog'))
+    sheet.addEventListener('click', (e) => {
+      if (e.target === sheet || (e.target as Element).closest('[data-close]')) sheet.close();
+    });
+  matchMedia('(min-width: 800px)').addEventListener('change', () => menu.close());
+
+  // A question that is linked to, or found by the search, opens.
+  const open = () => {
+    const at = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    const folded = at && at.closest('details');
+    if (folded && !folded.open) {
+      folded.open = true;
+      at.scrollIntoView();
+    }
+  };
+  addEventListener('hashchange', open);
+  open();
+</script>

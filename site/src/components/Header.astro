@@ -1,0 +1,12 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { REPOSITORY } from '../drawn';
+import Brand from './Brand.astro';
+import Look from './Look.astro';
+import Sign from './Sign.astro';
+---
+<Brand />
+<button class="find" type="button" data-find><Sign of="find" /><span>Search</span><kbd>Ctrl K</kbd></button>
+<div class="hd-r"><a href={REPOSITORY}>GitHub</a><Look /></div>
+<button class="ib" type="button" data-find aria-label="Search"><Sign of="find" /></button>
+<button class="ib" type="button" data-menu aria-label="Menu" aria-haspopup="dialog"><Sign of="menu" /></button>
