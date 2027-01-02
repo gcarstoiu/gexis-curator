@@ -15,6 +15,7 @@ const index = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/pagefind/pagefind.
 
 <script>
   type Part = { title: string; url: string; excerpt: string; weighted_locations?: { balanced_score: number }[] };
+  const isApi = (page: { url: string }) => /\/api\/$/.test(page.url.split(/[?#]/)[0]);
   type Page = { url: string; excerpt: string; meta: { title: string }; sub_results: Part[] };
   type Pagefind = {
     options(o: object): Promise<void>;
@@ -64,7 +65,9 @@ const index = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/pagefind/pagefind.
       });
       const found = await (await index).debouncedSearch(q, {}, 120);
       if (!found || q !== input.value.trim()) return; // typed on meanwhile
+      // The guide's pages come before the API page, unless a call is what was asked for.
       const pages = await Promise.all(found.results.slice(0, 7).map((r) => r.data()));
+      if (!/^(\/|api\b|get\b|post\b)/i.test(q)) pages.sort((a, b) => Number(isApi(a)) - Number(isApi(b)));
       if (q !== input.value.trim()) return;
       if (!pages.length) return say(`Nothing found for “${q}”.`);
       hits.replaceChildren(

@@ -5,7 +5,7 @@ description: What changed in the curator, the newest first.
 
 What changed in the curator, the newest first. The first release, 0.1.0, is being prepared; until then, release candidates are listed here.
 
-## Release candidate 42, January 2027
+## Release candidate 42, 2 January 2027
 
 - Programs of your own can use the curator: every call is described on the [API page](https://gcarstoiu.github.io/gexis-curator/api/), and 22 of them are promised to keep working after an update. See [Access](access.md#programs-of-your-own).
 - Times and dates look alike on every screen, as 11:42 and 2 January.
