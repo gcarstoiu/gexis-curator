@@ -1,0 +1,7 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A box of code, with a button that copies it. The text comes ready as HTML (tinted, or escaped).
+interface Props { html: string; one?: boolean }
+const { html, one = false } = Astro.props;
+---
+<div class:list={['code', { one }]} data-pagefind-ignore><pre tabindex="0" set:html={html} /><button type="button" data-copy>Copy</button></div>

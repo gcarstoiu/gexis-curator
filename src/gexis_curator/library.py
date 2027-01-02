@@ -2247,6 +2247,7 @@ def _unread_library(row: tuple[Any, ...], counts: bool, _error: Exception) -> di
         "mode": str(row[3] or "inplace"),
         "copy_to": None,
         "players": [],
+        "created": row[6] if isinstance(row[6], str) else None,
         "template": None,
         "id3": None,
         "favour": None,

@@ -56,6 +56,10 @@ These are George's standing preferences for every answer, in chat or in a pull r
 
 Claude decides, explains the reasoning to George in chat, and adds one line to the technical log in [Decisions](https://github.com/gcarstoiu/gexis-curator/wiki/Decisions).
 
+## The API
+
+Every call is described in `src/gexis_curator/openapi.yaml` ([0140](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0140-the-api-is-described-and-partly-promised)). A call that comes, goes or takes something else is changed there in the same pull request: a test compares the two. What a call marked `stable` takes and answers is a promise to other programs: it may grow, never shrink, and a new promise, or taking one back, is George's to decide.
+
 ## Pull requests
 
 - Tests pass.

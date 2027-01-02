@@ -27,6 +27,8 @@ analysis = [
     "essentia-tensorflow==2.1b6.dev1438",
 ]
 dev = [
+    # Holds the curator's answers against the description of its API (tests/conftest.py).
+    "jsonschema==4.26.0",
     "mypy==2.4.1",
     "pytest==9.2.0",
     "pytest-aiohttp==1.1.1",
@@ -63,13 +65,14 @@ python_version = "3.14"
 files = [
     "src",
     "tests",
+    "tools/check_promise.py",
     "tools/check_spdx.py",
     "tools/licences.py",
     "tools/debian_licences.py",
     "tools/debian_sources.py",
 ]
 
-# mediafile 0.18.0 ships no type information.
+# mediafile 0.18.0, PyYAML (which beets brings) and jsonschema ship no type information.
 [[tool.mypy.overrides]]
-module = ["mediafile", "mediafile.*"]
+module = ["jsonschema", "mediafile", "mediafile.*", "yaml"]
 ignore_missing_imports = true

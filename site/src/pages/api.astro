@@ -1,0 +1,87 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The API page, made from src/gexis_curator/openapi.yaml and nothing else (src/openapi.mjs).
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { SPEC } from '../../plugins/openapi.mjs';
+import Call from '../components/Call.astro';
+import Code from '../components/Code.astro';
+import { inline, loadSpec } from '../openapi.mjs';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const spec = loadSpec(SPEC);
+const headings = spec.groups.map((g) => ({ depth: 2, slug: g.id, text: g.name }));
+const login = inline(spec.login.replace(/^\*\*Logging in\.\*\*\s*/, '')).replace('Settings → Access', `<a href="${base}/access/">Settings → Access</a>`);
+const where = inline(spec.where);
+const asLines = (t: string) => t.replace(/&/g, '&#38;').replace(/</g, '&#60;');
+---
+<StarlightPage hasSidebar={true} headings={headings} frontmatter={{ title: 'API', description: 'The calls the curator answers, for programs of your own: what each takes, an example and what comes back.' }}>
+  <p>{spec.lead} This page is for reading: nothing here is sent to a curator.</p>
+  <div class="marks not-content">
+    <p><span class="mk s">Stable</span><span>Stays as it is, also after an update. New parts may come.</span></p>
+    <p><span class="mk">Internal</span><span>Made for the curator’s pages. It can change with any release.</span></p>
+  </div>
+  <p set:html={where} />
+  <p set:html={`<b>Logging in.</b> ${login}`} />
+  <div class="not-content"><Code html={asLines(`${spec.loginCurl}\n${spec.askCurl}`)} one /></div>
+  {spec.more.map((p) => <p set:html={inline(p)} />)}
+  <p>The same as a file, for tools that read OpenAPI: <a href={`${base}/openapi.yaml`}>openapi.yaml</a></p>
+
+  <script is:inline>document.documentElement.dataset.calls = 'stable';</script>
+  <div class="show not-content" role="group" aria-label="Which calls to show">
+    <button type="button" data-show="stable" aria-pressed="true">Stable <span>{spec.counts.stable}</span></button>
+    <button type="button" data-show="all" aria-pressed="false">All <span>{spec.counts.all}</span></button>
+  </div>
+  {spec.groups.map((g, n) => (
+    <section class="group" data-stable={g.stable}>
+      <h2 id={g.id}>{g.name}</h2>
+      {g.description && <p class="about">{g.description}</p>}
+      <div class="calls not-content">{g.calls.map((c, i) => <Call call={c} open={n + i === 0} />)}</div>
+    </section>
+  ))}
+</StarlightPage>
+
+<script>
+  const root = document.documentElement;
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>('.show button')];
+  /** The side list and the folded one lose the groups that have no call to show. */
+  const apply = (mode: string) => {
+    root.dataset.calls = mode;
+    buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.show === mode)));
+    for (const g of document.querySelectorAll<HTMLElement>('.group'))
+      for (const a of document.querySelectorAll<HTMLAnchorElement>(`.toc a[href="#${g.querySelector('h2')!.id}"], .toc-m a[href="#${g.querySelector('h2')!.id}"]`))
+        a.closest('li')!.hidden = mode === 'stable' && g.dataset.stable === '0';
+    dispatchEvent(new Event('resize')); // "On this page" marks where you are
+  };
+  buttons.forEach((b) => b.addEventListener('click', () => apply(b.dataset.show!)));
+
+  /** A link to a call or a group that isn't shown shows all, and opens the call. */
+  const reach = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const at = id && document.getElementById(id);
+    if (!at) return;
+    if (!at.getClientRects().length) apply('all');
+    const call = at.closest('details');
+    if (call) call.open = true;
+    (call ?? at).scrollIntoView();
+  };
+  apply(root.dataset.calls ?? 'stable');
+  addEventListener('hashchange', reach);
+  reach();
+
+  document.addEventListener('click', async (e) => {
+    const b = (e.target as Element).closest<HTMLButtonElement>('button[data-copy]');
+    if (!b) return;
+    const text = b.previousElementSibling!.textContent ?? '';
+    try {
+      await navigator.clipboard.writeText(text);
+      b.textContent = 'Copied';
+    } catch {
+      const r = document.createRange();
+      r.selectNodeContents(b.previousElementSibling!);
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(r);
+      b.textContent = 'Select, then copy';
+    }
+    setTimeout(() => (b.textContent = 'Copy'), 1800);
+  });
+</script>

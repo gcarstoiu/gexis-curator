@@ -26,3 +26,7 @@ A device let in without the password has no **Log out**; the row says **At home:
 ## A forgotten password
 
 Remove the file `password` in the curator's data folder (`/config/password` inside the container). Then open the page again and set a new password. Every login ends. The libraries, the changes waiting to be written and the undo records are kept.
+
+## Programs of your own
+
+A program of yours can ask the curator what the page asks it, and start what the page starts. It logs in as a browser does, or is let in at home without the password where that is switched on. Which calls there are, and which of them keep working after an update, is on the [API page](https://gcarstoiu.github.io/gexis-curator/api/).

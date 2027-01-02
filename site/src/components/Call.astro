@@ -1,0 +1,47 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+// One call of the API page, closed until it is asked for. A stable call shows everything the file
+// promises; an internal one only what it takes and, in one sentence, what comes back.
+import Code from './Code.astro';
+import Rows from './Rows.astro';
+const { call, open = false } = Astro.props;
+const { comes } = call;
+const kind = call.stable ? 'stable' : 'internal';
+---
+<details class="call" data-kind={kind} open={open}>
+  <summary>
+    <span class:list={['me', { p: call.method !== 'GET' }]}>{call.method}</span>
+    <h3 class="path" id={call.id}><code set:html={call.pathHtml} />{' '}<small>{call.summary}</small></h3>
+    <span class:list={['mk', { s: call.stable }]} data-pagefind-ignore>{call.stable ? 'Stable' : 'Internal'}</span>
+    <i class="ch"></i>
+  </summary>
+  <div class="more" data-pagefind-ignore={call.stable ? undefined : ''}>
+    {call.descriptionHtml && <div class="desc" set:html={call.descriptionHtml} />}
+    <h4>What it takes</h4>
+    {call.takes.length ? <Rows rows={call.takes} /> : <p>Nothing.</p>}
+    {call.bodyNote && <div class="desc" set:html={call.bodyNote} />}
+    {call.stable ? (
+      <>
+        <h4>Example</h4>
+        <Code html={call.curl.replace(/&/g, '&#38;').replace(/</g, '&#60;')} one />
+        <h4>What comes back</h4>
+        {comes.sentence && <p set:html={comes.sentence} />}
+        {comes.json && <Code html={comes.json} />}
+        {comes.text && <Code html={comes.text} />}
+        {comes.types.some((t) => t !== 'application/json') && !comes.text && <p>The type is {comes.types.join(' or ')}.</p>}
+        {comes.rows.length > 0 && <>{comes.lead && <p>{comes.lead}</p>}<Rows rows={comes.rows} /></>}
+        {call.cant.length > 0 && (
+          <>
+            <h4>When it can’t</h4>
+            <dl class="rows">{call.cant.map((c) => <div><dt>{c.status}</dt><dd set:html={c.html} /></div>)}</dl>
+          </>
+        )}
+      </>
+    ) : (
+      <>
+        <h4>What comes back</h4>
+        <p set:html={comes.sentence || 'Nothing is said of it yet.'} />
+      </>
+    )}
+  </div>
+</details>

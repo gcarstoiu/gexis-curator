@@ -215,6 +215,7 @@ def listed(
                 "unreadable": files,
                 "wrong": 0,
                 "played": False,
+                "quality": "",
             }
             # Made of nothing that can fail again: the fault that brought it here may be in
             # anything album_row reads.
@@ -433,7 +434,7 @@ async def show_album(request: web.Request) -> web.Response:
                 {
                     "name": f["name"],
                     "format": f["format"],
-                    "length": f["length"],
+                    "length": f["length"] if isinstance(f["length"], int | float) else None,
                     "images": f["images"],
                     "error": f["error"],
                     # What keeps it from playing (decision 0113), or is damaged in it (0125).

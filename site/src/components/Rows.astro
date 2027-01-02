@@ -1,0 +1,11 @@
+---
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A list of named parts: what a call takes, or what it gives back.
+interface Props { rows: { name: string; html: string; small: string }[] }
+const { rows } = Astro.props;
+---
+<dl class="rows">
+  {rows.map((r) => (
+    <div><dt>{r.name}</dt><dd><Fragment set:html={r.html} /><small set:html={r.small} /></dd></div>
+  ))}
+</dl>

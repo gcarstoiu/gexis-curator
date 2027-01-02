@@ -1,6 +1,7 @@
 # The documentation site, docs/guide as pages (decision 0139): built on every pull request that
-# changes it, and published on GitHub Pages with each release tag, so that it describes the
-# newest release. Started by hand, it publishes main as it is.
+# changes it (the API page is made from src/gexis_curator/openapi.yaml), and published on GitHub
+# Pages with each release tag, so that it describes the newest release. Started by hand, it
+# publishes main as it is.
 name: Site
 
 on:
@@ -8,7 +9,7 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main]
-    paths: ["docs/guide/**", "site/**", ".github/workflows/site.yml"]
+    paths: ["docs/guide/**", "site/**", "src/gexis_curator/openapi.yaml", ".github/workflows/site.yml"]
   workflow_dispatch:
 
 permissions:

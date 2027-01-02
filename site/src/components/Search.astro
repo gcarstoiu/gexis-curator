@@ -14,7 +14,7 @@ const index = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/pagefind/pagefind.
 </dialog>
 
 <script>
-  type Part = { title: string; url: string; excerpt: string };
+  type Part = { title: string; url: string; excerpt: string; weighted_locations?: { balanced_score: number }[] };
   type Page = { url: string; excerpt: string; meta: { title: string }; sub_results: Part[] };
   type Pagefind = {
     options(o: object): Promise<void>;
@@ -71,7 +71,10 @@ const index = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/pagefind/pagefind.
         ...pages.flatMap((page) => {
           const h = document.createElement('h3');
           h.textContent = page.meta.title;
-          const parts = page.sub_results.length ? page.sub_results.slice(0, 3) : [{ title: page.meta.title, url: page.url, excerpt: page.excerpt }];
+          // Pagefind lists a page's parts in the order of the page: the best three are shown, so that a
+          // long page (the API page) gives the part that was asked for, not the first that mention it.
+          const best = (part: Part) => (part.weighted_locations ?? []).reduce((sum, l) => sum + l.balanced_score, 0);
+          const parts = page.sub_results.length ? [...page.sub_results].sort((a, b) => best(b) - best(a)).slice(0, 3) : [{ title: page.meta.title, url: page.url, excerpt: page.excerpt }];
           return [h, ...parts.map(hit)];
         }),
       );
